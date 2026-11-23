@@ -795,6 +795,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cap-agent"
+version = "0.1.0"
+dependencies = [
+ "cap-llm",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cap-doc"
 version = "0.1.0"
 dependencies = [
@@ -10107,6 +10116,7 @@ dependencies = [
  "brotli",
  "bzip2",
  "cab",
+ "cap-agent",
  "cap-doc",
  "cap-glossary",
  "cap-hash",

@@ -34,6 +34,11 @@ cap-llm = { path = "../../z-biz-tool-capability/crates/cap-llm", version = "0.1.
 # 家族统一 LLM 配置落点（2026-11-01）：~/.z-biz-tool/llm/config.json + OS 密钥库。
 # 本仓原明文 llm.json 由启动迁移器搬入并抹掉密钥。
 cap-llm-config = { path = "../../z-biz-tool-capability/crates/cap-llm-config", version = "0.1.0" }
+# 原生 Agent 层（2026-11-16）：工具注册表 + tool calling 执行循环 + MCP stdio 服务端。
+# 替代原来的「捆绑 Node(108MB) + agent-proxy(JS)」那条路：现在模型 → cap-agent(Rust)
+# → 直接调本仓函数，没有子进程、没有 HTTP 往返、没有 Node 运行时。
+# 见 src/agent_tools.rs 头部。
+cap-agent = { path = "../../z-biz-tool-capability/crates/cap-agent", version = "0.1.0" }
 # 通用词库能力层（2026-11-08）：kb 作为通用板块收口到 cap-glossary，
 # file 词库板块用它做词条存取 + 切片检索 + 问答拼装（与 note 同一套逻辑）。
 cap-glossary = { path = "../../z-biz-tool-capability/crates/cap-glossary", version = "0.1.0" }

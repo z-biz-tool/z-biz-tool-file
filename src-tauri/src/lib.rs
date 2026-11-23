@@ -8,6 +8,7 @@
 #[link(name = "resource")]
 extern "C" {}
 
+mod agent_tools;
 mod ai;
 mod archive;
 mod aria2;
@@ -141,6 +142,25 @@ fn acl_selftest(ctx: &mut tauri::Context<tauri::Wry>) {
 }
 
 pub fn run() {
+    // MCP stdio 模式（2026-11-16）：外部 agent（Pi / claude-code / codex）用
+    // `--mcp` 拉起本程序，把它当成工具箱用 —— 走 MCP 协议说 JSON-RPC，
+    // 不开 GUI、不起子进程。工具表与内置 AI 面板**共用同一份**
+    // （agent_tools::build_registry），不会出现两边长歪。
+    //
+    // 注意 Windows：release 构建是 windows_subsystem="windows"，没有控制台，
+    // stdio 接不上 —— 那边的分发形态要另想办法（走命名管道或单开一个 console 子进程）。
+    if std::env::args().any(|a| a == "--mcp") {
+        let server = cap_agent::McpServer::with_info(
+            agent_tools::build_registry(),
+            "z-biz-tool-file",
+            env!("CARGO_PKG_VERSION"),
+        );
+        if let Err(e) = tauri::async_runtime::block_on(server.serve_stdio()) {
+            eprintln!("[mcp] stdio 服务退出：{e}");
+        }
+        return;
+    }
+
     // 深链队列：manage 给命令用、seed 给冷启动用，两处必须是同一份。
     let zbiz_pending = cap_hub::receiver::SharedPending::default();
     // 先攒到 builder 里，最后再交给 sys_app::attach 接上系统板块的状态。
@@ -202,6 +222,7 @@ pub fn run() {
 
     builder
         .invoke_handler(tauri::generate_handler![
+            agent_tools::agent_run,
             commands::list_directory,
             commands::list_directory_paged,
             commands::read_file_content,
