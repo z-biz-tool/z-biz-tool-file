@@ -588,7 +588,9 @@ function AppShellInner() {
   const previewDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
   // 持 currentPath / loadDirectory 的 ref，避免 useEffect 闭包陈旧
-  const currentPathRef = useRef<string>("");
+  const currentPathRef = useRef(useFileStore.getState().currentPath);
+  const directoryRequestRef = useRef(0);
+  const directoryMountedRef = useRef(false);
   const loadDirectoryRef = useRef<((path: string) => void) | null>(null);
 
   // ——— 实时文件监听 ———
@@ -714,13 +716,48 @@ function AppShellInner() {
   // 加载目录
   const [dirLoading, setDirLoading] = useState(true);
   const [dirError, setDirError] = useState<string | null>(null);
+  const [directoryVersion, setDirectoryVersion] = useState(0);
+  currentPathRef.current = currentPath;
+  useEffect(() => {
+    directoryMountedRef.current = true;
+    // store 订阅同步失效请求，覆盖标签切换及同一帧内 A → B → A。
+    const unsubscribe = useFileStore.subscribe((state, previous) => {
+      const pathChanged = state.currentPath !== previous.currentPath;
+      if (!pathChanged && state.showHidden === previous.showHidden) return;
+      currentPathRef.current = state.currentPath;
+      directoryRequestRef.current++;
+      setDirectoryVersion((version) => version + 1);
+      setDirError(null);
+      setDirLoading(Boolean(state.currentPath));
+      if (pathChanged) {
+        setFileList([]);
+        setSelectedFile(null);
+        setSelectedRowKeys([]);
+        setSelectionAnchor(null);
+      }
+    });
+    return () => {
+      directoryMountedRef.current = false;
+      directoryRequestRef.current++;
+      unsubscribe();
+    };
+  }, [setFileList, setSelectedFile]);
+
   const loadDirectory = useCallback((path: string) => {
+    if (!directoryMountedRef.current || !path || path !== currentPathRef.current
+      || showHidden !== useFileStore.getState().showHidden) return;
+    const request = ++directoryRequestRef.current;
+    const isCurrent = () => directoryMountedRef.current
+      && request === directoryRequestRef.current
+      && path === currentPathRef.current
+      && showHidden === useFileStore.getState().showHidden;
     const cmd = showHidden ? "list_directory_with_hidden" : "list_directory";
     const args = showHidden ? { path, showHidden: true } : { path };
     setDirLoading(true);
     setDirError(null);
     invoke(cmd, args)
       .then((entries: unknown) => {
+        if (!isCurrent()) return;
         const list = entries as FileEntry[];
         setFileList(list);
         setDirLoading(false);
@@ -732,39 +769,33 @@ function AppShellInner() {
           showHidden
         ).then((res) => {
           // 只有真的剔掉/补上东西才敲一次索引版本号；稳态浏览不该惊动搜索面板
-          if (res && (res.dropped > 0 || res.refreshed > 0)) bumpIndexEpoch();
+          if (isCurrent() && res && (res.dropped > 0 || res.refreshed > 0)) bumpIndexEpoch();
         });
       })
       .catch((err) => {
+        if (!isCurrent()) return;
         // 加载失败也必须收掉骨架屏，否则视图永远停在"还在转"的状态
         setDirLoading(false);
         // 旧目录的行不能留在新路径下面：那是在把上一层的文件冒充成这一层的
         setFileList([]);
         setSelectedFile(null);
         setSelectedRowKeys([]);
+        setSelectionAnchor(null);
         setDirError(String(err));
         message.error("加载目录失败: " + err);
       });
-  }, [showHidden, setFileList, message]);
+  }, [showHidden, setFileList, setSelectedFile, bumpIndexEpoch, message]);
 
   // 同步 ref 让 file-change 监听能用最新值
-  useEffect(() => {
-    currentPathRef.current = currentPath;
-  }, [currentPath]);
-  useEffect(() => {
-    loadDirectoryRef.current = loadDirectory;
-  }, [loadDirectory]);
+  loadDirectoryRef.current = loadDirectory;
   useEffect(() => {
     autoWatchRef.current = autoWatch;
   }, [autoWatch]);
 
   // 导航到路径
   const navigateTo = useCallback((path: string, isRoot: boolean = false) => {
-    setCurrentPath(path);
-    // 换目录先清掉上一层的行：慢盘上加载那一两秒里不能把旧目录冒充成新目录
-    setFileList([]);
-    setDirError(null);
-    loadDirectory(path);
+    if (path === currentPathRef.current) setDirectoryVersion((version) => version + 1);
+    else setCurrentPath(path);
     // 同步更新 active tab 的 path
     if (activeTabId) updateActiveTabPath(path);
     // 切目录：清掉旧目录的多选状态（macOS Finder 行为）
@@ -773,13 +804,16 @@ function AppShellInner() {
     setSelectionAnchor(null);
 
     setHistory((prev) => {
-      if (isRoot) return [path];
+      if (isRoot) {
+        setHistoryIndex(0);
+        return [path];
+      }
       const newHistory = prev.slice(0, historyIndex + 1);
       newHistory.push(path);
       setHistoryIndex(newHistory.length - 1);
       return newHistory;
     });
-  }, [historyIndex, setCurrentPath, loadDirectory, activeTabId, updateActiveTabPath]);
+  }, [historyIndex, setCurrentPath, activeTabId, updateActiveTabPath, setSelectedFile]);
 
   // 家族深链（zbiz://file/open?file=…）：box 等产品递过来的文件，切到它所在目录。
   //
@@ -896,10 +930,10 @@ function AppShellInner() {
       });
   }, []);
 
-  // showHidden变化时重新加载
+  // 路径和隐藏项设置变化统一在这里加载；同路径刷新由调用方显式发起。
   useEffect(() => {
     if (currentPath) loadDirectory(currentPath);
-  }, [showHidden, currentPath, loadDirectory]);
+  }, [currentPath, loadDirectory, directoryVersion]);
 
   // 监听开关 / 切换目录：全局唯一一处 start_watching，关闭时显式 stop_watching
   useEffect(() => {
@@ -921,10 +955,10 @@ function AppShellInner() {
       const newIndex = historyIndex - 1;
       const path = history[newIndex];
       setHistoryIndex(newIndex);
-      setCurrentPath(path);
-      loadDirectory(path);
+      if (path === currentPathRef.current) setDirectoryVersion((version) => version + 1);
+      else setCurrentPath(path);
     }
-  }, [historyIndex, history, setCurrentPath, loadDirectory]);
+  }, [historyIndex, history, setCurrentPath]);
 
   // 前进
   const goForward = useCallback(() => {
@@ -932,10 +966,10 @@ function AppShellInner() {
       const newIndex = historyIndex + 1;
       const path = history[newIndex];
       setHistoryIndex(newIndex);
-      setCurrentPath(path);
-      loadDirectory(path);
+      if (path === currentPathRef.current) setDirectoryVersion((version) => version + 1);
+      else setCurrentPath(path);
     }
-  }, [historyIndex, history, setCurrentPath, loadDirectory]);
+  }, [historyIndex, history, setCurrentPath]);
 
   // 返回上级目录
   const goUp = useCallback(() => {
@@ -1054,7 +1088,11 @@ function AppShellInner() {
   // 声明位置比多数派生值靠前，是因为归档那几个 handler 在 useCallback 的**依赖数组**里
   // 直接引用它——依赖数组是当场求值的，声明在后面就是 TDZ，编译不过。
   const selectedFiles = selectedRowKeys.length > 0
-    ? fileList.filter((f) => selectedRowKeys.includes(f.path))
+    ? selectedRowKeys.flatMap((key) => {
+        const file = fileList.find((f) => f.path === key)
+          ?? (viewMode === "column" && selectedFile?.path === key ? selectedFile : null);
+        return file ? [file] : [];
+      })
     : selectedFile
     ? [selectedFile]
     : [];
@@ -1932,12 +1970,12 @@ function AppShellInner() {
    */
   const selectForContextMenu = useCallback(
     (record: FileEntry) => {
-      if (selectedFile?.path === record.path && selectedRowKeys.includes(record.path)) return;
       setSelectedFile(record);
+      if (selectedRowKeys.includes(record.path)) return;
       setSelectedRowKeys([record.path]);
       setSelectionAnchor(record.path);
     },
-    [selectedFile, selectedRowKeys, setSelectedFile, setSelectionAnchor],
+    [selectedRowKeys, setSelectedFile, setSelectionAnchor],
   );
 
   // Virtual Table 要求 scroll.x 必须是数字（"max-content" 会被当作 1px → 行选择列脱位）。
@@ -2055,17 +2093,13 @@ function AppShellInner() {
   const handleGridClick = useCallback(
     (entry: FileEntry) => {
       setSelectedFile(entry);
-      if (!entry.is_dir) setSelectedRowKeys([entry.path]);
+      setSelectedRowKeys([entry.path]);
+      setSelectionAnchor(entry.path);
     },
-    [setSelectedFile, setSelectedRowKeys],
+    [setSelectedFile, setSelectedRowKeys, setSelectionAnchor],
   );
   const handleGridDoubleClick = useCallback((entry: FileEntry) => handleOpen([entry]), [handleOpen]);
-  const handleGridContextMenu = useCallback(
-    (entry: FileEntry) => {
-      if (selectedFile?.path !== entry.path) setSelectedFile(entry);
-    },
-    [selectedFile?.path, setSelectedFile],
-  );
+  const handleGridContextMenu = selectForContextMenu;
 
   // 键盘快捷键。这同一份数组既喂给 hook 也喂给快捷键面板（ShortcutHelp）：
   // 面板要是另抄一张"功能 → 键位"表，改了键位它就开始教用户按一个不存在的组合键。
@@ -2982,10 +3016,7 @@ function AppShellInner() {
                 <ColumnView
                   currentPath={currentPath}
                   onNavigate={(path) => navigateTo(path)}
-                  onFileSelect={(entry) => {
-                    setSelectedFile(entry);
-                    setSelectedRowKeys([entry.path]);
-                  }}
+                  onFileSelect={handleGridClick}
                   selectedFile={selectedFile}
                   showHidden={showHidden}
                 />
@@ -3003,8 +3034,6 @@ function AppShellInner() {
                       selectedRowKeys={selectedRowKeys}
                       onClick={handleGridClick}
                       onDoubleClick={handleGridDoubleClick}
-                      // 网格/分栏视图同样要"右键即选中"：菜单项读的是 selectedFile。
-                      // 这里不动 selectedRowKeys（网格的 onClick 也不动），免得把目录塞进批量选择里。
                       onContextMenu={handleGridContextMenu}
                       onDragStart={(entry, e) => handleRowDragStart(e, entry)}
                       onDragEnd={handleRowDragEnd}

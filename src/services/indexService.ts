@@ -80,16 +80,11 @@ export async function searchFiles(query: string, maxResults: number = 50): Promi
  * 搜索文件内容
  */
 export async function searchContent(query: string, maxResults: number = 50): Promise<ContentIndexItem[]> {
-  try {
-    const result = await invoke<{ results: ContentIndexItem[] }>("indexer_search_content", {
-      query,
-      maxResults,
-    });
-    return result.results || [];
-  } catch (error) {
-    console.error("Failed to search content:", error);
-    return [];
-  }
+  const result = await invoke<{ results: ContentIndexItem[] }>("indexer_search_content", {
+    query,
+    maxResults,
+  });
+  return result.results || [];
 }
 
 /**

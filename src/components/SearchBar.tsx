@@ -1,10 +1,10 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Input, Segmented, List, Typography, theme, Button } from "antd";
 import { SearchOutlined, FolderOutlined, FileOutlined, BuildOutlined } from "@ant-design/icons";
 import type { ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useFileStore, formatFileSize, type SearchResultItem } from "../stores/fileStore";
-import { EmptyState, LoadingState } from "../_shared";
+import { EmptyState, ErrorState, LoadingState } from "../_shared";
 import { searchFiles, searchContent, getIndexStats, IndexStats } from "../services/indexService";
 import { App as AntdApp } from "antd";
 
@@ -51,6 +51,8 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const requestRef = useRef(0);
   const [indexStats, setIndexStats] = useState<IndexStats | null>(null);
   const [isIndexing, setIsIndexing] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -58,13 +60,14 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
   const { setSelectedFile, setCurrentPath, indexEpoch } = useFileStore();
 
   const doSearch = async (searchQuery: string, searchMode: "filename" | "content") => {
-    if (!searchQuery.trim() || !rootPath) {
-      setResults([]);
-      setHasSearched(false);
-      return;
-    }
+    const request = ++requestRef.current;
+    const isCurrent = () => request === requestRef.current;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    if (!searchQuery.trim() || !rootPath) return;
 
     setLoading(true);
+    setSearchError(null);
+    setResults([]);
     setHasSearched(true);
 
     try {
@@ -72,6 +75,7 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
       if (searchMode === "filename") {
         // 优先使用索引加速
         const indexResults = await searchFiles(searchQuery, 200);
+        if (!isCurrent()) return;
         if (indexResults.length > 0) {
           res = indexResults.map((item) => ({
             name: item.name,
@@ -99,12 +103,13 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
           matched_line: item.snippet,
         }));
       }
-      setResults(res);
+      if (isCurrent()) setResults(res);
     } catch (err) {
-      console.error("搜索失败:", err);
+      if (!isCurrent()) return;
       setResults([]);
+      setSearchError(String(err));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 
@@ -123,20 +128,20 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
     // 面板上那个「索引已就绪 N 个文件」会一直停在旧数字，比没修还容易误导
   }, [indexEpoch]);
 
-  // 防抖搜索
-  useEffect(() => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-    }
-    if (query.trim()) {
+  // 输入/范围变化时立即失效，不能等下一次防抖请求才丢弃旧结果。
+  useLayoutEffect(() => {
+    requestRef.current++;
+    setResults([]);
+    setSearchError(null);
+    setLoading(false);
+    setHasSearched(false);
+    if (query.trim() && rootPath) {
       timerRef.current = setTimeout(() => {
-        doSearch(query, mode);
+        void doSearch(query, mode);
       }, 500);
-    } else {
-      setResults([]);
-      setHasSearched(false);
     }
     return () => {
+      requestRef.current++;
       if (timerRef.current) clearTimeout(timerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -181,7 +186,10 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
         <Input
           placeholder="全盘搜索文件名或内容..."
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            requestRef.current++;
+            setQuery(e.target.value);
+          }}
           prefix={<SearchOutlined style={{ color: "var(--ant-color-primary)", fontSize: 16 }} />}
           allowClear
           style={{ 
@@ -206,7 +214,10 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
             { label: "内容", value: "content" },
           ]}
           value={mode}
-          onChange={(v) => setMode(v as "filename" | "content")}
+          onChange={(v) => {
+            requestRef.current++;
+            setMode(v as "filename" | "content");
+          }}
           size="small"
           style={{
             borderRadius: 8,
@@ -258,7 +269,13 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
 
       {loading && <LoadingState tip="搜索中..." minHeight={120} />}
 
-      {!loading && hasSearched && results.length === 0 && (
+      {!loading && searchError !== null && (
+        <div role="alert">
+          <ErrorState message={`搜索失败：${searchError}`} onRetry={() => void doSearch(query, mode)} />
+        </div>
+      )}
+
+      {!loading && searchError === null && hasSearched && results.length === 0 && (
         <EmptyState
           title="未找到匹配文件"
           description={`没有找到包含「${trimmedQuery}」的结果`}
