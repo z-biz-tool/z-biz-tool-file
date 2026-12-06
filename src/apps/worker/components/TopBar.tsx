@@ -1,4 +1,4 @@
-import { Select, Input, Space, Button, Tooltip } from "antd";
+import { Select, Input, Space, Button, Tooltip, theme } from "antd";
 import type { InputRef } from "antd";
 import type { RefObject } from "react";
 import {
@@ -9,11 +9,12 @@ import {
 import { useViewStore } from "../stores/viewStore";
 import { useWorkerStore } from "../stores/workerStore";
 import { collectTagOptions, hasActiveFilter } from "../utils/taskFilters";
+import { modLabel } from "../_shared/hotkeys";
 import type { ViewType } from "../types";
 
-// 渐变色主题常量
-const brandGradient = "linear-gradient(135deg, #667eea 0%, #764ba2 100%)";
-const cardBgGradient = "linear-gradient(135deg, rgba(102,126,234,0.04) 0%, rgba(118,75,162,0.04) 100%)";
+// 主题只读仓级（zToolTheme）：这里原本自带一套 #667eea→#764ba2 的紫色渐变，
+// 盖在 type="primary" 的按钮上 —— 主壳切到暗色后，选中页签仍是亮紫，
+// 且与全站「墨青」主色不是一套。删掉覆盖，让 antd 自己按 token 上色。
 
 const VIEW_OPTIONS: { key: ViewType; label: string; icon: React.ReactNode }[] = [
   { key: "dashboard", label: "概览", icon: <DashboardOutlined /> },
@@ -40,6 +41,7 @@ interface TopBarProps {
 }
 
 export default function TopBar({ projectName, searchInputRef, filteredCount, totalCount }: TopBarProps) {
+  const { token } = theme.useToken();
   const {
     currentView, setView, searchQuery, setSearchQuery,
     filterPriority, setFilterPriority, filterAgent, setFilterAgent,
@@ -67,9 +69,9 @@ export default function TopBar({ projectName, searchInputRef, filteredCount, tot
         flexDirection: "column",
         gap: 8,
         padding: "8px 16px",
-        borderBottom: `1px solid var(--ant-color-border-secondary)`,
-        background: cardBgGradient,
-        borderRadius: 16,
+        borderBottom: `1px solid ${token.colorBorderSecondary}`,
+        background: token.colorBgContainer,
+        borderRadius: 12,
         marginBottom: 12,
         minWidth: 0,
       }}
@@ -84,10 +86,7 @@ export default function TopBar({ projectName, searchInputRef, filteredCount, tot
             maxWidth: 120,
             overflow: "hidden",
             textOverflow: "ellipsis",
-            background: brandGradient,
-            WebkitBackgroundClip: "text",
-            WebkitTextFillColor: "transparent",
-            backgroundImage: brandGradient,
+            color: token.colorText,
           }}
           title={projectName}
         >
@@ -98,17 +97,13 @@ export default function TopBar({ projectName, searchInputRef, filteredCount, tot
         <div style={{ flex: "1 1 300px", minWidth: 0, display: "flex", flexWrap: "wrap", justifyContent: "flex-start" }}>
           <Space size={4} wrap>
             {VIEW_OPTIONS.map((v, i) => (
-              <Tooltip key={v.key} title={`${v.label} (⌘${i + 1})`}>
+              <Tooltip key={v.key} title={`${v.label} (${modLabel(String(i + 1))})`}>
                 <Button
                   type={currentView === v.key ? "primary" : "text"}
                   size="small"
                   icon={v.icon}
                   onClick={() => setView(v.key)}
-                  style={{
-                    borderRadius: 8,
-                    background: currentView === v.key ? brandGradient : 'transparent',
-                    boxShadow: currentView === v.key ? "0 4px 12px rgba(102,126,234,0.3)" : "none",
-                  }}
+                  style={{ borderRadius: 8 }}
                 >
                   {v.label}
                 </Button>
@@ -121,14 +116,14 @@ export default function TopBar({ projectName, searchInputRef, filteredCount, tot
           <Input
             ref={searchInputRef}
             prefix={<SearchOutlined style={{ color: "var(--ant-color-text-tertiary)" }} />}
-            placeholder="搜索任务... (⌘F)"
+            placeholder={`搜索任务... (${modLabel("F")})`}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{
               width: 150,
               minWidth: 100,
               flex: "0 1 150px",
-              borderRadius: 10,
+              borderRadius: 8,
               transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
             }}
             size="small"
@@ -148,7 +143,7 @@ export default function TopBar({ projectName, searchInputRef, filteredCount, tot
               style={{ borderRadius: 8 }}
             />
           </Tooltip>
-          <Tooltip title="设置 (⌘8)">
+          <Tooltip title={`设置 (${modLabel("8")})`}>
             <Button
               type="text"
               size="small"
@@ -197,7 +192,7 @@ export default function TopBar({ projectName, searchInputRef, filteredCount, tot
             <Button size="small" type="text" icon={<ClearOutlined />} onClick={clearFilters}>
               清除筛选
             </Button>
-            <span style={{ fontSize: 12, color: "#999" }}>
+            <span style={{ fontSize: 12, color: token.colorTextTertiary }}>
               {filteredCount} / {totalCount} 个任务
             </span>
           </>

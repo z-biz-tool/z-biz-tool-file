@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Card, Typography, Button, Space, Input, Modal, message, Alert } from "antd";
+import { Card, Typography, Button, Space, Input, Modal, Alert, App as AntdApp } from "antd";
 import { PlusOutlined, DeleteOutlined, ArrowRightOutlined, ArrowLeftOutlined, SettingOutlined } from "@ant-design/icons";
 
 const { Text } = Typography;
@@ -23,6 +23,8 @@ interface WorkflowEditorProps {
 }
 
 export default function WorkflowEditor({ onSave }: WorkflowEditorProps) {
+  // 静态 message / Modal.confirm 不吃主题与 locale：走外层 <AntdApp> 的 context 实例
+  const { message: msgApi, modal } = AntdApp.useApp();
   const [statuses, setStatuses] = useState<StatusItem[]>(DEFAULT_STATUSES);
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState<StatusItem>({ key: "", label: "", color: "#1677ff" });
@@ -41,7 +43,7 @@ export default function WorkflowEditor({ onSave }: WorkflowEditorProps) {
   };
 
   const handleSaveEdit = () => {
-    if (!editForm.label.trim()) return message.warning("请输入状态名称");
+    if (!editForm.label.trim()) return msgApi.warning("请输入状态名称");
     if (editIndex !== null) {
       const next = [...statuses];
       next[editIndex] = editForm;
@@ -53,16 +55,17 @@ export default function WorkflowEditor({ onSave }: WorkflowEditorProps) {
   };
 
   const handleDelete = (index: number) => {
-    Modal.confirm({
-      title: `删除状态「${statuses[index].label}」？`,
+    const label = statuses[index].label;
+    modal.confirm({
+      title: `删除状态「${label}」？`,
       content: "使用该状态的任务会变为「待处理」，删除后无法恢复。",
       okText: "删除",
       cancelText: "取消",
       okButtonProps: { danger: true },
-      autoFocusButton: "cancel",
+      focusable: { autoFocusButton: "cancel" },
       onOk: () => {
         setStatuses(statuses.filter((_, i) => i !== index));
-        message.success("已删除");
+        msgApi.success(`已删除状态「${label}」`);
       },
     });
   };
@@ -78,11 +81,11 @@ export default function WorkflowEditor({ onSave }: WorkflowEditorProps) {
   const handleSave = () => {
     // 后端还没有 workflow_templates 的命令，没有 onSave 时不能说"已保存"骗用户
     if (!onSave) {
-      message.warning("工作流暂未接入存储，本次改动不会保存");
+      msgApi.warning("工作流暂未接入存储，本次改动不会保存");
       return;
     }
     onSave(statuses);
-    message.success("工作流已保存");
+    msgApi.success("工作流已保存");
   };
 
   return (

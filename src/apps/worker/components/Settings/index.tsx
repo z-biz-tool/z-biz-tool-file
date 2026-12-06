@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Typography, Switch, Select, Input, Button, Space, Tabs, Alert, Spin, App as AntdApp } from "antd";
+import { Typography, Switch, Input, Button, Space, Tabs, Alert, Spin, App as AntdApp, theme } from "antd";
 import { ArrowLeftOutlined, TagsOutlined, SettingOutlined } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 import type { AppConfig } from "../../types";
@@ -43,6 +43,7 @@ type SaveState = "idle" | "saving" | "saved" | "error";
 export default function Settings({ onBack, projectId }: SettingsProps) {
   // 提示通道复用 file 外层那一个 <AntdApp>（本仓门禁：全站一条提示通道）
   const { message: msgApi } = AntdApp.useApp();
+  const { token } = theme.useToken();
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -92,9 +93,11 @@ export default function Settings({ onBack, projectId }: SettingsProps) {
   };
 
   return (
-    <div style={{ height: "100vh", display: "flex", flexDirection: "column", background: "#fff" }}>
+    // 高度 100vh → 100%：主区已经给了确定高度，再要 viewport 会在 900×600 的窗口里
+    // 把内容顶出可视区（与 WorkerApp 顶部注释同一条约定，这里原来漏改）。
+    <div style={{ height: "100%", display: "flex", flexDirection: "column", background: token.colorBgContainer }}>
       {/* 顶栏 */}
-      <div style={{ display: "flex", alignItems: "center", padding: "10px 14px", borderBottom: "1px solid #f0f0f0" }}>
+      <div style={{ display: "flex", alignItems: "center", padding: "10px 14px", borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
         <Button
           size="small"
           type="text"
@@ -181,21 +184,9 @@ export default function Settings({ onBack, projectId }: SettingsProps) {
                     showIcon
                     style={{ marginBottom: 16 }}
                     message="外观项尚未接入"
-                    description="主题与紧凑模式当前只保存配置，不会改变界面，因此已禁用。"
+                    description="主题跟随主壳的全局外观设置（不在这里单独配置）；紧凑模式当前只保存配置，不会改变界面，因此已禁用。"
                   />
                   <Section title="外观设置">
-                    <Row label="主题">
-                      <Select
-                        value={config.theme}
-                        onChange={(v) => update("theme", v)}
-                        style={{ width: 160 }}
-                        disabled
-                        options={[
-                          { value: "light", label: "浅色" },
-                          { value: "dark", label: "深色" },
-                        ]}
-                      />
-                    </Row>
                     <Row label="紧凑模式">
                       <Switch checked={config.compact_mode} onChange={(v) => update("compact_mode", v)} disabled />
                     </Row>
@@ -277,18 +268,20 @@ export default function Settings({ onBack, projectId }: SettingsProps) {
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  const { token } = theme.useToken();
   return (
     <div style={{ marginBottom: 8 }}>
-      <Text strong style={{ fontSize: 14, color: "#666", marginBottom: 12, display: "block" }}>{title}</Text>
+      <Text strong style={{ fontSize: 14, color: token.colorTextSecondary, marginBottom: 12, display: "block" }}>{title}</Text>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>{children}</div>
     </div>
   );
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  const { token } = theme.useToken();
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 16, minHeight: 32 }}>
-      <div style={{ width: 140, flexShrink: 0, color: "#333" }}>{label}</div>
+      <div style={{ width: 140, flexShrink: 0, color: token.colorText }}>{label}</div>
       <div style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, flexWrap: "wrap" }}>{children}</div>
     </div>
   );

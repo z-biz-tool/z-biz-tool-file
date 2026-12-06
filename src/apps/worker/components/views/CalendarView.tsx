@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Typography, Tag, Space, Button, Modal, Input, message } from "antd";
+import { Typography, Tag, Space, Button, Modal, Input, App as AntdApp, theme } from "antd";
 import { LeftOutlined, RightOutlined } from "@ant-design/icons";
 import type { Task } from "../../types";
 import { useWorkerStore } from "../../stores/workerStore";
@@ -27,9 +27,13 @@ interface CalendarViewProps {
 }
 
 export default function CalendarView({ tasks }: CalendarViewProps) {
+  // 静态 message 不吃主题与 locale：走外层 <AntdApp> 的 context 实例
+  const { message: msgApi } = AntdApp.useApp();
+  const { token } = theme.useToken();
   const store = useWorkerStore();
   const [currentDate, setCurrentDate] = useState(new Date());
   const [newTaskOpen, setNewTaskOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [selectedDate, setSelectedDate] = useState("");
   const [newTaskForm, setNewTaskForm, resetNewTaskForm] = useDraft("task-new", { title: "", desc: "" });
 
@@ -48,14 +52,21 @@ export default function CalendarView({ tasks }: CalendarViewProps) {
   const nextMonth = () => setCurrentDate(shiftMonth(year, month, 1));
 
   const handleCreateTask = async () => {
-    if (!newTaskForm.title.trim()) return message.warning("请输入任务标题");
+    if (!newTaskForm.title.trim()) return msgApi.warning("请输入任务标题");
     const currentProject = store.projects.find((p) => p.id === store.currentProjectId);
     if (!currentProject) return;
-    const ok = await store.createTask(currentProject.id, newTaskForm.title.trim(), newTaskForm.desc);
-    if (!ok) return;
-    message.success("任务已创建");
-    setNewTaskOpen(false);
-    resetNewTaskForm();
+    const title = newTaskForm.title.trim();
+    // onOk 是 async 且没有 confirmLoading：连点两次「创建」会建出两个同名任务。
+    setCreating(true);
+    try {
+      const ok = await store.createTask(currentProject.id, title, newTaskForm.desc);
+      if (!ok) return;
+      msgApi.success(`已创建任务「${title}」`);
+      setNewTaskOpen(false);
+      resetNewTaskForm();
+    } finally {
+      setCreating(false);
+    }
   };
 
   const openNewTask = (day: number) => {
@@ -79,12 +90,12 @@ export default function CalendarView({ tasks }: CalendarViewProps) {
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 1 }}>
         {["日", "一", "二", "三", "四", "五", "六"].map((d) => (
-          <div key={d} style={{ textAlign: "center", padding: 8, background: "#fafafa", fontWeight: 600, fontSize: 12 }}>
+          <div key={d} style={{ textAlign: "center", padding: 8, background: token.colorFillQuaternary, fontWeight: 600, fontSize: 12 }}>
             {d}
           </div>
         ))}
         {days.map((day, i) => {
-          if (day === null) return <div key={`empty-${i}`} style={{ minHeight: 100, background: "#fafafa" }} />;
+          if (day === null) return <div key={`empty-${i}`} style={{ minHeight: 100, background: token.colorFillQuaternary }} />;
           const dateStr = formatDateKey(year, month, day);
           const dayTasks = tasksByDate.get(dateStr) || [];
           const isToday = dateStr === today;
@@ -93,10 +104,10 @@ export default function CalendarView({ tasks }: CalendarViewProps) {
               key={day}
               style={{
                 minHeight: 100,
-                border: isToday ? "2px solid var(--ant-color-primary)" : "1px solid #f0f0f0",
+                border: isToday ? `2px solid ${token.colorPrimary}` : `1px solid ${token.colorBorderSecondary}`,
                 padding: 4,
                 cursor: "pointer",
-                background: isToday ? "var(--ant-color-primary-bg)" : "#fff",
+                background: isToday ? token.colorPrimaryBg : token.colorBgContainer,
               }}
               onClick={() => openNewTask(day)}
             >
@@ -139,7 +150,13 @@ export default function CalendarView({ tasks }: CalendarViewProps) {
         })}
       </div>
 
-      <Modal title="新建任务" open={newTaskOpen} onOk={handleCreateTask} onCancel={() => setNewTaskOpen(false)}>
+      <Modal
+        title="新建任务"
+        open={newTaskOpen}
+        confirmLoading={creating}
+        onOk={handleCreateTask}
+        onCancel={() => setNewTaskOpen(false)}
+      >
         <Text type="secondary" style={{ marginBottom: 8, display: "block" }}>
           截止日期: {selectedDate}
         </Text>

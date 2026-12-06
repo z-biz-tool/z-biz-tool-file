@@ -1,12 +1,12 @@
 import { useState, useEffect } from "react";
 import {
   Drawer, Input, Select, DatePicker, Tag, Space, Button, Typography, Divider,
-  Avatar, message, Checkbox, Modal, Spin, Alert,
+  Avatar, Checkbox, Popconfirm, Spin, Alert, App as AntdApp, theme,
 } from "antd";
 import {
   DeleteOutlined, ClockCircleOutlined,
   CheckCircleOutlined, PlayCircleOutlined, EyeOutlined, PauseCircleOutlined,
-  LinkOutlined, FlagOutlined, PlusOutlined, FolderOpenOutlined,
+  LinkOutlined, FlagOutlined, PlusOutlined, FolderOpenOutlined, ReloadOutlined, CloseOutlined,
 } from "@ant-design/icons";
 import type { Task, Agent, TaskMessage } from "../types";
 import { useWorkerStore } from "../stores/workerStore";
@@ -15,6 +15,14 @@ import dayjs from "dayjs";
 
 const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
+
+const STATUS_LABELS: Record<string, string> = {
+  todo: "待处理",
+  doing: "进行中",
+  waiting: "等待中",
+  review: "待验收",
+  done: "已完成",
+};
 
 const STATUS_OPTIONS = [
   { value: "todo", label: "待处理", icon: <ClockCircleOutlined /> },
@@ -46,6 +54,9 @@ export default function TaskDetailPanel(props: TaskDetailPanelProps) {
 }
 
 function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelProps & { task: Task }) {
+  // 静态 message / Modal.confirm 不吃主题与 locale：走外层 <AntdApp> 的 context 实例
+  const { message: msgApi, modal } = AntdApp.useApp();
+  const { token } = theme.useToken();
   const store = useWorkerStore();
   const [messages, setMessages] = useState<TaskMessage[]>([]);
   const [newMsg, setNewMsg] = useState("");
@@ -62,26 +73,43 @@ function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelPro
   // 工作区文件夹：这个工作事项的写作空间（Pi 在其中读写）
   const [wsDir, setWsDir] = useState<string | null>(null);
   const [wsFiles, setWsFiles] = useState<{ name: string; path: string; dir: boolean; size: number }[]>([]);
+  const [wsLoading, setWsLoading] = useState(false);
+  // 旧实现 .catch(() => { setWsDir(null) })：加载失败后路径永远显示「…」、「打开」永远 disabled，
+  // 用户既不知道失败也没法重试 —— 一个静默的死按钮。
+  const [wsError, setWsError] = useState<string | null>(null);
+
+  const loadWorkspace = async (signal?: { cancelled: boolean }) => {
+    setWsLoading(true);
+    setWsError(null);
+    try {
+      const ws = await invoke<{ dir: string; files: { name: string; path: string; dir: boolean; size: number }[]; inventory: string }>(
+        "get_task_workspace", { taskId: task.id },
+      );
+      if (signal?.cancelled) return;
+      setWsDir(ws.dir);
+      setWsFiles(ws.files);
+    } catch (e) {
+      if (signal?.cancelled) return;
+      setWsDir(null);
+      setWsFiles([]);
+      setWsError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (!signal?.cancelled) setWsLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
-    let cancelled = false;
-    invoke<{ dir: string; files: { name: string; path: string; dir: boolean; size: number }[]; inventory: string }>(
-      "get_task_workspace", { taskId: task.id },
-    )
-      .then((ws) => {
-        if (cancelled) return;
-        setWsDir(ws.dir);
-        setWsFiles(ws.files);
-      })
-      .catch(() => { if (!cancelled) { setWsDir(null); setWsFiles([]); } });
-    return () => { cancelled = true; };
+    const signal = { cancelled: false };
+    void loadWorkspace(signal);
+    return () => { signal.cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, task.id]);
 
   const openWorkspace = () => {
     invoke("open_task_workspace", { taskId: task.id })
-      .then(() => message.success("已打开工作区文件夹"))
-      .catch((e: any) => message.error(`打开工作区失败：${e?.toString?.() || e}`));
+      .then(() => msgApi.success(`已打开「${task.title}」的工作区文件夹`))
+      .catch((e: any) => msgApi.error(`打开工作区失败：${e?.toString?.() || e}`));
   };
 
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -107,7 +135,7 @@ function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelPro
       setDependencies(deps);
     } catch (e: any) {
       setDependencies([]);
-      message.error(`加载依赖关系失败：${e?.toString?.() || e}`);
+      msgApi.error(`加载依赖关系失败：${e?.toString?.() || e}`);
     }
   };
 
@@ -117,7 +145,7 @@ function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelPro
       setAllTasks(tasks.filter((t) => t.id !== task.id));
     } catch (e: any) {
       setAllTasks([]);
-      message.error(`加载可选依赖任务失败：${e?.toString?.() || e}`);
+      msgApi.error(`加载可选依赖任务失败：${e?.toString?.() || e}`);
     }
   };
 
@@ -137,53 +165,63 @@ function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelPro
   }, [open, task?.updated_at]);
 
   const handleStatusChange = async (status: string) => {
-    if (await store.updateTaskStatus(task.id, status)) message.success("状态已更新");
+    if (await store.updateTaskStatus(task.id, status)) {
+      msgApi.success(`「${task.title}」状态已改为${STATUS_LABELS[status] ?? status}`);
+    }
   };
 
   const handlePriorityChange = async (priority: number) => {
-    if (await store.updateTask(task.id, { priority })) message.success("优先级已更新");
+    if (await store.updateTask(task.id, { priority })) {
+      msgApi.success(`「${task.title}」优先级已更新`);
+    }
   };
 
   const handleDateChange = async (field: "start_date" | "due_date", date: dayjs.Dayjs | null) => {
     const ok = await store.updateTask(task.id, { [field]: date ? date.format("YYYY-MM-DD") : null });
-    if (ok) message.success(field === "due_date" ? "截止日期已更新" : "开始日期已更新");
+    if (ok) {
+      const label = field === "due_date" ? "截止日期" : "开始日期";
+      msgApi.success(`「${task.title}」${label}已更新`);
+    }
   };
 
   const handleAssignChange = async (agentId?: string) => {
     if (agentId) {
-      if (await store.assignTask(task.id, agentId)) message.success("已分配 Agent");
+      const agent = agents.find((a) => a.id === agentId);
+      if (await store.assignTask(task.id, agentId)) {
+        msgApi.success(`「${task.title}」已分配给 ${agent?.name ?? agentId}`);
+      }
       return;
     }
     // 清除分配原来是个**点了没反应的死按钮**（只处理 truthy 值）。
     // 解除后任务不再自动执行，属于会改变行为的操作，先讲清后果。
-    Modal.confirm({
+    modal.confirm({
       title: `解除「${task.title}」的 Agent 分配？`,
       content: "解除后该任务不再自动执行；已有的对话与产出会保留。",
       okText: "解除分配",
       cancelText: "保留",
-      autoFocusButton: "cancel",
+      focusable: { autoFocusButton: "cancel" },
       onOk: async () => {
         const ok = await store.updateTask(task.id, { assigned_agent_id: null });
         if (!ok) throw new Error("clear assignment failed");
-        message.success("已解除分配");
+        msgApi.success(`「${task.title}」已解除 Agent 分配`);
       },
     });
   };
 
   const handleDeleteTask = () => {
-    Modal.confirm({
+    modal.confirm({
       title: `删除任务「${task.title}」？`,
       content: "该任务的对话、依赖与附件记录会一并删除，无法恢复。",
       okText: "删除",
       cancelText: "取消",
       okButtonProps: { danger: true },
-      autoFocusButton: "cancel",
+      focusable: { autoFocusButton: "cancel" },
       onOk: async () => {
         setDeleting(true);
         const ok = await store.deleteTask(task.id);
         setDeleting(false);
         if (!ok) throw new Error("delete failed"); // 失败时保留弹窗与任务，不假装删掉
-        message.success("任务已删除");
+        msgApi.success(`已删除任务「${task.title}」`);
         onClose();
       },
     });
@@ -192,7 +230,7 @@ function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelPro
   const handleMilestoneToggle = async () => {
     const wasMilestone = task.milestone;
     if (await store.updateTask(task.id, { milestone: !wasMilestone })) {
-      message.success(wasMilestone ? "已取消里程碑" : "已设为里程碑");
+      msgApi.success(wasMilestone ? `「${task.title}」已取消里程碑` : `「${task.title}」已设为里程碑`);
     }
   };
 
@@ -214,16 +252,16 @@ function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelPro
     try {
       await invoke("set_task_dependencies", { taskId: task.id, dependsOn: newDeps });
       setDependencies(newDeps);
-      message.success("依赖已更新");
+      msgApi.success(`「${task.title}」依赖已更新`);
     } catch (e: any) {
-      message.error(e?.toString() || "设置依赖失败");
+      msgApi.error(e?.toString() || "设置依赖失败");
     }
   };
 
   const handleSaveDesc = async () => {
     if (await store.updateTask(task.id, { description: descValue })) {
       setEditingDesc(false);
-      message.success("描述已保存");
+      msgApi.success(`「${task.title}」描述已保存`);
     }
   };
 
@@ -241,10 +279,10 @@ function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelPro
       //   （消息落库了，但没人回）⇒ 这里必须说清楚，
       //   否则用户以为消息发出去了石沉大海。
       if (!result.agent) {
-        message.warning("消息已记录，但这个任务还没有分配 Agent，暂时没人回复");
+        msgApi.warning("消息已记录，但这个任务还没有分配 Agent，暂时没人回复");
       }
     } catch (e) {
-      message.error(`发送失败：${e?.toString?.() || e}`);
+      msgApi.error(`发送失败：${e?.toString?.() || e}`);
     } finally {
       setSending(false);
     }
@@ -327,15 +365,29 @@ function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelPro
               code
               ellipsis
               style={{ fontSize: 11, maxWidth: 380 }}
-              title={wsDir ?? "加载中…"}
+              title={wsDir ?? (wsError ? "加载失败" : "加载中…")}
             >
               <FolderOpenOutlined style={{ marginRight: 4 }} />
-              {wsDir ?? "…"}
+              {wsDir ?? (wsError ? "工作区读取失败" : wsLoading ? "加载中…" : "…")}
             </Text>
             <Button size="small" icon={<FolderOpenOutlined />} onClick={openWorkspace} disabled={!wsDir}>
               打开
             </Button>
           </Space>
+          {wsError && (
+            <Alert
+              type="error"
+              showIcon
+              style={{ marginBottom: 6 }}
+              message="工作区读取失败"
+              description={wsError}
+              action={
+                <Button size="small" icon={<ReloadOutlined />} loading={wsLoading} onClick={() => void loadWorkspace()}>
+                  重试
+                </Button>
+              }
+            />
+          )}
           {wsFiles.length > 0 && (
             <div style={{ maxHeight: 120, overflow: "auto" }}>
               {wsFiles.map((f) => (
@@ -375,7 +427,28 @@ function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelPro
         <Text type="secondary" style={{ fontSize: 12, marginBottom: 4, display: "block" }}>标签</Text>
         <Space wrap style={{ marginBottom: 8 }}>
           {task.tags?.map((tag) => (
-            <Tag key={tag} closable onClose={() => handleRemoveTag(tag)}>{tag}</Tag>
+            // 摘标签是不可逆的写操作，原来点 × 直接生效、没有任何确认。
+            // 不用 Tag 自带的 closable：它的关闭图标会 stopPropagation，
+            // 外面套 Popconfirm 根本收不到点击。改成标签里放一个显式的 × 按钮。
+            <Tag key={tag} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              {tag}
+              <Popconfirm
+                title={`移除标签「${tag}」？`}
+                description={`「${task.title}」将不再带这个标签，可以随时重新添加。`}
+                okText="移除"
+                cancelText="取消"
+                okButtonProps={{ danger: true }}
+                onConfirm={() => handleRemoveTag(tag)}
+              >
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<CloseOutlined style={{ fontSize: 10 }} />}
+                  aria-label={`移除标签「${tag}」`}
+                  style={{ width: 16, height: 16, padding: 0, minWidth: 0 }}
+                />
+              </Popconfirm>
+            </Tag>
           ))}
         </Space>
         <Space>
@@ -428,7 +501,7 @@ function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelPro
         <div style={{ marginBottom: 16 }}>
           <Text type="secondary" style={{ fontSize: 12, marginBottom: 4, display: "block" }}>Agent 输出</Text>
           <div style={{
-            background: "#fafafa", padding: 12, borderRadius: 6,
+            background: token.colorFillQuaternary, padding: 12, borderRadius: 6,
             whiteSpace: "pre-wrap", fontSize: 12, fontFamily: "monospace",
             maxHeight: 200, overflow: "auto",
           }}>
@@ -445,7 +518,7 @@ function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelPro
           <LinkOutlined /> 任务依赖 ({dependencies.length})
         </Text>
         {allTasks.length > 0 ? (
-          <div style={{ maxHeight: 150, overflow: "auto", border: "1px solid #f0f0f0", borderRadius: 6, padding: 8 }}>
+          <div style={{ maxHeight: 150, overflow: "auto", border: `1px solid ${token.colorBorderSecondary}`, borderRadius: 6, padding: 8 }}>
             {allTasks.map((t) => (
               <div key={t.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0" }}>
                 <Checkbox
@@ -456,7 +529,7 @@ function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelPro
                   color={t.status === "done" ? "success" : t.status === "doing" ? "processing" : "default"}
                   style={{ fontSize: 10, margin: 0, minWidth: 40, textAlign: "center" }}
                 >
-                  {t.status}
+                  {STATUS_LABELS[t.status] ?? t.status}
                 </Tag>
                 <Text style={{ fontSize: 12, flex: 1 }} ellipsis>{t.title}</Text>
               </div>
@@ -478,8 +551,8 @@ function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelPro
             ⇒ 用户发的消息和 Agent 的回答在界面上一个字都看不到。 */}
         <div style={{
           maxHeight: 260, overflow: "auto", marginBottom: 8,
-          border: "1px solid #f0f0f0", borderRadius: 6, padding: 8,
-          background: "#fcfcfc",
+          border: `1px solid ${token.colorBorderSecondary}`, borderRadius: 6, padding: 8,
+          background: token.colorFillQuaternary,
         }}>
           {messagesLoading ? (
             <div style={{ textAlign: "center", padding: 8 }}>
@@ -511,8 +584,8 @@ function TaskDetailPanelBody({ task, agents, open, onClose }: TaskDetailPanelPro
               >
                 <div style={{
                   maxWidth: "86%",
-                  background: m.role === "user" ? "#e6f4ff" : "#fff",
-                  border: "1px solid #f0f0f0",
+                  background: m.role === "user" ? token.colorPrimaryBg : token.colorBgContainer,
+                  border: `1px solid ${token.colorBorderSecondary}`,
                   borderRadius: 8,
                   padding: "6px 10px",
                 }}>

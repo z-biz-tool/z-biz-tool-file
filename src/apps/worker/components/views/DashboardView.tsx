@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Card, Row, Col, Typography, Progress, Tag, Timeline, Statistic, Alert, Button } from "antd";
+import { Card, Row, Col, Typography, Progress, Tag, Timeline, Statistic, Alert, Button, theme } from "antd";
 import {
   PlayCircleOutlined, TeamOutlined, ProjectOutlined,
 } from "@ant-design/icons";
@@ -12,9 +12,9 @@ import {
   statusDistribution,
 } from "../../utils/dashboardLayout";
 
-// 渐变色主题常量
-const brandGradient = "linear-gradient(135deg, #667eea 0%, #764ba2 100%)";
-const cardBgGradient = "linear-gradient(135deg, rgba(102,126,234,0.04) 0%, rgba(118,75,162,0.04) 100%)";
+// 主题只读仓级（zToolTheme）：这里原本自带一套 #667eea→#764ba2 的紫色渐变，
+// 还把渐变字符串塞进 style={{ color }} —— CSS 的 color 不接受渐变，浏览器整条丢掉，
+// 图标其实是**无色**的。改成 token.colorPrimary。
 
 const { Text } = Typography;
 
@@ -33,6 +33,7 @@ interface DashboardViewProps {
 }
 
 export default function DashboardView({ tasks, agents, stats }: DashboardViewProps) {
+  const { token } = theme.useToken();
   const currentProjectId = useWorkerStore((s) => s.currentProjectId);
   const selectProject = useWorkerStore((s) => s.selectProject);
 
@@ -41,6 +42,12 @@ export default function DashboardView({ tasks, agents, stats }: DashboardViewPro
   // stats 为 null 时返回 null，界面显示「—」；不能把加载失败画成 0%/0 个任务
   const completedRate = calcCompletedRate(stats);
   const agentWorkload = useMemo(() => buildAgentWorkload(tasks, agents), [tasks, agents]);
+  // 条长按「最忙的那个 Agent」归一。原来写死 count * 25：3 个任务就顶格，
+  // 与实际分布无关 —— 那是在给用户看一个编出来的比例。
+  const maxWorkload = useMemo(
+    () => agentWorkload.reduce((m, w) => Math.max(m, w.count), 0),
+    [agentWorkload],
+  );
   const distribution = useMemo(() => statusDistribution(stats), [stats]);
   const statusLabels: Record<string, string> = {
     todo: "待处理",
@@ -72,74 +79,58 @@ export default function DashboardView({ tasks, agents, stats }: DashboardViewPro
       {/* 统计卡片 */}
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         <Col span={6}>
-          <Card 
+          <Card
             size="small"
-            style={{ 
-              borderRadius: 12,
-              background: cardBgGradient,
-              transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
-            }}
-            bodyStyle={{ padding: "12px" }}
+            style={{ borderRadius: 12 }}
+            styles={{ body: { padding: 12 } }}
           >
             <Statistic
               title={
                 <span style={{ fontSize: 12, color: "var(--ant-color-text-secondary)" }}>总任务</span>
               }
               value={stats ? stats.tasks.total : "—"}
-              prefix={<ProjectOutlined style={{ color: brandGradient }} />}
-              valueStyle={{ fontSize: 20, fontWeight: 600 }}
+              prefix={<ProjectOutlined style={{ color: token.colorPrimary }} />}
+              valueStyle={{ fontSize: 20, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
             />
           </Card>
         </Col>
         <Col span={6}>
-          <Card 
+          <Card
             size="small"
-            style={{ 
-              borderRadius: 12,
-              background: cardBgGradient,
-              transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
-            }}
-            bodyStyle={{ padding: "12px" }}
+            style={{ borderRadius: 12 }}
+            styles={{ body: { padding: 12 } }}
           >
             <Statistic
               title={
                 <span style={{ fontSize: 12, color: "var(--ant-color-text-secondary)" }}>进行中</span>
               }
               value={stats ? stats.tasks.doing : "—"}
-              valueStyle={{ color: "var(--ant-color-primary)", fontSize: 20, fontWeight: 600 }}
-              prefix={<PlayCircleOutlined style={{ color: "var(--ant-color-primary)" }} />}
+              valueStyle={{ color: token.colorPrimary, fontSize: 20, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
+              prefix={<PlayCircleOutlined style={{ color: token.colorPrimary }} />}
             />
           </Card>
         </Col>
         <Col span={6}>
-          <Card 
+          <Card
             size="small"
-            style={{ 
-              borderRadius: 12,
-              background: cardBgGradient,
-              transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
-            }}
-            bodyStyle={{ padding: "12px" }}
+            style={{ borderRadius: 12 }}
+            styles={{ body: { padding: 12 } }}
           >
             <Statistic
               title={
                 <span style={{ fontSize: 12, color: "var(--ant-color-text-secondary)" }}>Agent 数</span>
               }
               value={stats ? stats.agents.total : "—"}
-              prefix={<TeamOutlined style={{ color: brandGradient }} />}
-              valueStyle={{ fontSize: 20, fontWeight: 600 }}
+              prefix={<TeamOutlined style={{ color: token.colorPrimary }} />}
+              valueStyle={{ fontSize: 20, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
             />
           </Card>
         </Col>
         <Col span={6}>
-          <Card 
+          <Card
             size="small"
-            style={{ 
-              borderRadius: 12,
-              background: cardBgGradient,
-              transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
-            }}
-            bodyStyle={{ padding: "12px" }}
+            style={{ borderRadius: 12 }}
+            styles={{ body: { padding: 12 } }}
           >
             <Text style={{ fontSize: 12, color: "var(--ant-color-text-secondary)", display: "block", marginBottom: 8 }}>完成率</Text>
             {completedRate === null ? (
@@ -149,10 +140,7 @@ export default function DashboardView({ tasks, agents, stats }: DashboardViewPro
                 percent={completedRate}
                 size="small"
                 status={completedRate === 100 ? "success" : "active"}
-                strokeColor={{
-                  '0%': '#667eea',
-                  '100%': '#764ba2',
-                }}
+                strokeColor={token.colorPrimary}
               />
             )}
           </Card>
@@ -162,21 +150,10 @@ export default function DashboardView({ tasks, agents, stats }: DashboardViewPro
       <Row gutter={[16, 16]}>
         {/* 任务状态分布 */}
         <Col span={12}>
-          <Card 
-            title={
-              <span style={{ 
-                fontWeight: 600,
-                background: brandGradient,
-                WebkitBackgroundClip: "text",
-                WebkitTextFillColor: "transparent",
-                backgroundImage: brandGradient,
-              }}>任务状态分布</span>
-            }
+          <Card
+            title={<span style={{ fontWeight: 600 }}>任务状态分布</span>}
             size="small"
-            style={{ 
-              borderRadius: 12,
-              background: cardBgGradient,
-            }}
+            style={{ borderRadius: 12 }}
           >
             {stats ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -203,21 +180,10 @@ export default function DashboardView({ tasks, agents, stats }: DashboardViewPro
 
         {/* Agent 工作负载 */}
         <Col span={12}>
-          <Card 
-            title={
-              <span style={{ 
-                fontWeight: 600,
-                background: brandGradient,
-                WebkitBackgroundClip: "text",
-                WebkitTextFillColor: "transparent",
-                backgroundImage: brandGradient,
-              }}>Agent 工作负载</span>
-            }
+          <Card
+            title={<span style={{ fontWeight: 600 }}>Agent 工作负载</span>}
             size="small"
-            style={{ 
-              borderRadius: 12,
-              background: cardBgGradient,
-            }}
+            style={{ borderRadius: 12 }}
           >
             {agentWorkload.length === 0 ? (
               <Text type="secondary">暂无 Agent 工作数据</Text>
@@ -232,7 +198,7 @@ export default function DashboardView({ tasks, agents, stats }: DashboardViewPro
                       {agent.name}
                     </Tag>
                     <Progress
-                      percent={Math.min(count * 25, 100)}
+                      percent={maxWorkload > 0 ? Math.round((count / maxWorkload) * 100) : 0}
                       size="small"
                       style={{ flex: 1 }}
                       format={() => `${count} 任务`}
@@ -246,22 +212,10 @@ export default function DashboardView({ tasks, agents, stats }: DashboardViewPro
       </Row>
 
       {/* 近期活动 */}
-      <Card 
-        title={
-          <span style={{ 
-            fontWeight: 600,
-            background: brandGradient,
-            WebkitBackgroundClip: "text",
-            WebkitTextFillColor: "transparent",
-            backgroundImage: brandGradient,
-          }}>近期活动</span>
-        }
-        size="small" 
-        style={{ 
-          marginTop: 16,
-          borderRadius: 12,
-          background: cardBgGradient,
-        }}
+      <Card
+        title={<span style={{ fontWeight: 600 }}>近期活动</span>}
+        size="small"
+        style={{ marginTop: 16, borderRadius: 12 }}
       >
         <Timeline
           items={recentTasks.map((t) => ({
@@ -274,7 +228,7 @@ export default function DashboardView({ tasks, agents, stats }: DashboardViewPro
                     color={STATUS_COLORS[t.status]}
                     style={{ fontSize: 10, margin: 0, marginRight: 8 }}
                   >
-                    {t.status}
+                    {statusLabels[t.status] ?? t.status}
                   </Tag>
                   <Text type="secondary" style={{ fontSize: 11 }}>
                     {new Date(t.updated_at).toLocaleString("zh-CN")}

@@ -156,7 +156,16 @@ export const useWorkerStore = create<WorkerState>()(
             const [agents, tasks, stats] = await Promise.all([
               withRetry(() => invoke<Agent[]>("list_agents", { projectId: id })),
               withRetry(() => invoke<Task[]>("list_tasks", { projectId: id })),
-              invoke<ProjectStats>("get_project_stats", { id }).catch(() => null),
+              // stats 是**可选**的补充数据：它失败不能把整个项目选中判成失败（否则任务列表也一起
+              // 没了）。所以这里吞掉异常、把 stats 留成 null，界面由 DashboardView 显示「—」并
+              // 给「统计数据暂不可用 + 重试」；但必须留痕，否则真出问题时没人知道是这条命令挂了。
+              invoke<ProjectStats>("get_project_stats", { id }).catch((e) => {
+                console.warn(
+                  "[worker] get_project_stats 失败，统计显示为「—」（任务/Agent 列表不受影响）:",
+                  toText(e),
+                );
+                return null;
+              }),
             ]);
             applyProjectData(id, agents, tasks, stats);
             succeed();

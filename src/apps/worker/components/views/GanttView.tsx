@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Typography, Tag, Space, Select } from "antd";
+import { Typography, Tag, Space, Select, theme } from "antd";
 import type { Task } from "../../types";
 import {
   GANTT_STATUS_COLORS,
@@ -11,11 +11,21 @@ import {
 
 const { Text } = Typography;
 
+// 状态上屏一律走中文标签：原来直接渲染 `{t.status}`，界面上出现 todo/doing 这种原始值。
+const STATUS_LABELS: Record<string, string> = {
+  todo: "待处理",
+  doing: "进行中",
+  waiting: "等待中",
+  review: "待验收",
+  done: "已完成",
+};
+
 interface GanttViewProps {
   tasks: Task[];
 }
 
 export default function GanttView({ tasks: allTasks }: GanttViewProps) {
+  const { token } = theme.useToken();
   const [zoom, setZoom] = useState<GanttZoom>("week");
 
   const tasks = useMemo(
@@ -50,10 +60,10 @@ export default function GanttView({ tasks: allTasks }: GanttViewProps) {
         />
       </div>
 
-      <div style={{ display: "flex", border: "1px solid #f0f0f0", borderRadius: 8, overflow: "hidden" }}>
+      <div style={{ display: "flex", border: `1px solid ${token.colorBorderSecondary}`, borderRadius: 8, overflow: "hidden" }}>
         {/* 左侧任务列表 */}
-        <div style={{ width: 200, flexShrink: 0, borderRight: "1px solid #f0f0f0" }}>
-          <div style={{ padding: "8px 12px", background: "#fafafa", fontWeight: 600, fontSize: 12, borderBottom: "1px solid #f0f0f0" }}>
+        <div style={{ width: 200, flexShrink: 0, borderRight: `1px solid ${token.colorBorderSecondary}` }}>
+          <div style={{ padding: "8px 12px", background: token.colorFillQuaternary, fontWeight: 600, fontSize: 12, borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
             任务名称
           </div>
           {tasks.map((t) => (
@@ -61,7 +71,7 @@ export default function GanttView({ tasks: allTasks }: GanttViewProps) {
               key={t.id}
               style={{
                 padding: "6px 12px",
-                borderBottom: "1px solid #f0f0f0",
+                borderBottom: `1px solid ${token.colorBorderSecondary}`,
                 fontSize: 12,
                 display: "flex",
                 alignItems: "center",
@@ -69,13 +79,13 @@ export default function GanttView({ tasks: allTasks }: GanttViewProps) {
               }}
             >
               <Tag color={GANTT_STATUS_COLORS[t.status]} style={{ fontSize: 10, margin: 0 }}>
-                {t.status}
+                {STATUS_LABELS[t.status] ?? t.status}
               </Tag>
               <Text ellipsis style={{ fontSize: 12 }}>{t.title}</Text>
             </div>
           ))}
           {tasks.length === 0 && (
-            <div style={{ padding: 24, textAlign: "center", color: "#bbb", fontSize: 12 }}>
+            <div style={{ padding: 24, textAlign: "center", color: token.colorTextTertiary, fontSize: 12 }}>
               暂无带日期的任务
             </div>
           )}
@@ -84,7 +94,7 @@ export default function GanttView({ tasks: allTasks }: GanttViewProps) {
         {/* 右侧时间轴 */}
         <div style={{ flex: 1, overflow: "auto" }}>
           {/* 日期头部 */}
-          <div style={{ position: "relative", height: 28, background: "#fafafa", borderBottom: "1px solid #f0f0f0" }}>
+          <div style={{ position: "relative", height: 28, background: token.colorFillQuaternary, borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
             {headers.map((h, i) => (
               <div
                 key={i}
@@ -97,8 +107,8 @@ export default function GanttView({ tasks: allTasks }: GanttViewProps) {
                   alignItems: "center",
                   justifyContent: "center",
                   fontSize: 10,
-                  color: "#999",
-                  borderRight: "1px solid #f0f0f0",
+                  color: token.colorTextTertiary,
+                  borderRight: `1px solid ${token.colorBorderSecondary}`,
                 }}
               >
                 {h.label}
@@ -115,7 +125,7 @@ export default function GanttView({ tasks: allTasks }: GanttViewProps) {
                 style={{
                   position: "relative",
                   height: 28,
-                  borderBottom: "1px solid #f0f0f0",
+                  borderBottom: `1px solid ${token.colorBorderSecondary}`,
                 }}
               >
                 <div

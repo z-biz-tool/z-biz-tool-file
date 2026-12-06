@@ -7,7 +7,7 @@ import {
   SortableContext, verticalListSortingStrategy, useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Card, Button, Tag, Avatar, Badge, Input, Modal, message, Typography, Space, Alert } from "antd";
+import { Card, Button, Tag, Avatar, Badge, Input, Modal, Typography, Space, Alert, App as AntdApp, theme } from "antd";
 import {
   PlusOutlined, ClockCircleOutlined, PlayCircleOutlined, PauseCircleOutlined,
   EyeOutlined, CheckCircleOutlined, HolderOutlined,
@@ -15,6 +15,7 @@ import {
 import type { Task, Agent } from "../../types";
 import { useWorkerStore } from "../../stores/workerStore";
 import { useDraft } from "../../hooks/useDraft";
+import { EmptyState } from "../../../../_shared";
 import {
   KANBAN_STATUSES, countUngroupedTasks, groupTasksByStatus, resolveDropStatus,
   type KanbanStatus,
@@ -64,7 +65,19 @@ function SortableTaskCard({
   const agent = task.assigned_agent_id ? agents.find((a) => a.id === task.assigned_agent_id) : null;
 
   return (
-    <div ref={setNodeRef} style={style} {...attributes}>
+    // useSortable 的 attributes 自带 role="button" + tabIndex=0（键盘能聚焦），
+    // 但监听挂在拖拽把手上，所以回车/空格原来什么也不做 —— 键盘用户看得到卡片却打不开详情。
+    <div
+      ref={setNodeRef}
+      style={style}
+      {...attributes}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onTaskClick(task);
+        }
+      }}
+    >
       <Card
         size="small"
         hoverable
@@ -172,6 +185,7 @@ function KanbanColumn({
   onCreate: (status: string) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: status, data: { type: "column", status } });
+  const { token } = theme.useToken();
   const cfg = STATUS_CONFIG[status];
   return (
     <div
@@ -180,12 +194,13 @@ function KanbanColumn({
         minWidth: 280,
         maxWidth: 320,
         flex: "1 0 280px",
-        background: isOver ? "var(--ant-color-primary-bg)" : "#fafafa",
-        outline: isOver ? "1px dashed var(--ant-color-primary)" : undefined,
+        background: isOver ? token.colorPrimaryBg : token.colorFillQuaternary,
+        outline: isOver ? `1px dashed ${token.colorPrimary}` : undefined,
         borderRadius: 8,
         display: "flex",
         flexDirection: "column",
-        maxHeight: "calc(100vh - 180px)",
+        // 100vh → 100%：主区已给确定高度，900×600 的窗口里再要 viewport 会把列头顶出可视区
+        maxHeight: "calc(100% - 180px)",
         transition: "background 0.15s ease",
       }}
     >
@@ -195,7 +210,7 @@ function KanbanColumn({
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
-        borderBottom: "1px solid #f0f0f0",
+        borderBottom: `1px solid ${token.colorBorderSecondary}`,
       }}>
         <Space size={8}>
           <Tag color={cfg.color} icon={cfg.icon} style={{ margin: 0 }}>{cfg.label}</Tag>
@@ -223,9 +238,10 @@ function KanbanColumn({
           ))}
         </SortableContext>
         {list.length === 0 && (
-          <div style={{ textAlign: "center", padding: "24px 0", color: "#bbb", fontSize: 12 }}>
-            暂无任务
-          </div>
+          <EmptyState
+            title="暂无任务"
+            description="把任务拖到这里，或点右上角 + 新建"
+          />
         )}
       </div>
     </div>
@@ -233,8 +249,11 @@ function KanbanColumn({
 }
 
 export default function KanbanView({ tasks, agents, onTaskClick, openNewTaskSignal }: KanbanViewProps) {
+  // 静态 message 不吃主题与 locale：走外层 <AntdApp> 的 context 实例
+  const { message: msgApi } = AntdApp.useApp();
   const store = useWorkerStore();
   const [newTaskOpen, setNewTaskOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [newTaskStatus, setNewTaskStatus] = useState<string>("todo");
   const [newTaskForm, setNewTaskForm, resetNewTaskForm] = useDraft("task-new", { title: "", desc: "" });
   const [activeTask, setActiveTask] = useState<Task | null>(null);
@@ -271,27 +290,37 @@ export default function KanbanView({ tasks, agents, onTaskClick, openNewTaskSign
 
     const ok = await store.updateTaskStatus(resolution.taskId, resolution.toStatus);
     if (ok) {
-      message.success(`任务已移动到「${STATUS_CONFIG[resolution.toStatus]?.label}」`);
+      const moved = tasks.find((t) => t.id === resolution.taskId);
+      msgApi.success(
+        `「${moved?.title ?? resolution.taskId}」已移到「${STATUS_CONFIG[resolution.toStatus]?.label}」`,
+      );
     }
   };
 
   const handleCreateTask = async () => {
-    if (!newTaskForm.title.trim()) return message.warning("请输入任务标题");
+    if (!newTaskForm.title.trim()) return msgApi.warning("请输入任务标题");
     const currentProject = store.projects.find((p) => p.id === store.currentProjectId);
-    if (!currentProject) return message.warning("请先选择项目");
+    if (!currentProject) return msgApi.warning("请先选择项目");
+    const title = newTaskForm.title.trim();
     // 把用户点 + 时所在列一起传下去：旧实现只把状态存进 state，创建时又丢掉，
     // 于是在「进行中」列新建的任务会跑到「待处理」。
-    const ok = await store.createTask(
-      currentProject.id,
-      newTaskForm.title.trim(),
-      newTaskForm.desc,
-      undefined,
-      newTaskStatus,
-    );
-    if (!ok) return;
-    message.success("任务已创建");
-    setNewTaskOpen(false);
-    resetNewTaskForm();
+    // onOk 是 async 且没有 confirmLoading：连点两次会建出两个同名任务。
+    setCreating(true);
+    try {
+      const ok = await store.createTask(
+        currentProject.id,
+        title,
+        newTaskForm.desc,
+        undefined,
+        newTaskStatus,
+      );
+      if (!ok) return;
+      msgApi.success(`已创建任务「${title}」`);
+      setNewTaskOpen(false);
+      resetNewTaskForm();
+    } finally {
+      setCreating(false);
+    }
   };
 
   const openNewTask = (status: string) => {
@@ -336,6 +365,7 @@ export default function KanbanView({ tasks, agents, onTaskClick, openNewTaskSign
       <Modal
         title={`新建任务（${STATUS_CONFIG[newTaskStatus]?.label || "待处理"}）`}
         open={newTaskOpen}
+        confirmLoading={creating}
         onOk={handleCreateTask}
         onCancel={() => setNewTaskOpen(false)}
       >

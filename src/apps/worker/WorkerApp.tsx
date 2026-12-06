@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Layout, Button, Modal, Input, Tag, Empty, Space, Typography, Dropdown,
-  Avatar, Collapse, Card, Spin, Alert, Tooltip, Checkbox, Radio,
+  Layout, Button, Modal, Input, Tag, Space, Typography, Dropdown,
+  Avatar, Collapse, Card, Spin, Alert, Tooltip, Checkbox, Radio, theme,
   // 提示通道全站一条：用 App.useApp() 拿到的局部实例（跟着 file 的 ConfigProvider 走，
   // 才能吃到主题与 locale）。静态 `msgApi.xxx` 会渲染到 body 上，主题是默认亮色。
   App as AntdApp,
@@ -23,6 +23,7 @@ import { useWorkerStore } from "./stores/workerStore";
 import { useViewStore, VIEW_ORDER } from "./stores/viewStore";
 import { filterTasks } from "./utils/taskFilters";
 import { useDraft } from "./hooks/useDraft";
+import { EmptyState, LoadingState } from "../../_shared";
 import type { Task, LocalAgentInfo, Project, Agent } from "./types";
 import TopBar from "./components/TopBar";
 import KanbanView from "./components/views/KanbanView";
@@ -66,7 +67,8 @@ const POLL_HIDDEN_MS = 30000;
 export default function WorkerApp() {
   const store = useWorkerStore();
   // 提示通道复用 file 外层那一个 <AntdApp>（本仓门禁要求全站只有一条提示通道）
-  const { message: msgApi } = AntdApp.useApp();
+  const { message: msgApi, modal } = AntdApp.useApp();
+  const { token } = theme.useToken();
   // store 不是组件，把这份 context 实例交给它（见 messageBridge.ts）
   useEffect(() => { bindWorkerMessage(msgApi); }, [msgApi]);
   const {
@@ -74,6 +76,7 @@ export default function WorkerApp() {
     searchQuery, filterPriority, filterAgent, filterTags,
   } = useViewStore();
   const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [creatingProject, setCreatingProject] = useState(false);
   const [importLocalOpen, setImportLocalOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<Project | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -340,9 +343,15 @@ export default function WorkerApp() {
   };
 
   const submitNewProject = async () => {
-    if (await store.createProject(projectForm.name, projectForm.desc)) {
-      setNewProjectOpen(false);
-      resetProjectForm();
+    // onOk 是 async 且没有 confirmLoading：连点两次「创建」会建出两个同名项目。
+    setCreatingProject(true);
+    try {
+      if (await store.createProject(projectForm.name, projectForm.desc)) {
+        setNewProjectOpen(false);
+        resetProjectForm();
+      }
+    } finally {
+      setCreatingProject(false);
     }
   };
 
@@ -366,7 +375,7 @@ export default function WorkerApp() {
       width={sidebarCollapsed ? 48 : 220}
       collapsed={sidebarCollapsed}
       collapsedWidth={48}
-      style={{ background: "#fff", borderRight: "1px solid #f0f0f0", transition: "width 0.2s" }}
+      style={{ background: token.colorBgContainer, borderRight: `1px solid ${token.colorBorderSecondary}`, transition: "width 0.2s" }}
     >
       <div style={{ padding: sidebarCollapsed ? "8px 4px" : "12px 12px" }}>
         <div style={{ display: "flex", justifyContent: sidebarCollapsed ? "center" : "space-between", alignItems: "center", marginBottom: 8 }}>
@@ -398,7 +407,21 @@ export default function WorkerApp() {
                 key={p.id}
                 size="small"
                 hoverable
-                style={{ marginBottom: 6, borderLeft: p.id === store.currentProjectId ? "3px solid var(--ant-color-primary)" : undefined, cursor: "pointer" }}
+                // 原来只有 onClick + cursor:pointer：Tab 到不了、回车不触发，
+                // 键盘用户没法切项目（侧栏里最主的一个动作）。
+                role="button"
+                tabIndex={0}
+                aria-label={`切换到项目「${p.name}」`}
+                aria-current={p.id === store.currentProjectId ? "true" : undefined}
+                onKeyDown={(e) => {
+                  // 卡片里还嵌着「管理项目」按钮：回车落在那个按钮上时不要顺带切项目
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    void store.selectProject(p.id);
+                  }
+                }}
+                style={{ marginBottom: 6, borderLeft: p.id === store.currentProjectId ? `3px solid ${token.colorPrimary}` : undefined, cursor: "pointer" }}
                 onClick={() => store.selectProject(p.id)}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -412,17 +435,17 @@ export default function WorkerApp() {
                       onClick: ({ key }) => {
                         if (key === "rename") openRename(p);
                         if (key === "del") {
-                          Modal.confirm({
+                          modal.confirm({
                             title: `删除项目「${p.name}」？`,
                             content: "该项目的任务、Agent、文档与标签会一并删除，无法恢复。",
                             okText: "删除",
                             cancelText: "取消",
                             okButtonProps: { danger: true },
-                            autoFocusButton: "cancel",
+                            focusable: { autoFocusButton: "cancel" },
                             onOk: async () => {
                               const ok = await store.deleteProject(p.id);
                               if (!ok) throw new Error("delete project failed");
-                              msgApi.success("项目已删除");
+                              msgApi.success(`已删除项目「${p.name}」`);
                             },
                           });
                         }
@@ -443,7 +466,16 @@ export default function WorkerApp() {
               </Card>
             ))}
             {store.projects.length === 0 && (
-              <Empty description={store.loading ? "加载中" : "暂无项目"} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+              // 旧实现用 <Empty description={loading ? "加载中" : "暂无项目"}>：
+              // 加载态被画成空态，用户看到「暂无项目」以为数据没了。
+              store.loading ? (
+                <LoadingState tip="加载项目中" minHeight={120} />
+              ) : (
+                <EmptyState
+                  title="还没有项目"
+                  description="点上方「新建项目」创建第一个。"
+                />
+              )
             )}
           </>
         )}
@@ -459,9 +491,15 @@ export default function WorkerApp() {
     if (!currentProject) {
       return (
         <Content style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <Empty description="请选择或创建一个项目" image={Empty.PRESENTED_IMAGE_SIMPLE}>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setNewProjectOpen(true)}>创建项目</Button>
-          </Empty>
+          <EmptyState
+            title="请选择或创建一个项目"
+            description="左侧选一个项目，或新建一个开始安排任务。"
+            action={
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => setNewProjectOpen(true)}>
+                创建项目
+              </Button>
+            }
+          />
         </Content>
       );
     }
@@ -550,15 +588,14 @@ export default function WorkerApp() {
         </Space>
       </div>
       {agents.length === 0 ? (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={
-            <Space direction="vertical" size={8}>
-              <Text type="secondary">本项目还没有 Agent</Text>
-              <Button type="primary" icon={<ApiOutlined />} onClick={() => setImportLocalOpen(true)}>引入本地 Agent</Button>
-            </Space>
+        <EmptyState
+          title="本项目还没有 Agent"
+          description="引入本机已装的 CLI，或在下方「高级模式」手填一个。"
+          action={
+            <Button type="primary" icon={<ApiOutlined />} onClick={() => setImportLocalOpen(true)}>
+              引入本地 Agent
+            </Button>
           }
-          style={{ padding: "60px 0" }}
         />
       ) : (
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
@@ -592,17 +629,17 @@ export default function WorkerApp() {
                       ],
                       onClick: async ({ key }) => {
                         if (key === "del") {
-                          Modal.confirm({
+                          modal.confirm({
                             title: `删除 Agent「${a.name}」？`,
                             content: "该 Agent 会从项目移除，并通知代理关闭它拉起的 CLI 会话；此操作无法恢复。",
                             okText: "删除",
                             cancelText: "取消",
                             okButtonProps: { danger: true },
-                            autoFocusButton: "cancel",
+                            focusable: { autoFocusButton: "cancel" },
                             onOk: async () => {
                               const ok = await store.deleteAgent(a.id);
                               if (!ok) throw new Error("delete agent failed");
-                              msgApi.success(`已删除 ${a.name}`);
+                              msgApi.success(`已删除 Agent「${a.name}」`);
                             },
                           });
                         }
@@ -625,7 +662,7 @@ export default function WorkerApp() {
                     />
                   </Dropdown>
                 </div>
-                <div style={{ marginTop: 8, fontSize: 11, color: "#999" }}>
+                <div style={{ marginTop: 8, fontSize: 11, color: token.colorTextTertiary }}>
                   模型: {a.model || "default"}
                 </div>
               </Card>
@@ -724,6 +761,7 @@ export default function WorkerApp() {
         title="新建项目"
         open={newProjectOpen}
         okText="创建"
+        confirmLoading={creatingProject}
         onOk={submitNewProject}
         onCancel={() => setNewProjectOpen(false)}
       >
@@ -846,6 +884,7 @@ function ImportLocalAgentModal(props: {
 }) {
   // 独立函数组件（在 WorkerApp 作用域外），提示通道仍走外层 <AntdApp>
   const { message: msgApi } = AntdApp.useApp();
+  const { token } = theme.useToken();
   const { open, onClose, onImport, alreadyImported } = props;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -949,8 +988,8 @@ function ImportLocalAgentModal(props: {
                 key={cli.type}
                 size="small"
                 style={{
-                  borderColor: checked ? "var(--ant-color-primary)" : undefined,
-                  background: imported ? "#fafafa" : checked ? "var(--ant-color-primary-bg)" : undefined,
+                  borderColor: checked ? token.colorPrimary : undefined,
+                  background: imported ? token.colorFillQuaternary : checked ? token.colorPrimaryBg : undefined,
                   opacity: imported ? 0.6 : 1,
                 }}
               >

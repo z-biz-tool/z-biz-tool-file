@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Card, Typography, Button, Space, Input, Empty, Modal, message, Spin, Alert } from "antd";
+import { Card, Typography, Button, Space, Input, Empty, Spin, Alert, App as AntdApp, theme } from "antd";
 import { PlusOutlined, DeleteOutlined, TagsOutlined } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 import type { Tag as TagType } from "../types";
@@ -15,6 +15,9 @@ interface TagManagerProps {
 }
 
 export default function TagManager({ projectId }: TagManagerProps) {
+  // 静态 message / Modal.confirm 不吃主题与 locale：走外层 <AntdApp> 的 context 实例
+  const { message: msgApi, modal } = AntdApp.useApp();
+  const { token } = theme.useToken();
   const [tags, setTags] = useState<TagType[]>([]);
   const [newTagName, setNewTagName] = useState("");
   const [newTagColor, setNewTagColor] = useState("#1677ff");
@@ -54,45 +57,46 @@ export default function TagManager({ projectId }: TagManagerProps) {
   }, [projectId]);
 
   const handleCreate = async () => {
-    if (!newTagName.trim()) return message.warning("请输入标签名称");
-    if (tags.some((t) => t.name === newTagName.trim())) return message.warning("标签已存在");
+    const name = newTagName.trim();
+    if (!name) return msgApi.warning("请输入标签名称");
+    if (tags.some((t) => t.name === name)) return msgApi.warning(`标签「${name}」已存在`);
     setCreating(true);
     try {
       const tag = await invoke<TagType>("create_tag", {
         projectId,
-        name: newTagName.trim(),
+        name,
         color: newTagColor,
       });
       setTags([...tags, tag]);
       setNewTagName("");
-      message.success("标签已创建");
+      msgApi.success(`已创建标签「${tag.name}」`);
     } catch (e) {
-      message.error(`创建失败：${errorText(e)}`);
+      msgApi.error(`创建失败：${errorText(e)}`);
     } finally {
       setCreating(false);
     }
   };
 
   const handleDelete = (tag: TagType) => {
-    Modal.confirm({
+    modal.confirm({
       title: `删除标签「${tag.name}」？`,
       content: "使用该标签的任务会移除这个标签，删除后无法恢复。",
       okText: "删除",
       cancelText: "取消",
       okButtonProps: { danger: true },
-      autoFocusButton: "cancel",
+      focusable: { autoFocusButton: "cancel" },
       onOk: async () => {
         setDeletingId(tag.id);
         try {
           await invoke("delete_tag", { id: tag.id });
         } catch (e) {
-          message.error(`删除失败：${errorText(e)}`);
+          msgApi.error(`删除失败：${errorText(e)}`);
           throw e;
         } finally {
           setDeletingId(null);
         }
         setTags((prev) => prev.filter((t) => t.id !== tag.id));
-        message.success("已删除");
+        msgApi.success(`已删除标签「${tag.name}」`);
       },
     });
   };
@@ -126,7 +130,7 @@ export default function TagManager({ projectId }: TagManagerProps) {
             aria-label="标签颜色"
             value={newTagColor}
             onChange={(e) => setNewTagColor(e.target.value)}
-            style={{ width: 32, height: 32, border: "none", cursor: "pointer", borderRadius: 4 }}
+            style={{ width: 32, height: 32, border: "none", cursor: "pointer", borderRadius: 8 }}
           />
           <Input
             aria-label="标签名称"
@@ -199,7 +203,7 @@ export default function TagManager({ projectId }: TagManagerProps) {
               onClick={() => setNewTagColor(color)}
               style={{
                 width: 24, height: 24, borderRadius: "50%", background: color, padding: 0,
-                cursor: "pointer", border: newTagColor === color ? "2px solid #333" : "2px solid transparent",
+                cursor: "pointer", border: newTagColor === color ? `2px solid ${token.colorText}` : "2px solid transparent",
               }}
             />
           ))}
