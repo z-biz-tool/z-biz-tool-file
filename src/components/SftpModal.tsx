@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useEffect, useCallback } from "react";
 import {
   Modal,
@@ -77,7 +78,7 @@ export default function SftpModal({ open, onClose }: Props) {
       });
       setEntries(list);
     } catch (err) {
-      message.error("列目录失败: " + err);
+      message.error(`列目录失败：${errorText(err)}`);
       setEntries([]);
     } finally {
       setLoading(false);
@@ -172,7 +173,7 @@ export default function SftpModal({ open, onClose }: Props) {
       );
       setFilePreview({ name: entry.name, ...r });
     } catch (err) {
-      message.error("读文件失败: " + err);
+      message.error(`读文件失败：${errorText(err)}`);
     } finally {
       setLoading(false);
     }
@@ -203,7 +204,7 @@ export default function SftpModal({ open, onClose }: Props) {
           )}
         </Space>
       }
-      destroyOnClose
+      destroyOnHidden
     >
       {!conn ? (
         <SshConnectForm onConnect={onConnect} onTest={onTest} testResult={testResult} testLoading={testLoading} />

@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useEffect, useCallback } from "react";
 import {
   Modal,
@@ -79,7 +80,7 @@ export default function TrashModal({ open, onClose, onRestored }: Props) {
       setTotalSize(size);
       setTrashPath(path);
     } catch (err) {
-      message.error("读取回收站失败: " + err);
+      message.error(`读取回收站失败：${errorText(err)}`);
     } finally {
       setLoading(false);
     }
@@ -99,12 +100,13 @@ export default function TrashModal({ open, onClose, onRestored }: Props) {
       refresh();
       onRestored?.();
     } catch (err) {
-      message.error("恢复失败: " + err);
+      message.error(`恢复失败：${errorText(err)}`);
     }
   };
 
   const onPermanentDelete = (e: TrashEntry) => {
     modal.confirm({
+    focusable: { autoFocusButton: "cancel" },
       title: "永久删除？",
       icon: <ExclamationCircleOutlined style={{ color: "#ff4d4f" }} />,
       content: (
@@ -121,7 +123,7 @@ export default function TrashModal({ open, onClose, onRestored }: Props) {
           message.success("已永久删除");
           refresh();
         } catch (err) {
-          message.error("删除失败: " + err);
+          message.error(`删除失败：${errorText(err)}`);
         }
       },
     });
@@ -132,6 +134,7 @@ export default function TrashModal({ open, onClose, onRestored }: Props) {
 
   const onCleanExpired = () => {
     modal.confirm({
+    focusable: { autoFocusButton: "cancel" },
       title: "清理超期条目？",
       icon: <ExclamationCircleOutlined style={{ color: "#faad14" }} />,
       content: `将永久删除回收站中超过 ${RETAIN_DAYS} 天的条目，无法恢复。`,
@@ -150,7 +153,7 @@ export default function TrashModal({ open, onClose, onRestored }: Props) {
           );
           refresh();
         } catch (err) {
-          message.error("清理失败: " + err);
+          message.error(`清理失败：${errorText(err)}`);
         } finally {
           setCleaning(false);
         }
@@ -161,6 +164,7 @@ export default function TrashModal({ open, onClose, onRestored }: Props) {
   const onEmpty = () => {
     if (entries.length === 0) return;
     modal.confirm({
+    focusable: { autoFocusButton: "cancel" },
       title: "清空回收站？",
       icon: <ExclamationCircleOutlined style={{ color: "#ff4d4f" }} />,
       content: `将永久删除回收站中所有 ${entries.length} 项，无法恢复。`,
@@ -173,7 +177,7 @@ export default function TrashModal({ open, onClose, onRestored }: Props) {
           message.success(`已清空，释放 ${formatSize(bytes)}`);
           refresh();
         } catch (err) {
-          message.error("清空失败: " + err);
+          message.error(`清空失败：${errorText(err)}`);
         }
       },
     });
@@ -194,7 +198,7 @@ export default function TrashModal({ open, onClose, onRestored }: Props) {
           </span>
         </Space>
       }
-      destroyOnClose
+      destroyOnHidden
     >
       {/* 顶部信息 + 操作栏 */}
       <div

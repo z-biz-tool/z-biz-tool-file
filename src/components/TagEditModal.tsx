@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useEffect, useState } from "react";
 import { Modal, Form, Input, Select, Button, App as AntdApp, Space } from "antd";
 import { TagOutlined, DeleteOutlined } from "@ant-design/icons";
@@ -42,7 +43,7 @@ export default function TagEditModal({ open, onClose, filePath, fileName }: Prop
       message.success("标签已保存");
       onClose();
     } catch (err) {
-      message.error("保存失败: " + err);
+      message.error(`保存失败：${errorText(err)}`);
     } finally {
       setSaving(false);
     }
@@ -54,7 +55,7 @@ export default function TagEditModal({ open, onClose, filePath, fileName }: Prop
       message.success("已清除");
       onClose();
     } catch (err) {
-      message.error("清除失败: " + err);
+      message.error(`清除失败：${errorText(err)}`);
     }
   };
 

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense, type ReactNode } from "react";
 import {
   Input, Button, Table, Dropdown, App as AntdApp, Tooltip, Segmented, Modal,
+  Progress, Space, Typography,
 } from "antd";
 import type { MenuProps } from "antd";
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from "react";
@@ -79,7 +80,7 @@ import { fuzzyFilter } from "./utils/fuzzyMatch";
 import { toKeySet } from "./utils/virtualList";
 // 标签色板与配色函数单独住一个文件：App.tsx 只用 getTagColor 一个纯函数，
 // 从 TagEditModal 里 import 会把整个弹窗（连带 antd Form/Select）静态拖回首屏。
-import { getTagColor } from "./utils/tagColor";
+import { getTagColor, getTagTextColor } from "./utils/tagColor";
 import { Skeleton } from "antd";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { resolveHomeDir, homeDirSync } from "./utils/homeDir";
@@ -106,6 +107,7 @@ import type { CreateSource } from "./components/ArchiveCreateDialog";
 import ArchiveJobPanel from "./components/ArchiveJobPanel";
 import { useArchiveJobStore } from "./stores/archiveJobStore";
 import { describeArchiveError, fsBaseName, joinFsPath, type ExtractOptions } from "./utils/archiveModel";
+import { errorText } from "./utils/errorText";
 import {
   UpdateCenterProvider,
   UpdateLauncher,
@@ -116,13 +118,7 @@ import { DragDropTarget } from "./components/DragDropMove";
 // 「点开才用」的弹窗统一走 lazyModal（open 为真才挂载，否则不发起 import）
 import { lazyModal } from "./_shared/lazyModal";
 import { APP_VERSION, BUILD_TIME, GIT_HASH } from "./_shared/version";
-import {
-  ThemeProvider,
-  AppShell,
-  shortcutHints,
-  useKeyboardShortcuts,
-  useTheme,
-} from "./_shared";
+import { ThemeProvider, AppShell, shortcutHints, useKeyboardShortcuts, useTheme, LoadingState, EmptyState } from "./_shared";
 import {
   hintSuffixOf,
   ShortcutHintsProvider,
@@ -431,13 +427,24 @@ function AppShellInner() {
   const [pdfToolsPath, setPdfToolsPath] = useState<string | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
   const [ocrOpen, setOcrOpen] = useState(false);
+  const [epubCleaning, setEpubCleaning] = useState(false);
+  // 批量 OCR 的进度与停止：原来是一个 for 循环连弹 N 条 toast —— 看不到进度、也停不下来，
+  // N 张图就是 N 条提示（契约二：长任务必须能取消或丢弃结果）。
+  const [ocrBatch, setOcrBatch] = useState<{
+    total: number;
+    done: number;
+    current: string;
+    failed: number;
+  } | null>(null);
+  const ocrStopRef = useRef(false);
   const [aria2Open, setAria2Open] = useState(false);
     const [updaterOpen, setUpdaterOpen] = useState(false);
   const [newFileTemplateOpen, setNewFileTemplateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"llm" | "about">("llm");
   // 左下角状态点：AI 配置整窗一份，由后端判「能不能用」，界面不自己猜。
-  const [aiConfigured, setAiConfigured] = useState(false);
+  // 三态：读取失败是「状态未知」，不是「未配置」—— 契约六.3 不许把没采到的状态编成确定值。
+  const [aiStatus, setAiStatus] = useState<"ready" | "unconfigured" | "unknown">("unknown");
   const [connectionLabel, setConnectionLabel] = useState("未连接");
   const [trashOpen, setTrashOpen] = useState(false);
   const [sftpOpen, setSftpOpen] = useState(false);
@@ -452,10 +459,13 @@ function AppShellInner() {
     const read = () => {
       invoke<{ configured: boolean }>("get_ai_config_status")
         .then((s) => {
-          if (!cancelled) setAiConfigured(s?.configured === true);
+          if (!cancelled) setAiStatus(s?.configured === true ? "ready" : "unconfigured");
         })
-        .catch(() => {
-          if (!cancelled) setAiConfigured(false);
+        .catch((err) => {
+          // 读取失败 ≠ 未配置：原来这里直接 setAiConfigured(false)，
+          // IPC 挂了也会显示成「AI 未配置」，把「没读到」说成「没有」（契约六.3）。
+          console.warn("[ai] 读取 AI 配置状态失败，显示为状态未知：", err);
+          if (!cancelled) setAiStatus("unknown");
         });
     };
     read();
@@ -742,8 +752,8 @@ function AppShellInner() {
         setFileList([]);
         setSelectedFile(null);
         setSelectedRowKeys([]);
-        setDirError(String(err));
-        message.error("加载目录失败: " + err);
+        setDirError(errorText(err));
+        message.error(`加载目录失败：${errorText(err)}`);
       });
   }, [showHidden, setFileList, message]);
 
@@ -983,7 +993,7 @@ function AppShellInner() {
         loadDirectory(currentPath);
       }
     } catch (err) {
-      message.error("粘贴失败: " + err);
+      message.error(`粘贴失败：${errorText(err)}`);
       loadDirectory(currentPath); // 半途失败也要重扫，否则列表还指着已经搬走的项
     }
   }, [clipboard, currentPath, clearClipboard, loadDirectory, message]);
@@ -1024,17 +1034,18 @@ function AppShellInner() {
     try {
       if (createModal.type === "file") {
         await invoke("create_file", { path: fullPath });
-        message.success("文件创建成功");
+        message.success(`已创建文件「${check.name}」`);
       } else {
         await invoke("create_directory", { path: fullPath });
-        message.success("文件夹创建成功");
+        message.success(`已创建文件夹「${check.name}」`);
       }
       loadDirectory(currentPath);
+      // 只有成功才关窗：失败时把弹窗留着，用户改个名字就能重试，不必重填一遍
+      setCreateModal({ visible: false, type: "file" });
+      setCreateName("");
     } catch (err) {
-      message.error("创建失败: " + err);
+      message.error(`创建「${check.name}」失败：${errorText(err)}`);
     }
-    setCreateModal({ visible: false, type: "file" });
-    setCreateName("");
   }, [createName, createModal.type, currentPath, fileList, loadDirectory, message]);
 
   /**
@@ -1081,7 +1092,7 @@ function AppShellInner() {
         const paths = Array.isArray(picked) ? picked : [picked];
         items = paths.map((p) => ({ path: p, name: fsBaseName(p), is_dir: false }));
       } catch (err) {
-        message.error("选择文件失败: " + err);
+        message.error(`选择文件失败：${errorText(err)}`);
         return;
       }
     }
@@ -1140,7 +1151,7 @@ function AppShellInner() {
       try {
         dirName = await invoke<string>("archive_extract_dir_name", { path: entry.path });
       } catch (err) {
-        message.error("解压失败: " + err);
+        message.error(`解压失败：${errorText(err)}`);
         return;
       }
       await extractArchiveNow(entry, joinFsPath(parentOfPath(entry.path), dirName));
@@ -1186,20 +1197,22 @@ function AppShellInner() {
         okText: permanent ? "永久删除" : "移到回收站",
         okType: "danger",
         cancelText: "取消",
+        // 契约三.2：破坏性确认的默认焦点必须在「取消」，手滑按回车不能直接删
+        focusable: { autoFocusButton: "cancel" },
         onOk: async () => {
           try {
             if (permanent) {
               await invoke("delete_file", { path: entry.path });
-              message.success("已永久删除");
+              message.success(`已永久删除「${entry.name}」`);
             } else {
               await invoke("delete_to_trash", { path: entry.path });
-              message.success("已移到回收站");
+              message.success(`已把「${entry.name}」移到回收站`);
             }
             // 调用方（比如画廊）要在这之后才摘掉自己那份列表：删除失败时列表不能骗人
             onDone?.();
             loadDirectory(currentPath);
           } catch (err) {
-            message.error("删除失败: " + err);
+            message.error(`删除「${entry.name}」失败：${errorText(err)}`);
           }
         },
       });
@@ -1225,6 +1238,7 @@ function AppShellInner() {
         okText: permanent ? "永久删除" : "移到回收站",
         okType: "danger",
         cancelText: "取消",
+        focusable: { autoFocusButton: "cancel" },
         onOk: async () => {
           let ok = 0;
           const failed: string[] = [];
@@ -1233,7 +1247,7 @@ function AppShellInner() {
               await invoke(permanent ? "delete_file" : "delete_to_trash", { path: r.path });
               ok++;
             } catch (err) {
-              failed.push(`${r.name}: ${err}`);
+              failed.push(`${r.name}: ${errorText(err)}`);
             }
           }
           // 一项都没成功就别报「已处理」：那会让用户以为删掉了
@@ -1252,15 +1266,17 @@ function AppShellInner() {
   // 重命名
   const handleRename = useCallback(async () => {
     if (!renameModal.path || !newName.trim()) return;
+    const target = newName.trim();
     try {
-      await invoke("rename_file", { oldPath: renameModal.path, newName: newName.trim() });
-      message.success("重命名成功");
+      await invoke("rename_file", { oldPath: renameModal.path, newName: target });
+      message.success(`已把「${renameModal.oldName}」重命名为「${target}」`);
       loadDirectory(currentPath);
+      // 失败时留着弹窗：用户改一下名字就能重试
+      setRenameModal({ visible: false, path: "", oldName: "" });
     } catch (err) {
-      message.error("重命名失败: " + err);
+      message.error(`重命名「${renameModal.oldName}」失败：${errorText(err)}`);
     }
-    setRenameModal({ visible: false, path: "", oldName: "" });
-  }, [renameModal.path, newName, currentPath, loadDirectory, message]);
+  }, [renameModal.path, renameModal.oldName, newName, currentPath, loadDirectory, message]);
 
   /**
    * 打开：目录进入、压缩包进归档浏览器、其余交给默认应用。
@@ -1284,7 +1300,7 @@ function AppShellInner() {
         return;
       }
       invoke("open_with_default_app", { path: action.path }).catch((err) =>
-        message.error("打开失败: " + err),
+        message.error(`打开失败：${errorText(err)}`),
       );
     },
     [archiveOpenExts, message, navigateTo, openArchiveBrowser],
@@ -1325,7 +1341,7 @@ function AppShellInner() {
           added > 0 ? `已加入「${collectionName}」（新收录 ${added} 本）` : `已加入「${collectionName}」`,
         );
       } catch (e) {
-        message.error("加入图书集失败: " + String(e));
+        message.error(`加入图书集失败：${errorText(e)}`);
       }
     },
     [message],
@@ -1345,8 +1361,16 @@ function AppShellInner() {
             onChange={(e) => {
               newCollectionNameRef.current = e.target.value;
             }}
-            onPressEnter={() => {
-              // 回车等同点确定：confirm 的按钮拿不到键盘事件，这里只是让它别没反应
+            onPressEnter={(e) => {
+              // 契约一.1（禁空 handler）+ 五.1（Enter 提交主表单）。
+              // 原来这里只有一句注释、函数体是空的 —— 敲回车真的没反应。
+              // confirm 的确定按钮拿不到这个键盘事件，所以显式点它一下：
+              // 走的是同一个 onOk，校验失败时它会 throw 让弹窗保持打开。
+              const root = (e.currentTarget as HTMLElement).closest(".ant-modal-confirm");
+              const ok = root?.querySelector<HTMLButtonElement>(
+                ".ant-modal-confirm-btns .ant-btn-primary"
+              );
+              ok?.click();
             }}
           />
         ),
@@ -1374,7 +1398,7 @@ function AppShellInner() {
             setLibraryCollections(list);
             message.success(`已创建「${created.name}」并加入`);
           } catch (e) {
-            message.error("创建失败: " + String(e));
+            message.error(`创建失败：${errorText(e)}`);
             throw e;
           }
         },
@@ -1405,7 +1429,7 @@ function AppShellInner() {
       },
       ...(!isDir ? [{
         key: "quicklook", label: "Quick Look 预览", icon: <EyeOutlined />, onClick: () => {
-          invoke("quick_look_preview", { path: record.path }).catch((err) => message.error("Quick Look 失败: " + err));
+          invoke("quick_look_preview", { path: record.path }).catch((err) => message.error(`Quick Look 失败：${errorText(err)}`));
         },
       }] : []),
       { type: "divider" as const },
@@ -1508,10 +1532,10 @@ function AppShellInner() {
       }},
       { type: "divider" as const },
       { key: "reveal", label: "在 Finder 中显示", icon: <FolderOpenOutlined />, onClick: () => {
-        invoke("reveal_in_finder", { path: record.path }).catch((err) => message.error("打开 Finder 失败: " + err));
+        invoke("reveal_in_finder", { path: record.path }).catch((err) => message.error(`打开 Finder 失败：${errorText(err)}`));
       }},
       ...(isDir ? [{
-        key: "terminal", label: "在终端中打开", icon: <CodeOutlined />, onClick: () => { invoke("open_terminal_at", { path: record.path }).catch((err) => message.error("打开终端失败: " + err)); },
+        key: "terminal", label: "在终端中打开", icon: <CodeOutlined />, onClick: () => { invoke("open_terminal_at", { path: record.path }).catch((err) => message.error(`打开终端失败：${errorText(err)}`)); },
       }, {
         key: "new-tab", label: "在新标签页打开", icon: <FileAddOutlined />, onClick: () => { openTab(record.path); },
       }] : []),
@@ -1613,14 +1637,43 @@ function AppShellInner() {
             setOcrOpen(true);
             return;
           }
-          (async () => {
+          void (async () => {
+            ocrStopRef.current = false;
+            const total = records.length;
+            let ok = 0;
+            const failed: string[] = [];
+            setOcrBatch({ total, done: 0, current: records[0].name, failed: 0 });
             for (const r of records) {
+              // 协作式取消：每一项开始前看一眼停止标志，正在跑的那一张会跑完
+              if (ocrStopRef.current) break;
+              setOcrBatch((b) => (b ? { ...b, current: r.name } : b));
               try {
-                const result: any = await invoke("ocr_image", { path: r.path, language: "chi_sim+eng" });
-                message.success(`${r.name}: ${(result.text || "").slice(0, 50)}...`);
+                const result = await invoke<{ text?: string }>("ocr_image", {
+                  path: r.path,
+                  language: "chi_sim+eng",
+                });
+                ok++;
+                // 批量模式下没有别处能看到识别文本，仍给一句摘要（单条结果不落盘，见本轮记录）
+                const snippet = (result?.text || "").replace(/\s+/g, " ").slice(0, 50);
+                message.success(`${r.name}：${snippet || "（未识别出文字）"}`);
               } catch (e) {
-                message.error(`${r.name} 失败: ${e}`);
+                failed.push(`${r.name}：${errorText(e)}`);
               }
+              setOcrBatch((b) =>
+                b ? { ...b, done: b.done + 1, failed: failed.length } : b
+              );
+            }
+            const stopped = ocrStopRef.current;
+            const done = ok + failed.length;
+            setOcrBatch(null);
+            if (stopped) {
+              message.warning(
+                `批量 OCR 已停止：完成 ${ok} 个，失败 ${failed.length} 个，未处理 ${total - done} 个`
+              );
+            } else if (failed.length) {
+              message.warning(`批量 OCR 完成：成功 ${ok} 个，失败 ${failed.length} 个（${failed[0]}）`);
+            } else {
+              message.success(`批量 OCR 完成（${ok} 张图）`);
             }
           })();
         },
@@ -1697,7 +1750,7 @@ function AppShellInner() {
             if (toast) message[toast.kind](toast.text);
             loadDirectory(currentPath);
           })().catch((e) => {
-            message.error("合并失败: " + e);
+            message.error(`合并失败：${errorText(e)}`);
             loadDirectory(currentPath);
           });
         },
@@ -1835,7 +1888,8 @@ function AppShellInner() {
                   padding: "0 6px",
                   borderRadius: 8,
                   background: tagColor || "var(--ant-color-primary)",
-                  color: "#fff",
+                  // 字色按底色亮度选：原来一律 #fff，黄底白字 ≈1.4:1 根本看不清
+                  color: tagColor ? getTagTextColor(tagColor) : "#fff",
                   fontWeight: 500,
                   flexShrink: 0,
                 }}
@@ -2184,7 +2238,7 @@ function AppShellInner() {
       if (!f || f.is_dir) return;
       e.preventDefault();
       invoke("quick_look_preview", { path: f.path }).catch((err) =>
-        message.error("Quick Look 失败: " + err),
+        message.error(`Quick Look 失败：${errorText(err)}`),
       );
     }, description: "Quick Look 快速预览", group: "导航" },
     { key: "F1", handler: () => setShortcutHelpOpen((v) => !v), description: "查看快捷键面板", group: "通用" },
@@ -2473,7 +2527,7 @@ function AppShellInner() {
                 <ActivityBarMore label="更多工具" onClick={() => setQuickActionsOpen(true)} />
               )}
               <AccountDock
-                aiConfigured={aiConfigured}
+                aiStatus={aiStatus}
                 connectionLabel={activeApp === "db" ? connectionLabel : undefined}
                 themeLabel={mode === "dark" ? "深色" : "亮色"}
                 onOpenAiSettings={() => {
@@ -2585,18 +2639,38 @@ function AppShellInner() {
             <Button
               size="small"
               icon={<ClearOutlined />}
-              onClick={async () => {
-                try {
-                  const r = await invoke<{ dirs: number; bytes_freed: number }>("cleanup_epub_temp");
-                  const mb = (r.bytes_freed / 1024 / 1024).toFixed(1);
-                  if (r.dirs === 0) {
-                    message.info("没有可清理的 EPUB 临时缓存");
-                  } else {
-                    message.success(`已清理 ${r.dirs} 个临时目录，释放 ${mb} MB`);
-                  }
-                } catch (err) {
-                  message.error("清理失败: " + err);
-                }
+              // 契约二：进行中要 loading 且不能并发两次 —— 原来点下去没有任何在途反馈，
+              // 连点两下就是两轮删除 /tmp 下的目录。
+              loading={epubCleaning}
+              onClick={() => {
+                modal.confirm({
+                  title: "清理 EPUB 临时缓存？",
+                  content:
+                    "将删除 /tmp 下所有 z-tool-epub-* 临时目录（EPUB 阅读器留下的解压缓存），不可恢复。正在阅读的 EPUB 可能需要重新打开。",
+                  okText: "清理",
+                  okButtonProps: { danger: true },
+                  cancelText: "取消",
+                  focusable: { autoFocusButton: "cancel" },
+                  onOk: async () => {
+                    if (epubCleaning) return;
+                    setEpubCleaning(true);
+                    try {
+                      const r = await invoke<{ dirs: number; bytes_freed: number }>(
+                        "cleanup_epub_temp"
+                      );
+                      const mb = (r.bytes_freed / 1024 / 1024).toFixed(1);
+                      if (r.dirs === 0) {
+                        message.info("没有可清理的 EPUB 临时缓存");
+                      } else {
+                        message.success(`已清理 ${r.dirs} 个临时目录，释放 ${mb} MB`);
+                      }
+                    } catch (err) {
+                      message.error(`清理失败：${errorText(err)}`);
+                    } finally {
+                      setEpubCleaning(false);
+                    }
+                  },
+                });
               }}
               aria-label="清理 EPUB 临时缓存"
             />
@@ -2760,50 +2834,77 @@ function AppShellInner() {
               aria-label="打开回收站"
             />
           </Tooltip>
-          <Tooltip title={`复制${hint("复制选中")}`}>
-            <Button
-              size="small"
-              icon={<CopyOutlined />}
-              onClick={() => selectedFiles.length > 0 && handleCopy(selectedFiles)}
-              disabled={selectedFiles.length === 0}
-              aria-label="复制"
-            />
+          <Tooltip
+            title={
+              selectedFiles.length === 0 ? "先选中要复制的文件" : `复制${hint("复制选中")}`
+            }
+          >
+            {/* disabled 按钮不派发鼠标事件，Tooltip 必须挂在包一层的外壳上才弹得出来 */}
+            <span>
+              <Button
+                size="small"
+                icon={<CopyOutlined />}
+                onClick={() => selectedFiles.length > 0 && handleCopy(selectedFiles)}
+                disabled={selectedFiles.length === 0}
+                aria-label="复制"
+              />
+            </span>
           </Tooltip>
-          <Tooltip title={`剪切${hint("剪切选中")}`}>
-            <Button
-              size="small"
-              icon={<ScissorOutlined />}
-              onClick={() => selectedFiles.length > 0 && handleCut(selectedFiles)}
-              disabled={selectedFiles.length === 0}
-              aria-label="剪切"
-            />
+          <Tooltip
+            title={
+              selectedFiles.length === 0 ? "先选中要剪切的文件" : `剪切${hint("剪切选中")}`
+            }
+          >
+            <span>
+              <Button
+                size="small"
+                icon={<ScissorOutlined />}
+                onClick={() => selectedFiles.length > 0 && handleCut(selectedFiles)}
+                disabled={selectedFiles.length === 0}
+                aria-label="剪切"
+              />
+            </span>
           </Tooltip>
-          <Tooltip title={`粘贴${hint("粘贴")}`}>
-            <Button
-              size="small"
-              icon={<SnippetsOutlined />}
-              onClick={handlePaste}
-              disabled={clipboard.length === 0}
-              aria-label="粘贴"
-            />
+          <Tooltip
+            title={
+              clipboard.length === 0
+                ? "剪贴板是空的：先复制或剪切文件"
+                : `粘贴${hint("粘贴")}`
+            }
+          >
+            <span>
+              <Button
+                size="small"
+                icon={<SnippetsOutlined />}
+                onClick={handlePaste}
+                disabled={clipboard.length === 0}
+                aria-label="粘贴"
+              />
+            </span>
           </Tooltip>
-          <Tooltip title="批量重命名">
-            <Button
-              size="small"
-              icon={<FormOutlined />}
-              onClick={() => setBatchRenameOpen(true)}
-              disabled={selectedFiles.length === 0}
-              aria-label="批量重命名"
-            />
+          <Tooltip
+            title={selectedFiles.length === 0 ? "先选中要重命名的文件" : "批量重命名"}
+          >
+            <span>
+              <Button
+                size="small"
+                icon={<FormOutlined />}
+                onClick={() => setBatchRenameOpen(true)}
+                disabled={selectedFiles.length === 0}
+                aria-label="批量重命名"
+              />
+            </span>
           </Tooltip>
-          <Tooltip title="文件属性">
-            <Button
-              size="small"
-              icon={<InfoCircleOutlined />}
-              onClick={() => selectedFile && setPropertiesOpen(true)}
-              disabled={!selectedFile}
-              aria-label="文件属性"
-            />
+          <Tooltip title={selectedFile ? "文件属性" : "先选中一个文件"}>
+            <span>
+              <Button
+                size="small"
+                icon={<InfoCircleOutlined />}
+                onClick={() => selectedFile && setPropertiesOpen(true)}
+                disabled={!selectedFile}
+                aria-label="文件属性"
+              />
+            </span>
           </Tooltip>
           <FileTagsPanel filePath={selectedFile?.path || null} />
           <Tooltip title="双面板模式">
@@ -2942,6 +3043,17 @@ function AppShellInner() {
                         // 目录还没回来时先给骨架屏，别闪一下"该文件夹为空"
                         emptyText: dirLoading ? (
                           <Skeleton active title={false} paragraph={{ rows: 8 }} />
+                        ) : quickFilter ? (
+                          // 过滤到 0 条 ≠ 目录为空（契约四.2）：说清是过滤造成的，并给一键清空
+                          <EmptyState
+                            title="没有匹配的文件"
+                            description={`当前目录里没有包含「${quickFilter}」的条目`}
+                            action={
+                              <Button size="small" onClick={() => setQuickFilter("")}>
+                                清空过滤
+                              </Button>
+                            }
+                          />
                         ) : (
                           "该文件夹为空"
                         ),
@@ -3022,21 +3134,16 @@ function AppShellInner() {
                 onMouseDown={handlePreviewDragStart}
                 onDoubleClick={() => setPreviewVisible(false)}
                 title="拖拽调整宽度 · 双击收起"
+                // hover 热区走 CSS（.z-tool-splitter）：原来用 onMouseEnter/Leave 直接改 DOM style，
+                // 还带着 antd 默认蓝的过期 fallback —— 换主题不跟随，也吃不到 :hover 的无障碍语义。
+                className="z-tool-splitter"
                 style={{
                   width: 6,
                   cursor: "col-resize",
-                  background: "transparent",
-                  borderLeft: `1px solid var(--ant-color-border-secondary, rgba(0,0,0,0.06))`,
-                  borderRight: `1px solid var(--ant-color-border-secondary, rgba(0,0,0,0.06))`,
+                  borderLeft: "1px solid var(--ant-color-border-secondary)",
+                  borderRight: "1px solid var(--ant-color-border-secondary)",
                   flexShrink: 0,
                   position: "relative",
-                  transition: "background 0.15s",
-                }}
-                onMouseEnter={(e) => {
-                  (e.currentTarget as HTMLDivElement).style.background = "var(--ant-color-primary-bg, rgba(22,119,255,0.12))";
-                }}
-                onMouseLeave={(e) => {
-                  (e.currentTarget as HTMLDivElement).style.background = "transparent";
                 }}
                 role="separator"
                 aria-orientation="vertical"
@@ -3070,20 +3177,7 @@ function AppShellInner() {
         // 终端板块：整块替换主区。它自带侧栏与顶栏工具条，不共用文件管理那套
         // 标签条/路径栏 —— 两边的"导航对象"根本不是一回事（文件路径 vs SSH 会话）。
         <Suspense
-          fallback={
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                height: "100%",
-                color: "var(--ant-color-text-tertiary)",
-                fontSize: 13,
-              }}
-            >
-              正在加载终端…
-            </div>
-          }
+          fallback={<LoadingState tip="正在加载终端…" />}
         >
           <TerminalApp />
         </Suspense>
@@ -3158,20 +3252,7 @@ function AppShellInner() {
         // 整块替换主区 —— 它自成一套「顶栏 + 8 个 tab + 采集曲线」的仪表盘，
         // 塞进文件管理那套「路径 + 标签条」里既没有意义也摆不下。
         <Suspense
-          fallback={
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                height: "100%",
-                color: "var(--ant-color-text-tertiary)",
-                fontSize: 13,
-              }}
-            >
-              正在加载系统监控…
-            </div>
-          }
+          fallback={<LoadingState tip="正在加载系统监控…" />}
         >
           <SysApp />
         </Suspense>
@@ -3179,20 +3260,7 @@ function AppShellInner() {
         // AI 任务看板板块：2026-11-07 从 z-biz-tool-worker 仓搬入。
         // 整块替换主区 —— 项目和任务的看板不适合塞进文件管理的目录树。
         <Suspense
-          fallback={
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                height: "100%",
-                color: "var(--ant-color-text-tertiary)",
-                fontSize: 13,
-              }}
-            >
-              正在加载任务看板…
-            </div>
-          }
+          fallback={<LoadingState tip="正在加载任务看板…" />}
         >
           <WorkerApp />
         </Suspense>
@@ -3201,40 +3269,14 @@ function AppShellInner() {
         // 整块替换主区 —— 导图编辑器自成一整套「工具条 + 页签 + 画布」，跟文件管理
         // 的目录树 / 文件列表不搭；保存/导出的 .emmx 会进文件区，两者天然衔接。
         <Suspense
-          fallback={
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                height: "100%",
-                color: "var(--ant-color-text-tertiary)",
-                fontSize: 13,
-              }}
-            >
-              正在加载思维导图…
-            </div>
-          }
+          fallback={<LoadingState tip="正在加载思维导图…" />}
         >
           <MindApp />
         </Suspense>
       ) : activeApp === "glossary" ? (
         // 词库板块：2026-11-08 新建。kb 通用能力落地，三个页签（词条/问答/检索文件）。
         <Suspense
-          fallback={
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                height: "100%",
-                color: "var(--ant-color-text-tertiary)",
-                fontSize: 13,
-              }}
-            >
-              正在加载词库…
-            </div>
-          }
+          fallback={<LoadingState tip="正在加载词库…" />}
         >
           <GlossayApp />
         </Suspense>
@@ -3243,20 +3285,7 @@ function AppShellInner() {
         // 整块替换主区 —— 它自带「列表 ↔ 工作台」两级视图和自己的三级布局，
         // 与文件管理的「路径 + 标签条」不是一回事。
         <Suspense
-          fallback={
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                height: "100%",
-                color: "var(--ant-color-text-tertiary)",
-                fontSize: 13,
-              }}
-            >
-              正在加载知识库…
-            </div>
-          }
+          fallback={<LoadingState tip="正在加载知识库…" />}
         >
           <KnowledgeApp />
         </Suspense>
@@ -3264,20 +3293,7 @@ function AppShellInner() {
         // AI 内容工厂：图片 / 视频 / PPT / 长文 / 批量生成。
         // 自带一层模式切换侧栏（五种生成模式），file 的活动栏负责板块级切换。
         <Suspense
-          fallback={
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                height: "100%",
-                color: "var(--ant-color-text-tertiary)",
-                fontSize: 13,
-              }}
-            >
-              正在加载 AI 内容工厂…
-            </div>
-          }
+          fallback={<LoadingState tip="正在加载 AI 内容工厂…" />}
         >
           <AigenApp />
         </Suspense>
@@ -3368,7 +3384,7 @@ function AppShellInner() {
               return;
             }
             invoke("open_with_default_app", { path }).catch((err) =>
-              message.error("打开失败: " + err)
+              message.error(`打开失败：${errorText(err)}`)
             );
           }}
         />
@@ -3431,6 +3447,40 @@ function AppShellInner() {
         onClose={() => setOcrOpen(false)}
         initialPath={selectedFile?.path ?? null}
       />
+
+      {/* 批量 OCR 的进度与停止入口 */}
+      <Modal
+        open={!!ocrBatch}
+        title="批量 OCR 识别"
+        footer={null}
+        closable={false}
+        keyboard={false}
+        mask={{ closable: false }}
+      >
+        {ocrBatch && (
+          <Space direction="vertical" style={{ width: "100%" }} size="middle">
+            <Progress
+              percent={Math.round((ocrBatch.done / Math.max(ocrBatch.total, 1)) * 100)}
+              status="active"
+            />
+            <Typography.Text type="secondary">
+              正在识别「{ocrBatch.current}」（{ocrBatch.done} / {ocrBatch.total}
+              {ocrBatch.failed > 0 ? `，失败 ${ocrBatch.failed}` : ""}）
+            </Typography.Text>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              停止后已完成的识别结果会保留；正在进行的那一张会跑完再停。
+            </Typography.Text>
+            <Button
+              danger
+              onClick={() => {
+                ocrStopRef.current = true;
+              }}
+            >
+              停止
+            </Button>
+          </Space>
+        )}
+      </Modal>
 
       {/* Aria2 离线下载 */}
       <Aria2Manager open={aria2Open} onClose={() => setAria2Open(false)} />
@@ -3526,12 +3576,12 @@ function AppShellInner() {
               size={mediaGallerySize}
               onOpen={(item) => {
                 invoke("open_with_default_app", { path: item.path }).catch((err) =>
-                  message.error("打开失败: " + err)
+                  message.error(`打开失败：${errorText(err)}`)
                 );
               }}
               onReveal={(item) => {
                 invoke("reveal_in_finder", { path: item.path }).catch((err) =>
-                  message.error("打开 Finder 失败: " + err)
+                  message.error(`打开 Finder 失败：${errorText(err)}`)
                 );
               }}
               // 删除只走 handleDelete 一条路：它自带"移到回收站？"确认框（危险操作
@@ -3595,7 +3645,8 @@ function ModalWrap({
   children,
 }: {
   open: boolean;
-  onOk: () => void;
+  /** 可以是 async —— 包装层负责 loading 与防重复提交 */
+  onOk: () => void | Promise<unknown>;
   onCancel: () => void;
   title: ReactNode;
   okText?: string;
@@ -3604,17 +3655,51 @@ function ModalWrap({
   okButtonProps?: { disabled?: boolean; loading?: boolean; danger?: boolean };
   children: ReactNode;
 }) {
+  /**
+   * 契约二「写操作三态」：进行中要有 loading 且不能并发两次。
+   *
+   * 过去这里是 `onOk: () => void`，调用方传的 async 函数被直接丢掉返回值 ——
+   * antd v6 的 `<Modal onOk>` 也不跟踪 promise（只 `onOk?.(e)`），
+   * 于是「确定」按钮永远不转圈，连点两下就发两次 `rename_file` / `create_file`。
+   * 现在由包装层统一 await + 置 busy。
+   */
+  const [busy, setBusy] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+    },
+    []
+  );
+
+  const handleOk = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onOk();
+    } catch (err) {
+      // 调用方通常已经自己弹了提示；这里只保证不留未处理拒绝，也不替它关窗
+      console.error("[ModalWrap] onOk 失败：", err);
+    } finally {
+      if (mountedRef.current) setBusy(false);
+    }
+  };
+
   return (
     <Modal
       title={title}
       open={open}
-      onOk={onOk}
-      onCancel={onCancel}
+      onOk={() => void handleOk()}
+      // 进行中不给关：否则请求回来会回写一个已经关掉的弹窗（契约二）
+      onCancel={busy ? undefined : onCancel}
+      keyboard={!busy}
       okText={okText}
       cancelText={cancelText}
-      okButtonProps={okButtonProps}
-      destroyOnClose
-      maskClosable={false}
+      okButtonProps={{ ...okButtonProps, loading: busy || okButtonProps?.loading }}
+      cancelButtonProps={{ disabled: busy }}
+      // antd 6：destroyOnHidden / maskClosable 已废弃（控制台一直在报 deprecation）
+      destroyOnHidden
+      mask={{ closable: false }}
     >
       {children}
     </Modal>

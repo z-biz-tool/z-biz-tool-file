@@ -67,6 +67,7 @@ export function askConflictPolicy(
       .map((n) => `· ${n}`)
       .join("\n");
     modal.confirm({
+    focusable: { autoFocusButton: "cancel" },
       title: `目标目录里有 ${taken.length} 个同名文件`,
       content: (
         <div>

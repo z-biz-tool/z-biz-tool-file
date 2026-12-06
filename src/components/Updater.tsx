@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useEffect } from "react";
 import {
   Modal,
@@ -82,7 +83,7 @@ export default function Updater({ open, onClose }: UpdaterProps) {
         message.info("已是最新版本");
       }
     } catch (e: any) {
-      message.error("检查更新失败: " + e);
+      message.error(`检查更新失败：${errorText(e)}`);
     } finally {
       setChecking(false);
     }
@@ -111,7 +112,7 @@ export default function Updater({ open, onClose }: UpdaterProps) {
       setDownloadedPath(result.file_path);
       message.success(`已下载 v${result.version}，大小 ${formatSize(result.file_size)}`);
     } catch (e: any) {
-      message.error("下载失败: " + e);
+      message.error(`下载失败：${errorText(e)}`);
     } finally {
       setDownloading(false);
     }
@@ -122,7 +123,7 @@ export default function Updater({ open, onClose }: UpdaterProps) {
       const msg = await invoke<string>("updater_open_install_guide");
       message.info(msg);
     } catch (e: any) {
-      message.error("打开失败: " + e);
+      message.error(`打开失败：${errorText(e)}`);
     }
   };
 
@@ -136,7 +137,7 @@ export default function Updater({ open, onClose }: UpdaterProps) {
     <Modal
       title={
         <Space>
-          <CloudDownloadOutlined style={{ color: "#1890ff" }} />
+          <CloudDownloadOutlined style={{ color: "var(--ant-color-primary)" }} />
           <span>检查更新</span>
         </Space>
       }
@@ -144,7 +145,7 @@ export default function Updater({ open, onClose }: UpdaterProps) {
       onCancel={onClose}
       width={720}
       footer={null}
-      destroyOnClose
+      destroyOnHidden
     >
       <Space direction="vertical" style={{ width: "100%" }} size={16}>
         {/* 当前版本 vs 最新版本 */}

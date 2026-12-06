@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useEffect, useMemo, useState } from "react";
 import {
   Modal,
@@ -144,6 +145,7 @@ export default function QuickActionsModal({ open, onClose, suggestedPath = "" }:
       // （那层只覆盖删除，不覆盖执行），所以这里补上走 App context 的危险确认。
       const go = await new Promise<boolean>((resolve) => {
         modal.confirm({
+        focusable: { autoFocusButton: "cancel" },
           title: `执行「${a.name}」？`,
           content: "这个操作被标记为危险，会直接对目标文件运行命令。",
           okText: "执行",
@@ -182,7 +184,7 @@ export default function QuickActionsModal({ open, onClose, suggestedPath = "" }:
         }
       }
     } catch (err) {
-      message.error("执行失败: " + err);
+      message.error(`执行失败：${errorText(err)}`);
     } finally {
       setRunning(false);
     }

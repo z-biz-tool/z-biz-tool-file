@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState } from "react";
 import { Modal, Input, Radio, Typography, Space, App as AntdApp } from "antd";
 import { SwapOutlined } from "@ant-design/icons";
@@ -59,7 +60,7 @@ export default function TextConverter({ fileName, content, open, onClose }: Prop
       }
       onClose();
     } catch (err) {
-      message.error("转换失败: " + err);
+      message.error(`转换失败：${errorText(err)}`);
     } finally {
       setLoading(false);
     }

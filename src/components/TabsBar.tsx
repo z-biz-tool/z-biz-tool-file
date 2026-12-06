@@ -73,7 +73,7 @@ export default function TabsBar({ onOpenNewTab, onSwitchTo, actions }: Props) {
           }}
           onMouseEnter={(ev) => {
             if ((ev.target as HTMLElement).closest('.ant-tabs-tab')) {
-              (ev.currentTarget as HTMLElement).style.background = "rgba(22,119,255,0.08)";
+              (ev.currentTarget as HTMLElement).style.background = "var(--ant-color-fill-quaternary)";
             }
           }}
           onMouseLeave={(ev) => {

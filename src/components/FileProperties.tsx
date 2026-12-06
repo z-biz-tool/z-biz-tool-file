@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useEffect } from "react";
 import { Drawer, Descriptions, Button, Spin, theme, App as AntdApp } from "antd";
 import { CopyOutlined, DesktopOutlined } from "@ant-design/icons";
@@ -77,7 +78,7 @@ export default function FileProperties({ open, onClose, filePath }: Props) {
         }
       } catch (err) {
         if (!cancelled) {
-          message.error("获取文件信息失败: " + err);
+          message.error(`获取文件信息失败：${errorText(err)}`);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -104,7 +105,7 @@ export default function FileProperties({ open, onClose, filePath }: Props) {
     try {
       await invoke("open_with_default_app", { path: filePath });
     } catch (err) {
-      message.error("打开失败: " + err);
+      message.error(`打开失败：${errorText(err)}`);
     }
   };
 

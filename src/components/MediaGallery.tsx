@@ -288,7 +288,7 @@ const AudioItem: React.FC<MediaItemCardProps> = ({ item, onSelect, onOpen, selec
           justifyContent: "center",
         }}
       >
-        <AudioOutlined style={{ fontSize: 28, color: "#1677ff" }} />
+        <AudioOutlined style={{ fontSize: 28, color: "var(--ant-color-primary)" }} />
       </div>
       
       <div style={{ flex: 1, minWidth: 0 }}>

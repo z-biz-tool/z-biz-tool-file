@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import React, { useState, useCallback } from "react";
 import { App as AntdApp } from "antd";
 import { useFileStore } from "../stores/fileStore";
@@ -96,7 +97,7 @@ export const DragDropTarget: React.FC<DragDropMoveProps> = ({
           if (toast.refresh) onDrop?.();
           return;
         } catch (err) {
-          message.error("拖拽操作失败: " + err);
+          message.error(`拖拽操作失败：${errorText(err)}`);
           return;
         }
       }
@@ -140,7 +141,7 @@ export const DragDropTarget: React.FC<DragDropMoveProps> = ({
           }
           return;
         } catch (err) {
-          message.error("粘贴失败: " + err);
+          message.error(`粘贴失败：${errorText(err)}`);
           return;
         }
       }

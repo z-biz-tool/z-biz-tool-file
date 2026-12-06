@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   Layout,
@@ -13,6 +14,7 @@ import {
   Empty,
   Tooltip,
   Input,
+  theme,
 } from "antd";
 import {
   ArrowLeftOutlined,
@@ -102,6 +104,8 @@ export default function ImageEditor({ filePath, onBack }: ImageEditorProps) {
   // theme（暗色主题下弹出一个亮色框）也吃不到 locale（按钮写 OK/Cancel）。
   // useApp() 拿到的这两个实例挂在 <AntdApp> 上，主题和文案才跟全站一致。
   const { message, modal } = AntdApp.useApp();
+  // canvas 的 strokeStyle 只吃具体色值、吃不了 CSS 变量，所以从 token 取当前主题的主色
+  const { token } = theme.useToken();
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -303,7 +307,7 @@ export default function ImageEditor({ filePath, onBack }: ImageEditorProps) {
       ctx.fillRect(0, 0, overlay.width, overlay.height);
       ctx.clearRect(cropRect.x, cropRect.y, cropRect.w, cropRect.h);
       // 边框
-      ctx.strokeStyle = "#1890ff";
+      ctx.strokeStyle = token.colorPrimary;
       ctx.lineWidth = 2;
       ctx.strokeRect(cropRect.x, cropRect.y, cropRect.w, cropRect.h);
       // 九宫格
@@ -328,7 +332,7 @@ export default function ImageEditor({ filePath, onBack }: ImageEditorProps) {
         { x: cropRect.x + cropRect.w, y: cropRect.y + cropRect.h, name: "se" },
       ];
       ctx.fillStyle = "#fff";
-      ctx.strokeStyle = "#1890ff";
+      ctx.strokeStyle = token.colorPrimary;
       ctx.lineWidth = 2;
       for (const c of corners) {
         ctx.fillRect(c.x - handleSize / 2, c.y - handleSize / 2, handleSize, handleSize);
@@ -355,7 +359,7 @@ export default function ImageEditor({ filePath, onBack }: ImageEditorProps) {
         ctx.fillText(a.text, a.x, a.y);
         if (a.id === selectedAnnotId) {
           const w = ctx.measureText(a.text).width;
-          ctx.strokeStyle = "#1890ff";
+          ctx.strokeStyle = token.colorPrimary;
           ctx.lineWidth = 1;
           ctx.setLineDash([4, 4]);
           ctx.strokeRect(a.x - 4, a.y - (a.fontSize || 24), w + 8, (a.fontSize || 24) + 4);
@@ -363,7 +367,7 @@ export default function ImageEditor({ filePath, onBack }: ImageEditorProps) {
         }
       }
     }
-  }, [cropMode, cropRect, annotations, selectedAnnotId]);
+  }, [cropMode, cropRect, annotations, selectedAnnotId, token.colorPrimary]);
 
   useEffect(() => {
     if (imgReady) drawOverlay();
@@ -659,7 +663,7 @@ export default function ImageEditor({ filePath, onBack }: ImageEditorProps) {
       message.success(`已保存到: ${destPath}`);
       setExportOpen(false);
     } catch (e: any) {
-      message.error("导出失败: " + e);
+      message.error(`导出失败：${errorText(e)}`);
     } finally {
       setProcessing(false);
     }
@@ -883,12 +887,12 @@ export default function ImageEditor({ filePath, onBack }: ImageEditorProps) {
                           key={f.key}
                           onClick={() => setFilter(f.key)}
                           style={{
-                            border: filter === f.key ? "2px solid var(--ant-color-primary, #1677ff)" : "1px solid var(--ant-color-border-secondary)",
+                            border: filter === f.key ? "2px solid var(--ant-color-primary)" : "1px solid var(--ant-color-border-secondary)",
                             borderRadius: 6,
                             padding: 8,
                             cursor: "pointer",
                             textAlign: "center",
-                            background: filter === f.key ? "var(--ant-color-primary-bg, #e6f7ff)" : "var(--ant-color-bg-container)",
+                            background: filter === f.key ? "var(--ant-color-primary-bg)" : "var(--ant-color-bg-container)",
                           }}
                         >
                           <div style={{ fontSize: 24 }}>{f.emoji}</div>

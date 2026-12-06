@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Button, Slider, Select, Tooltip } from "antd";
+import { Button, Slider, Select, Tooltip, theme } from "antd";
 import {
   PlayCircleOutlined,
   PauseCircleOutlined,
@@ -36,6 +36,7 @@ function formatTime(sec: number): string {
 }
 
 export default function VideoPlayer({ filePath, fileName }: Props) {
+  const { token } = theme.useToken();
   const { mode } = useTheme();
   const { fileList } = useFileStore();
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -237,7 +238,7 @@ export default function VideoPlayer({ filePath, fileName }: Props) {
           onChange={seek}
           tooltip={{ formatter: (v) => formatTime(v || 0) }}
           styles={{
-            track: { background: "#1677ff" },
+            track: { background: token.colorPrimary },
             rail: { background: "rgba(255,255,255,0.2)" },
           }}
         />
@@ -291,7 +292,7 @@ export default function VideoPlayer({ filePath, fileName }: Props) {
               value={volume}
               onChange={setVolume}
               styles={{
-                track: { background: "#1677ff" },
+                track: { background: token.colorPrimary },
                 rail: { background: "rgba(255,255,255,0.2)" },
               }}
             />

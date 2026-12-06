@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useCallback, useEffect } from "react";
 import {
   Modal,
@@ -111,7 +112,7 @@ export default function DiffViewer({ open, onClose, initialLeft, initialRight }:
       const sel = await openDialog({ multiple: false });
       if (sel && typeof sel === "string") setter(sel);
     } catch (e: any) {
-      message.error("选择失败: " + e);
+      message.error(`选择失败：${errorText(e)}`);
     }
   };
 
@@ -120,7 +121,7 @@ export default function DiffViewer({ open, onClose, initialLeft, initialRight }:
       const sel = await openDialog({ directory: true, multiple: false });
       if (sel && typeof sel === "string") setter(sel);
     } catch (e: any) {
-      message.error("选择失败: " + e);
+      message.error(`选择失败：${errorText(e)}`);
     }
   };
 
@@ -139,7 +140,7 @@ export default function DiffViewer({ open, onClose, initialLeft, initialRight }:
       setDiffResult(result);
       message.success(`对比完成：+${result.added} / -${result.removed}`);
     } catch (e: any) {
-      message.error("对比失败: " + e);
+      message.error(`对比失败：${errorText(e)}`);
     } finally {
       setDiffLoading(false);
     }
@@ -165,7 +166,7 @@ export default function DiffViewer({ open, onClose, initialLeft, initialRight }:
         `对比完成：+${result.added_files.length} / -${result.removed_files.length} / ~${result.modified_files.length}`
       );
     } catch (e: any) {
-      message.error("对比失败: " + e);
+      message.error(`对比失败：${errorText(e)}`);
     } finally {
       setDirLoading(false);
     }
@@ -213,6 +214,7 @@ export default function DiffViewer({ open, onClose, initialLeft, initialRight }:
       }
       const go = await new Promise<boolean>((resolve) => {
         modal.confirm({
+        focusable: { autoFocusButton: "cancel" },
           title: desc.title,
           content: applyConfirmText(desc),
           okText: desc.okText,
@@ -234,7 +236,7 @@ export default function DiffViewer({ open, onClose, initialLeft, initialRight }:
         // 应用完两侧应当一致了，重跑一次让界面跟上真实状态
         await runFileDiff(leftFile, rightFile);
       } catch (e: any) {
-        message.error("应用失败: " + e);
+        message.error(`应用失败：${errorText(e)}`);
       }
     },
     [leftFile, rightFile, message, modal, runFileDiff]
@@ -318,7 +320,7 @@ export default function DiffViewer({ open, onClose, initialLeft, initialRight }:
       onCancel={onClose}
       width={1100}
       footer={null}
-      destroyOnClose
+      destroyOnHidden
     >
       <Tabs
         activeKey={tab}

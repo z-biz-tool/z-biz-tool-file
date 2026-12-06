@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useCallback } from "react";
 import { Popover, List, Button, Input, Tag, theme, App as AntdApp } from "antd";
 import {
@@ -61,7 +62,7 @@ export default function WorkspaceManager({
         saveWorkspaces(list);
         return true;
       } catch (e) {
-        message.error("工作区没有保存: " + e);
+        message.error(`工作区没有保存：${errorText(e)}`);
         return false;
       }
     },
@@ -117,6 +118,7 @@ export default function WorkspaceManager({
   const handleDelete = useCallback(
     (ws: Workspace) => {
       modal.confirm({
+      focusable: { autoFocusButton: "cancel" },
         title: `删除工作区「${ws.name}」？`,
         content: (
           <div style={{ fontSize: 12, lineHeight: 1.7 }}>

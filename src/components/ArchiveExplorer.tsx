@@ -298,6 +298,7 @@ export default function ArchiveExplorer({
       new Promise((resolve) => {
         let picked: Overwrite = "rename";
         modal.confirm({
+        focusable: { autoFocusButton: "cancel" },
           title: "目标位置有同名文件",
           icon: <InfoCircleOutlined />,
           content: (

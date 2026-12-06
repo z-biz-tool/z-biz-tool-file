@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useCallback } from "react";
 import { Button, List, Tooltip, theme, App as AntdApp } from "antd";
 import {
@@ -113,7 +114,7 @@ export default function DropStack({ currentPath, onRefresh }: DropStackProps) {
       message[toast.kind](toast.text);
       if (toast.refresh) onRefresh();
     } catch (err) {
-      message.error("复制失败: " + err);
+      message.error(`复制失败：${errorText(err)}`);
     } finally {
       setLoading(false);
     }
@@ -135,7 +136,7 @@ export default function DropStack({ currentPath, onRefresh }: DropStackProps) {
         onRefresh();
       }
     } catch (err) {
-      message.error("移动失败: " + err);
+      message.error(`移动失败：${errorText(err)}`);
     } finally {
       setLoading(false);
     }

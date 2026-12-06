@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useEffect, useCallback } from "react";
 import {
   Modal,
@@ -88,7 +89,7 @@ export default function Aria2Manager({ open, onClose }: Aria2ManagerProps) {
       setTasks(t);
       setStat(s);
     } catch (e: any) {
-      message.error("刷新失败: " + e);
+      message.error(`刷新失败：${errorText(e)}`);
     }
   }, [online]);
 
@@ -123,7 +124,7 @@ export default function Aria2Manager({ open, onClose }: Aria2ManagerProps) {
       message.success("已尝试启动 aria2c");
       setTimeout(checkPing, 2000);
     } catch (e: any) {
-      message.warning("启动失败: " + e);
+      message.warning(`启动失败：${errorText(e)}`);
     }
   };
 
@@ -139,7 +140,7 @@ export default function Aria2Manager({ open, onClose }: Aria2ManagerProps) {
       setNewUrl("");
       refresh();
     } catch (e: any) {
-      message.error("添加失败: " + e);
+      message.error(`添加失败：${errorText(e)}`);
     } finally {
       setAdding(false);
     }
@@ -151,7 +152,7 @@ export default function Aria2Manager({ open, onClose }: Aria2ManagerProps) {
       message.success("已暂停");
       refresh();
     } catch (e: any) {
-      message.error("暂停失败: " + e);
+      message.error(`暂停失败：${errorText(e)}`);
     }
   };
 
@@ -161,7 +162,7 @@ export default function Aria2Manager({ open, onClose }: Aria2ManagerProps) {
       message.success("已删除");
       refresh();
     } catch (e: any) {
-      message.error("删除失败: " + e);
+      message.error(`删除失败：${errorText(e)}`);
     }
   };
 
@@ -177,7 +178,7 @@ export default function Aria2Manager({ open, onClose }: Aria2ManagerProps) {
       onCancel={onClose}
       width={900}
       footer={null}
-      destroyOnClose
+      destroyOnHidden
     >
 
       {online === false && (

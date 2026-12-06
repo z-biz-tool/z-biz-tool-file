@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useEffect } from "react";
 import {
   Modal,
@@ -84,7 +85,7 @@ export default function OcrTool({ open, onClose, initialPath }: OcrToolProps) {
       });
       if (sel && typeof sel === "string") setImagePath(sel);
     } catch (e: any) {
-      message.error("选择失败: " + e);
+      message.error(`选择失败：${errorText(e)}`);
     }
   };
 
@@ -105,7 +106,7 @@ export default function OcrTool({ open, onClose, initialPath }: OcrToolProps) {
       setDuration(result.duration_ms);
       message.success(`识别完成，耗时 ${result.duration_ms}ms`);
     } catch (e: any) {
-      message.error("OCR 失败: " + e);
+      message.error(`OCR 失败：${errorText(e)}`);
       setText("识别失败：" + e);
     } finally {
       setRunning(false);
@@ -146,7 +147,7 @@ export default function OcrTool({ open, onClose, initialPath }: OcrToolProps) {
       onCancel={onClose}
       width={840}
       footer={null}
-      destroyOnClose
+      destroyOnHidden
     >
       <Space direction="vertical" style={{ width: "100%" }} size={12}>
         {tesseractOk === false && (

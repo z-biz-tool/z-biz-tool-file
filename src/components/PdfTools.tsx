@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useEffect } from "react";
 import {
   Modal,
@@ -108,7 +109,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
       const pages = await invoke<PdfPageInfo[]>("get_pdf_pages", { path });
       setSplitPages(pages);
     } catch (e: any) {
-      message.error("加载 PDF 失败: " + e);
+      message.error(`加载 PDF 失败：${errorText(e)}`);
     }
   };
 
@@ -142,7 +143,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
         setMergeFiles((prev) => [...prev, ...arr as string[]]);
       }
     } catch (e: any) {
-      message.error("选择失败: " + e);
+      message.error(`选择失败：${errorText(e)}`);
     }
   };
 
@@ -156,7 +157,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
         setter(sel);
       }
     } catch (e: any) {
-      message.error("选择失败: " + e);
+      message.error(`选择失败：${errorText(e)}`);
     }
   };
 
@@ -167,7 +168,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
         setter(sel);
       }
     } catch (e: any) {
-      message.error("选择失败: " + e);
+      message.error(`选择失败：${errorText(e)}`);
     }
   };
 
@@ -188,7 +189,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
       message.success(`合并完成！共 ${count} 页，输出: ${outPath}`);
       setMergeFiles([]);
     } catch (e: any) {
-      message.error("合并失败: " + e);
+      message.error(`合并失败：${errorText(e)}`);
     } finally {
       setBusy(false);
     }
@@ -223,7 +224,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
       });
       message.success(`拆分完成！生成 ${outputs.length} 个文件于: ${outDir}`);
     } catch (e: any) {
-      message.error("拆分失败: " + e);
+      message.error(`拆分失败：${errorText(e)}`);
     } finally {
       setBusy(false);
     }
@@ -246,7 +247,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
       setWmOut(outPath);
       message.success(`已为 ${pages} 页添加水印`);
     } catch (e: any) {
-      message.error("添加水印失败: " + e);
+      message.error(`添加水印失败：${errorText(e)}`);
     } finally {
       setBusy(false);
     }
@@ -280,7 +281,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
         message.success(`提取完成！共 ${report.images.length} 张图片`);
       }
     } catch (e: any) {
-      message.error("提取失败: " + e);
+      message.error(`提取失败：${errorText(e)}`);
     } finally {
       setBusy(false);
     }
@@ -301,7 +302,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
       });
       if (sel) setCompOutPath(sel);
     } catch (e: any) {
-      message.error("选择失败: " + e);
+      message.error(`选择失败：${errorText(e)}`);
     }
   };
 
@@ -328,7 +329,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
       if (summary.kind === "info") message.info(summary.text);
       else message.success(summary.text);
     } catch (e: any) {
-      message.error("压缩失败: " + e);
+      message.error(`压缩失败：${errorText(e)}`);
     } finally {
       setBusy(false);
     }
@@ -352,7 +353,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
       onCancel={onClose}
       width={780}
       footer={null}
-      destroyOnClose
+      destroyOnHidden
     >
       <Tabs
         activeKey={tab}
@@ -545,7 +546,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
                           icon={<FolderOpenOutlined />}
                           onClick={() =>
                             invoke("reveal_in_finder", { path: extImages[0] }).catch((err) =>
-                              message.error("打开 Finder 失败: " + err)
+                              message.error(`打开 Finder 失败：${errorText(err)}`)
                             )
                           }
                         >
@@ -564,7 +565,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
                             title={p}
                             onClick={() =>
                               invoke("reveal_in_finder", { path: p }).catch((err) =>
-                                message.error("打开 Finder 失败: " + err)
+                                message.error(`打开 Finder 失败：${errorText(err)}`)
                               )
                             }
                           >
@@ -691,7 +692,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
                         style={{ marginLeft: 8 }}
                         onClick={() =>
                           invoke("reveal_in_finder", { path: compResultPath }).catch((err) =>
-                            message.error("打开 Finder 失败: " + err)
+                            message.error(`打开 Finder 失败：${errorText(err)}`)
                           )
                         }
                       >

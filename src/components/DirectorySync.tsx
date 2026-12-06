@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Modal,
@@ -94,7 +95,7 @@ export default function DirectorySync({
       const sel = await openDialog({ directory: true });
       if (typeof sel === "string" && sel) setter(sel);
     } catch (err) {
-      message.error("选择目录失败: " + err);
+      message.error(`选择目录失败：${errorText(err)}`);
     }
   };
 
@@ -121,7 +122,7 @@ export default function DirectorySync({
         message.success(`比较完成，发现 ${result.length} 处差异`);
       }
     } catch (err) {
-      message.error("比较失败: " + err);
+      message.error(`比较失败：${errorText(err)}`);
     } finally {
       setComparing(false);
     }
@@ -137,6 +138,7 @@ export default function DirectorySync({
     // 点下去之前必须把"从哪到哪、几项、其中几项会被盖掉"摊开确认一次。
     const go = await new Promise<boolean>((resolve) => {
       modal.confirm({
+      focusable: { autoFocusButton: "cancel" },
         title: `同步 ${plan.total} 项？`,
         content: syncPlanSummary(plan),
         okText: "同步",
@@ -165,7 +167,7 @@ export default function DirectorySync({
         message.error(`${res.errors.length} 项失败：${res.errors[0]}`);
       }
     } catch (err) {
-      message.error("同步失败: " + err);
+      message.error(`同步失败：${errorText(err)}`);
     } finally {
       setSyncing(false);
     }

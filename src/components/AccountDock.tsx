@@ -40,8 +40,12 @@ const { Text } = Typography;
 
 export interface AccountDockProps {
   variant?: "rail" | "sidebar";
-  /** AI 服务是否已就绪（后端判，不由界面猜）。 */
-  aiConfigured?: boolean;
+  /**
+   * AI 服务状态（后端判，不由界面猜）。
+   * 三态而不是布尔：读取失败时必须显示「状态未知」，不能当成「未配置」——
+   * 契约六.3「未采集到的数据、未验证的能力显示 — 或『未验证』，不编造状态」。
+   */
+  aiStatus?: "ready" | "unconfigured" | "unknown";
   /** 连接态文案，如「已连 prod-db」。不传则不显示这一行（没进数据库板块时）。 */
   connectionLabel?: string;
   /** 当前外观，如「亮色」/「深色」。 */
@@ -154,7 +158,7 @@ function MenuRow({
 
 export default function AccountDock({
   variant = "rail",
-  aiConfigured = false,
+  aiStatus = "unknown",
   connectionLabel,
   themeLabel,
   onOpenAiSettings,
@@ -176,7 +180,16 @@ export default function AccountDock({
     <div style={{ width: 268 }} data-testid="account-dock-card">
       {/* 账户 / 登录态 */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 16px" }}>
-        <Badge dot color={aiConfigured ? token.colorSuccess : token.colorWarning}>
+        <Badge
+          dot
+          color={
+            aiStatus === "ready"
+              ? token.colorSuccess
+              : aiStatus === "unconfigured"
+                ? token.colorWarning
+                : token.colorTextTertiary
+          }
+        >
           <Avatar
             size={36}
             icon={<UserOutlined />}
@@ -205,8 +218,10 @@ export default function AccountDock({
       <div style={{ padding: "8px 16px" }}>
         <StatusRow
           label="AI 服务"
-          value={aiConfigured ? "已就绪" : "未配置"}
-          tone={aiConfigured ? "ok" : "warn"}
+          value={
+            aiStatus === "ready" ? "已就绪" : aiStatus === "unconfigured" ? "未配置" : "状态未知"
+          }
+          tone={aiStatus === "ready" ? "ok" : aiStatus === "unconfigured" ? "warn" : "muted"}
         />
         {connectionLabel !== undefined && (
           <StatusRow
@@ -259,7 +274,16 @@ export default function AccountDock({
   );
 
   const avatar = (
-    <Badge dot color={aiConfigured ? token.colorSuccess : token.colorWarning}>
+    <Badge
+      dot
+      color={
+        aiStatus === "ready"
+          ? token.colorSuccess
+          : aiStatus === "unconfigured"
+            ? token.colorWarning
+            : token.colorTextTertiary
+      }
+    >
       <Avatar
         size={variant === "rail" ? 24 : 32}
         icon={<UserOutlined />}
@@ -304,7 +328,8 @@ export default function AccountDock({
           <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
             <span style={{ fontSize: 12, fontWeight: 600 }}>本机工作区</span>
             <span style={{ fontSize: 11, color: token.colorTextTertiary }}>
-              本地模式 · 未登录 · {aiConfigured ? "AI 已就绪" : "AI 未配置"}
+              本地模式 · 未登录 ·{" "}
+              {aiStatus === "ready" ? "AI 已就绪" : aiStatus === "unconfigured" ? "AI 未配置" : "AI 状态未知"}
             </span>
           </span>
           <SettingOutlined style={{ color: token.colorTextTertiary }} />

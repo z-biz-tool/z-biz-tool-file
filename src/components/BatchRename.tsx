@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import {
   Modal,
   Input,
@@ -15,7 +15,8 @@ import {
 import type { FileEntry } from "../stores/fileStore";
 import { computeNewName, type RenameMode, type RenameOptions } from "../utils/renameModel";
 import { useOperation } from "../hooks/useOperation";
-import { describeProgress } from "../utils/operationModel";
+import { describeProgress, isTerminal } from "../utils/operationModel";
+import { errorText } from "../utils/errorText";
 
 interface Props {
   open: boolean;
@@ -73,6 +74,25 @@ export default function BatchRename({ open, onClose, onRefresh, files }: Props) 
 
   const hasChanges = previewData.some((item) => item.changed);
 
+  /**
+   * 为什么收尾要用 effect 而不是「在 handleOk 里等」：
+   *
+   * 旧实现是 `await new Promise(resolve => { setInterval(() => { if (!operation.running) resolve() }, 120) })`，
+   * 而 `operation` 是**点击那一刻的渲染快照** —— `start()` 之后的 running 变化只体现在下一次渲染里，
+   * 这个闭包里的 `operation.running` 永远是 false，于是 interval 第一跳就 resolve；
+   * 紧接着读的 `operation.progress` 同样是陈旧的 null，落进 else 分支 ⇒
+   * **后台还在改名，界面已经弹「批量重命名完成」、刷新列表并关窗**。
+   * 用户点「停止」也一样：promise 照样 resolve，照样报完成并关窗（违反契约二「关闭后不得回写」）。
+   */
+  const startedRef = useRef(false);
+  const disposedRef = useRef(false);
+  useEffect(
+    () => () => {
+      disposedRef.current = true;
+    },
+    []
+  );
+
   const handleOk = async () => {
     if (!hasChanges) {
       message.warning("没有需要重命名的文件");
@@ -97,30 +117,38 @@ export default function BatchRename({ open, onClose, onRefresh, files }: Props) 
     );
     if (!operationId) {
       setLoading(false);
-      message.error("批量重命名失败: " + (operation.error ?? "启动失败"));
+      message.error(`批量重命名失败：${errorText(operation.error ?? "启动失败")}`);
       return;
     }
-    // 命令立刻返回任务 id，真正的改名在后台跑；这里等进度事件收尾。
-    // 不用「等 invoke 返回」——那是 fire-and-forget，用户看不到也停不下来。
-    await new Promise<void>((resolve) => {
-      const stop = setInterval(() => {
-        if (!operation.running) {
-          clearInterval(stop);
-          resolve();
-        }
-      }, 120);
-    });
+    // 命令立刻返回任务 id，真正的改名在后台跑；收尾交给下面那个 effect，
+    // 它读的是**最新渲染**的 progress，而不是这里的陈旧快照。
+    startedRef.current = true;
+  };
+
+  // 任务到终态才提示 / 刷新 / 关窗
+  useEffect(() => {
+    if (!startedRef.current) return;
+    const p = operation.progress;
+    if (!p || !isTerminal(p.phase)) return;
+    startedRef.current = false;
     setLoading(false);
-    if (operation.progress?.phase === "cancelled") {
-      message.warning("批量重命名已取消");
-    } else if (operation.progress?.phase === "error") {
-      message.error("批量重命名失败: " + (operation.progress.message || "未知错误"));
+    // 面板已经关了（或组件已卸载）：不得回写已关闭的视图
+    if (disposedRef.current || !open) return;
+    if (p.phase === "cancelled") {
+      message.warning(`批量重命名已取消（已处理 ${p.processed} / ${p.total} 个）`);
+    } else if (p.phase === "error") {
+      message.error(`批量重命名失败：${errorText(p.message)}`);
+    } else if (p.failed > 0) {
+      // 有失败项就不能只说「完成」——契约一.3「不假成功」
+      message.warning(`批量重命名完成：成功 ${p.succeeded} 个，失败 ${p.failed} 个`);
     } else {
-      message.success("批量重命名完成");
+      message.success(`批量重命名完成（${p.succeeded} 个文件）`);
     }
     onRefresh();
     onClose();
-  };
+    // message / onRefresh / onClose 是父组件传进来的稳定回调；progress 与 open 才是真正的触发条件
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [operation.progress, open]);
 
   const columns = [
     {

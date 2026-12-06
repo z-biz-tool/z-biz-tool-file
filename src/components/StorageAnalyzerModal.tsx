@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useEffect, useCallback } from "react";
 import {
   Modal,
@@ -52,7 +53,7 @@ export default function StorageAnalyzerModal({ open, onClose, initialPath }: Pro
       const r = await invoke<ScanResult>("analyze_storage", { path, depth: 2, topN: 50 });
       setResult(r);
     } catch (err) {
-      message.error("扫描失败: " + err);
+      message.error(`扫描失败：${errorText(err)}`);
     } finally {
       setLoading(false);
     }
@@ -65,7 +66,7 @@ export default function StorageAnalyzerModal({ open, onClose, initialPath }: Pro
       setTimeout(() => {
         invoke<ScanResult>("analyze_storage", { path: initialPath, depth: 2, topN: 50 })
           .then(setResult)
-          .catch((err) => message.error("扫描失败: " + err));
+          .catch((err) => message.error(`扫描失败：${errorText(err)}`));
       }, 0);
     }
   }, [open, initialPath, message]);
@@ -82,7 +83,7 @@ export default function StorageAnalyzerModal({ open, onClose, initialPath }: Pro
           <span>存储分析</span>
         </Space>
       }
-      destroyOnClose
+      destroyOnHidden
     >
       <Space.Compact style={{ width: "100%", marginBottom: 12 }}>
         <Input

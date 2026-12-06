@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useCallback, useEffect } from "react";
 import {
   Modal,
@@ -87,7 +88,7 @@ export default function DuplicateFinder({
       }
       setGroups(result);
     } catch (err) {
-      message.error("扫描失败: " + err);
+      message.error(`扫描失败：${errorText(err)}`);
     } finally {
       setScanning(false);
     }
@@ -130,6 +131,7 @@ export default function DuplicateFinder({
     const pathsToDelete = Array.from(selectedPaths);
     // 走 context 的 modal：静态 Modal.confirm 起的是模块级弹窗，深色主题下会白底黑字
     modal.confirm({
+    focusable: { autoFocusButton: "cancel" },
       title: "确认删除",
       content: `确定要删除选中的 ${pathsToDelete.length} 个重复文件吗？此操作不可恢复。`,
       okText: "删除",

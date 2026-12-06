@@ -4,14 +4,12 @@ import { SearchOutlined, FolderOutlined, FileOutlined, BuildOutlined } from "@an
 import type { ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useFileStore, formatFileSize, type SearchResultItem } from "../stores/fileStore";
-import { EmptyState, LoadingState } from "../_shared";
+import { EmptyState, LoadingState, ErrorState } from "../_shared";
 import { searchFiles, searchContent, getIndexStats, IndexStats } from "../services/indexService";
+import { errorText } from "../utils/errorText";
 import { App as AntdApp } from "antd";
 
 const { Text } = Typography;
-
-// 搜索框的淡蓝底（原来是一套紫色品牌渐变，跟全站主色 #1677ff 不是一路）
-const searchBgGradient = "linear-gradient(135deg, rgba(22,119,255,0.06) 0%, rgba(64,150,255,0.06) 100%)";
 
 interface SearchBarProps {
   rootPath: string;
@@ -29,10 +27,13 @@ function highlightMatch(text: string, query: string): ReactNode {
         <mark
           key={i}
           style={{
-            background: "var(--ant-colorPrimaryBg)",
-            color: "var(--ant-colorPrimary)",
+            // 原来写的是 var(--ant-colorPrimaryBg) / var(--ant-colorPrimary)（驼峰）——
+            // antd 实际注入的是 kebab 形式，于是这两条声明整条失效、关键词高亮一直是空的，
+            // 而且浏览器不报错。tests/cssVarContract.test.ts 现在会守住这类拼写。
+            background: "var(--ant-color-primary-bg)",
+            color: "var(--ant-color-primary)",
             padding: "0 2px",
-            borderRadius: 2,
+            borderRadius: "var(--ant-border-radius-sm)",
           }}
         >
           {part}
@@ -51,6 +52,8 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
+  /** 搜索本身失败（IPC 挂了 / 后端报错）—— 必须与「没搜到结果」区分开 */
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [indexStats, setIndexStats] = useState<IndexStats | null>(null);
   const [isIndexing, setIsIndexing] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -61,11 +64,13 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
     if (!searchQuery.trim() || !rootPath) {
       setResults([]);
       setHasSearched(false);
+      setSearchError(null);
       return;
     }
 
     setLoading(true);
     setHasSearched(true);
+    setSearchError(null);
 
     try {
       let res: SearchResultItem[];
@@ -101,8 +106,11 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
       }
       setResults(res);
     } catch (err) {
+      // 原来这里只 console + setResults([]) —— IPC 挂了也会渲染成「未找到匹配文件」，
+      // 等于把「搜索失败」说成「没有结果」，用户会以为文件真的不存在（契约四.3 / 六.1）。
       console.error("搜索失败:", err);
       setResults([]);
+      setSearchError(errorText(err));
     } finally {
       setLoading(false);
     }
@@ -135,6 +143,7 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
     } else {
       setResults([]);
       setHasSearched(false);
+      setSearchError(null);
     }
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
@@ -154,7 +163,7 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
       message.success("索引构建完成");
     } catch (error) {
       console.error("构建索引失败:", error);
-      message.error("索引构建失败");
+      message.error(`索引构建失败：${errorText(error)}`);
     } finally {
       setIsIndexing(false);
     }
@@ -184,21 +193,10 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
           onChange={(e) => setQuery(e.target.value)}
           prefix={<SearchOutlined style={{ color: "var(--ant-color-primary)", fontSize: 16 }} />}
           allowClear
-          style={{ 
-            flex: 1,
-            background: searchBgGradient,
-            borderRadius: 10,
-            border: '1px solid rgba(22,119,255,0.1)',
-            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
-          }}
-          onFocus={(e) => {
-            e.currentTarget.style.boxShadow = '0 2px 8px rgba(22,119,255,0.15)';
-            e.currentTarget.style.border = '1px solid rgba(22,119,255,0.3)';
-          }}
-          onBlur={(e) => {
-            e.currentTarget.style.boxShadow = 'none';
-            e.currentTarget.style.border = '1px solid rgba(22,119,255,0.1)';
-          }}
+          // 原来这里手写了一套 rgba(22,119,255,·) 的蓝底 + 蓝边 + 蓝阴影，
+          // 还用 onFocus/onBlur 直接改 DOM style 绕过 antd 的焦点环 ——
+          // 换主题不跟随、也不吃 antd 的无障碍焦点样式。全部交给 antd 自己。
+          style={{ flex: 1, background: token.colorFillQuaternary }}
         />
         <Segmented
           options={[
@@ -208,10 +206,6 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
           value={mode}
           onChange={(v) => setMode(v as "filename" | "content")}
           size="small"
-          style={{
-            borderRadius: 8,
-            overflow: 'hidden'
-          }}
         />
       </div>
 
@@ -225,15 +219,15 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
             padding: "6px 10px",
             fontSize: 12,
             color: "var(--ant-color-text-secondary)",
-            background: "linear-gradient(90deg, rgba(22,119,255,0.05) 0%, rgba(64,150,255,0.05) 100%)",
-            borderRadius: 8,
-            marginTop: 6
+            background: token.colorFillQuaternary,
+            borderRadius: token.borderRadius,
+            marginTop: 6,
           }}
         >
           <BuildOutlined
             style={{
-              color: isIndexing ? "var(--ant-color-warning)" : "#52c41a",
-              fontSize: 14
+              color: isIndexing ? "var(--ant-color-warning)" : "var(--ant-color-success)",
+              fontSize: 14,
             }}
           />
           <span>
@@ -258,7 +252,15 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
 
       {loading && <LoadingState tip="搜索中..." minHeight={120} />}
 
-      {!loading && hasSearched && results.length === 0 && (
+      {/* 搜索失败 ≠ 没有结果：给原因 + 重试，绝不能渲染成「未找到匹配文件」 */}
+      {!loading && searchError && (
+        <ErrorState
+          message={`搜索「${trimmedQuery}」失败：${searchError}`}
+          onRetry={() => void doSearch(query, mode)}
+        />
+      )}
+
+      {!loading && !searchError && hasSearched && results.length === 0 && (
         <EmptyState
           title="未找到匹配文件"
           description={`没有找到包含「${trimmedQuery}」的结果`}
@@ -268,7 +270,7 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
         />
       )}
 
-      {!loading && results.length > 0 && (
+      {!loading && !searchError && results.length > 0 && (
         <div className="search-results">
           <Text type="secondary" style={{ fontSize: 12, padding: "4px 0", display: "block" }}>
             找到 {results.length} 个结果
@@ -278,7 +280,17 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
             dataSource={results}
             renderItem={(item) => (
               <List.Item
+                // 原来只有 onClick + cursor:pointer —— 键盘用户根本走不到结果上（契约五.4）
+                role="button"
+                tabIndex={0}
+                aria-label={`打开 ${item.name}`}
                 onClick={() => handleResultClick(item)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    handleResultClick(item);
+                  }
+                }}
                 style={{ cursor: "pointer", padding: "6px 8px" }}
               >
                 <div style={{ width: "100%", overflow: "hidden" }}>

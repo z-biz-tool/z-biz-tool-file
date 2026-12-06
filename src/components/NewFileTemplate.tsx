@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useEffect } from "react";
 import { Modal, Input, Select, Button, theme, App as AntdApp } from "antd";
 import { invoke } from "@tauri-apps/api/core";
@@ -153,7 +154,7 @@ export default function NewFileTemplate({
       onRefresh();
       onClose();
     } catch (err) {
-      message.error("创建文件失败: " + err);
+      message.error(`创建文件失败：${errorText(err)}`);
     } finally {
       setCreating(false);
     }

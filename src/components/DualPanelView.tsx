@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useEffect, useCallback } from "react";
 import { Input, Button, Breadcrumb, Table, Tooltip, theme, App as AntdApp } from "antd";
 import type { BreadcrumbProps } from "antd";
@@ -199,7 +200,7 @@ const Panel: React.FC<{
           )}
           <span
             style={{
-              color: state.selectedFile?.path === record.path ? "#1677ff" : "inherit",
+              color: state.selectedFile?.path === record.path ? "var(--ant-color-primary)" : "inherit",
               fontWeight: state.selectedFile?.path === record.path ? 600 : 400,
             }}
           >
@@ -411,7 +412,7 @@ export default function DualPanelView({ onClose, onOpenFile }: DualPanelViewProp
       setDiffResult(result);
       message.success(`对比完成：+${result.added} / -${result.removed}`);
     } catch (e: any) {
-      message.error("对比失败: " + e);
+      message.error(`对比失败：${errorText(e)}`);
     } finally {
       setDiffLoading(false);
     }
@@ -432,6 +433,7 @@ export default function DualPanelView({ onClose, onOpenFile }: DualPanelViewProp
       }
       const go = await new Promise<boolean>((resolve) => {
         modal.confirm({
+        focusable: { autoFocusButton: "cancel" },
           title: desc.title,
           content: applyConfirmText(desc),
           okText: desc.okText,
@@ -451,7 +453,7 @@ export default function DualPanelView({ onClose, onOpenFile }: DualPanelViewProp
         message.success("已应用");
         await runDiff();
       } catch (e: any) {
-        message.error("应用失败: " + e);
+        message.error(`应用失败：${errorText(e)}`);
       }
     },
     [leftFile, rightFile, message, modal, runDiff]

@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useEffect, useCallback } from "react";
 import {
   Modal,
@@ -194,7 +195,7 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
       });
       setMediaItems(items);
     } catch (e: any) {
-      message.error("加载失败: " + e);
+      message.error(`加载失败：${errorText(e)}`);
     }
   }, [mediaKind, mediaSearch, favoritesOnly]);
 
@@ -206,7 +207,7 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
       });
       setBooks(items);
     } catch (e: any) {
-      message.error("加载失败: " + e);
+      message.error(`加载失败：${errorText(e)}`);
     }
   }, [bookKind, bookSearch]);
 
@@ -228,7 +229,7 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
         refreshStats();
       }
     } catch (e: any) {
-      message.error("添加失败: " + e);
+      message.error(`添加失败：${errorText(e)}`);
     }
   };
 
@@ -238,7 +239,7 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
       message.success("已移除");
       refreshStats();
     } catch (e: any) {
-      message.error("移除失败: " + e);
+      message.error(`移除失败：${errorText(e)}`);
     }
   };
 
@@ -255,7 +256,7 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
       message.success(`扫描完成！共 ${s.total_media} 个媒体项`);
       refreshMedia();
     } catch (e: any) {
-      message.error("扫描失败: " + e);
+      message.error(`扫描失败：${errorText(e)}`);
     } finally {
       setScanning(false);
     }
@@ -273,7 +274,7 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
       message.success(`扫描完成！共 ${s.total_library} 个图书项`);
       refreshBooks();
     } catch (e: any) {
-      message.error("扫描失败: " + e);
+      message.error(`扫描失败：${errorText(e)}`);
     } finally {
       setScanningBooks(false);
     }
@@ -293,7 +294,7 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
       await invoke("library_set_rating", { id, rating: r });
       refreshMedia();
     } catch (e: any) {
-      message.error("评分没有保存: " + e);
+      message.error(`评分没有保存：${errorText(e)}`);
     }
   };
 
@@ -639,7 +640,7 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
       onCancel={onClose}
       width={1100}
       footer={null}
-      destroyOnClose
+      destroyOnHidden
     >
       {body}
     </Modal>

@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useState, useEffect, useCallback } from "react";
 import { Popover, Tag, Input, Button, Space, theme, App as AntdApp } from "antd";
 import { TagOutlined, PlusOutlined } from "@ant-design/icons";
@@ -40,7 +41,7 @@ export default function FileTagsPanel({ filePath }: Props) {
       setColorTags(result.colorTags ?? []);
       setCustomTags(result.customTags ?? []);
     } catch (err) {
-      message.error("获取标签失败: " + err);
+      message.error(`获取标签失败：${errorText(err)}`);
     } finally {
       setLoading(false);
     }
@@ -67,7 +68,7 @@ export default function FileTagsPanel({ filePath }: Props) {
       setColorTags(newColorTags);
       setCustomTags(newCustomTags);
     } catch (err) {
-      message.error("保存标签失败: " + err);
+      message.error(`保存标签失败：${errorText(err)}`);
     }
   };
 

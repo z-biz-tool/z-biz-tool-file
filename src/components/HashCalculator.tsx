@@ -1,3 +1,4 @@
+import { errorText } from "../utils/errorText";
 import { useEffect, useMemo, useState } from "react";
 import { Modal, Select, Button, Input, Spin, Table, Typography, theme, App as AntdApp } from "antd";
 import { CopyOutlined } from "@ant-design/icons";
@@ -86,7 +87,7 @@ export default function HashCalculator({ open, onClose, filePath, files }: Props
         message.success(`已计算 ${res.length} 个文件`);
       }
     } catch (err) {
-      message.error("计算失败: " + err);
+      message.error(`计算失败：${errorText(err)}`);
     } finally {
       setCalculating(false);
       setProgress("");
