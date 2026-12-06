@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Layout, Button, Space, Tooltip, theme } from "antd";
 import {
   BulbOutlined,
@@ -61,20 +61,19 @@ export function AppShell({
   const { mode, toggle } = useTheme();
   const { token } = theme.useToken();
 
-  // 监听系统主题变化（仅在用户未手动覆盖时，这里仅作为提示）
-  useEffect(() => {
-    // 占位：未来若要支持"跟随系统"可在此实现
-  }, [mode]);
-
   // 键位提示交给 App 的注册表推导：这里自己按平台拼一遍修饰键，既跟 matchSpec 的判定
   // 脱钩（注册表改了这里不会跟），也是全应用第三种书写口径。
   const hint = useShortcutHint();
 
-  // 顶栏背景：两套主题都用同一套，不再区分。
-  // 亮色换暖纸灰（「墨青」设计语言，见 _shared/designTokens.ts），暗色保留深蓝夜色。
-  const headerGradient = mode === "dark"
-    ? "linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)"
-    : "linear-gradient(135deg, #ffffff 0%, #f6f7f3 100%)";
+  // 顶栏 / 侧栏 / 主区背景一律走 token。
+  //
+  // 原来这里写死四套渐变：亮色 #ffffff→#f6f7f3、暗色 #1a1a2e→#16213e、主区 #f4f4f0→#ecece6。
+  // 问题是暗色那套深蓝跟 antd darkAlgorithm 推导出来的组件底色（#141414 系）根本不是一套色 ——
+  // 同一个窗口里「外壳是深蓝、弹窗和表格是中性黑」。改读 token 后亮暗都由主题推导，
+  // 「墨青」的暖纸底（colorBgLayout = #f4f4f0）也还是它。
+  const surfaceBg = token.colorBgContainer;
+  const layoutBg = token.colorBgLayout;
+  const hairline = token.colorBorderSecondary;
 
   return (
     <Layout style={{ height: "100vh" }}>
@@ -91,10 +90,8 @@ export function AppShell({
           justifyContent: "space-between",
           padding: "0 16px 0 12px",
           height: 48,
-          background: headerGradient,
-          boxShadow: "0 2px 8px rgba(0,0,0,0.05)",
-          borderBottom: `1px solid ${mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)"}`,
-          transition: "background 0.3s ease",
+          background: surfaceBg,
+          borderBottom: `1px solid ${hairline}`,
         }}
       >
         <Space size={8} align="center">
@@ -109,30 +106,19 @@ export function AppShell({
                 icon={collapsedSider ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
                 onClick={onToggleSider}
                 aria-label={collapsedSider ? "展开侧栏" : "折叠侧栏"}
-                style={{
-                  borderRadius: 8,
-                  transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
-                }}
-                onMouseEnter={(e) => {
-                  (e.currentTarget as HTMLElement).style.background = mode === "dark" 
-                    ? "rgba(255,255,255,0.1)"
-                    : "rgba(0,0,0,0.04)";
-                }}
-                onMouseLeave={(e) => {
-                  (e.currentTarget as HTMLElement).style.background = "transparent";
-                }}
               />
             </Tooltip>
           )}
           {/* 品牌图标：只留图标，不放应用名。
               macOS 的标题栏本来就写着窗口名，顶栏再重复一遍是同一个信息说两次，
               还占掉横向空间（右侧的操作按钮反而被挤）。紫渐变底也一并去掉 ——
-              全站主色是 #1677ff，那个 #667eea→#764ba2 是另一套色，跟按钮对不上。 */}
+              全站主色是「墨青」（designTokens 的 #0f766e / #0d9488），
+              那个 #667eea→#764ba2 是另一套色，跟按钮对不上。 */}
           <div
             style={{
               width: 28,
               height: 28,
-              borderRadius: 7,
+              borderRadius: token.borderRadiusSM,
               background: token.colorFillTertiary,
               display: "flex",
               alignItems: "center",
@@ -155,18 +141,6 @@ export function AppShell({
               icon={mode === "dark" ? <BulbFilled /> : <BulbOutlined />}
               onClick={toggle}
               aria-label={mode === "dark" ? "切换到亮色" : "切换到暗色"}
-              style={{
-                borderRadius: 8,
-                transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
-              }}
-              onMouseEnter={(e) => {
-                (e.currentTarget as HTMLElement).style.background = mode === "dark" 
-                  ? "rgba(255,255,255,0.1)"
-                  : "rgba(0,0,0,0.04)";
-              }}
-              onMouseLeave={(e) => {
-                (e.currentTarget as HTMLElement).style.background = "transparent";
-              }}
             />
           </Tooltip>
         </Space>
@@ -200,11 +174,8 @@ export function AppShell({
                   // 百分比会按"父高度"解算，结果整块被推到视口下方（top=900）。
                   alignSelf: "stretch",
                   overflow: "hidden",
-                  background: mode === "dark"
-                    ? "linear-gradient(180deg, #1a1a2e 0%, #16213e 100%)"
-                    : "linear-gradient(180deg, #ffffff 0%, #f6f7f3 100%)",
-                  borderRight: `1px solid ${mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)"}`,
-                  boxShadow: "2px 0 8px rgba(0,0,0,0.03)",
+                  background: surfaceBg,
+                  borderRight: `1px solid ${hairline}`,
                 }}
               >
                 {railPanel}
@@ -221,14 +192,11 @@ export function AppShell({
             role="navigation"
             aria-label="侧栏导航"
             style={{
-              background: mode === "dark"
-                ? "linear-gradient(180deg, #1a1a2e 0%, #16213e 100%)"
-                : "linear-gradient(180deg, #ffffff 0%, #f6f7f3 100%)",
-              borderRight: `1px solid ${mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)"}`,
+              background: surfaceBg,
+              borderRight: `1px solid ${hairline}`,
               overflow: "hidden",
               transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
               flexShrink: 0,
-              boxShadow: collapsedSider ? "none" : "2px 0 8px rgba(0,0,0,0.03)",
             }}
           >
             <div
@@ -247,10 +215,8 @@ export function AppShell({
           role="main"
           style={{
             overflow: "auto",
-            background: mode === "dark"
-              ? "linear-gradient(180deg, #0f0f23 0%, #1a1a2e 100%)"
-              : "linear-gradient(180deg, #f4f4f0 0%, #ecece6 100%)",
-            transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
+            background: layoutBg,
+            transition: "background 0.3s ease",
             // 主区要给「显式 height」，不能只给 min-height。
             // 各子板块（思维导图、看板、词库…）的布局链整条都是 height:100%，
             // 而百分比高度要求父级高度是确定值；只有 min-height 时父级仍算 auto，

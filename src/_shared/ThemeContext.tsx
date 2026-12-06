@@ -35,6 +35,18 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(STORAGE_KEY, mode);
   }, [mode]);
 
+  // <html data-theme> 是**纯 CSS 侧**的暗色开关：antd 的 token 只管组件，
+  // 但手写 CSS（分栏滚动条、卡片底色、终端配色）没有 token 可读，只能读这个属性。
+  //
+  // 为什么要由仓级来写：此前 mind / terminal / sys 三个板块各写一遍
+  // （mind 用自己的 settingsStore、sys 用自己的 usePrefs 键），于是「谁最后挂载谁说了算」——
+  // 在 mind 里切一次主题，terminal.css 与 sys/index.css 的暗色分支跟着变，
+  // 外层 antd 主题却纹丝不动，界面会出现半深半浅。
+  // 现在仓级是唯一写入者，板块的 CSS 只需读，不要再写。
+  useEffect(() => {
+    document.documentElement.dataset.theme = mode;
+  }, [mode]);
+
   const toggle = () => setMode((m) => (m === "light" ? "dark" : "light"));
 
   // 全站文案的中文半边一直缺着：手写的都是中文，antd 自带的却是英文（Table 空态
