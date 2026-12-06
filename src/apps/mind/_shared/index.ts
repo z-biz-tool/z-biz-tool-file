@@ -1,4 +1,4 @@
-export { ThemeProvider, useTheme } from "./ThemeContext.tsx";
+export { ZoomScope } from "./ThemeContext.tsx";
 export { AppShell, ToolGroup } from "./AppShell.tsx";
 export { EmptyState, LoadingState, ErrorState, ListSkeleton } from "./States.tsx";
 export { PanelErrorBoundary, AppErrorBoundary } from "./ErrorBoundary.tsx";

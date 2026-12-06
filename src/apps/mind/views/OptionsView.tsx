@@ -27,9 +27,11 @@ import {
   Tooltip,
 } from "antd";
 import { LoadingState } from "../_shared/index.ts";
+// 主题只有仓级一个真相源：这一页只是把切换入口摆在选项里，不再写 mind 自己的 settings.general.theme。
+import { useTheme } from "../../../_shared";
 import { MENU_ACTION_GROUPS, MENU_PRESETS, keepActions } from "../canvas/menuActions.ts";
 import { BUILTIN_DEFAULT, BUILTIN_DEFAULT_ID } from "../engine/themelib.ts";
-import { LAYOUT_LABELS, QUOTA } from "../model/constants.ts";
+import { LAYOUT_LABELS, QUOTA, THEME_LABEL, THEME_ORDER, type ThemeMode } from "../model/constants.ts";
 import { native } from "../services/native.ts";
 import {
   exportProfile,
@@ -175,6 +177,8 @@ export function OptionsView({ open, onClose }: OptionsViewProps) {
   // 会员态读的是 Rust 侧验签后的结果（见 stores/licenseStore.ts），这里只负责展示。
   const license = useLicense((s) => s.status);
   const redeeming = useLicense((s) => s.redeeming);
+  // 主题是仓级的：这一页只把切换入口摆在选项里，值与写入口都来自仓级 ThemeContext。
+  const { mode: themeMode, setMode: setThemeMode } = useTheme();
 
   // API Key 是唯一不能进 settings 的输入：它只活在下面这份临时态里，按"保存密钥"才进本机加密库。
   const [apiKey, setApiKey] = useState("");
@@ -549,7 +553,7 @@ export function OptionsView({ open, onClose }: OptionsViewProps) {
         style={{
           fontSize: 12,
           marginTop: 4,
-          color: tip.tone === "bad" ? "#d4380d" : "var(--zm-text-2)",
+          color: tip.tone === "bad" ? "var(--ant-color-error)" : "var(--zm-text-2)",
         }}
       >
         {tip.text}
@@ -642,15 +646,14 @@ export function OptionsView({ open, onClose }: OptionsViewProps) {
           children: (
             <div>
               {sectionHeader("general", "界面与交互")}
-              <Field label="主题">
+              <Field
+                label="主题"
+                hint="全站共用一套主题（仓级 ThemeContext 是唯一真相源），这里只是把切换入口放在选项里；初值取自系统的深浅色偏好，不再提供「跟随系统」这一档。"
+              >
                 <Radio.Group
-                  value={settings.general.theme}
-                  onChange={(e) => void patch("general", { theme: e.target.value })}
-                  options={[
-                    { label: "浅色", value: "light" },
-                    { label: "深色", value: "dark" },
-                    { label: "跟随系统", value: "system" },
-                  ]}
+                  value={themeMode}
+                  onChange={(e) => setThemeMode(e.target.value as ThemeMode)}
+                  options={THEME_ORDER.map((t) => ({ label: THEME_LABEL[t], value: t }))}
                   optionType="button"
                   size="small"
                 />
@@ -1034,7 +1037,7 @@ export function OptionsView({ open, onClose }: OptionsViewProps) {
                 })}
               </div>
               {shortcutTip ? (
-                <div style={{ fontSize: 12, color: "#d4380d", marginTop: 8 }}>{shortcutTip}</div>
+                <div style={{ fontSize: 12, color: "var(--ant-color-error)", marginTop: 8 }}>{shortcutTip}</div>
               ) : null}
             </div>
           ),
@@ -1094,7 +1097,7 @@ export function OptionsView({ open, onClose }: OptionsViewProps) {
                     打开记录目录
                   </Button>
                   {crashTip ? (
-                    <span style={{ fontSize: 12, color: "#d4380d" }}>{crashTip}</span>
+                    <span style={{ fontSize: 12, color: "var(--ant-color-error)" }}>{crashTip}</span>
                   ) : null}
                 </div>
               </Field>
@@ -1141,7 +1144,7 @@ export function OptionsView({ open, onClose }: OptionsViewProps) {
                   <Button size="small" onClick={() => void openLogDir()}>
                     打开日志目录
                   </Button>
-                  {logTip ? <span style={{ fontSize: 12, color: "#d4380d" }}>{logTip}</span> : null}
+                  {logTip ? <span style={{ fontSize: 12, color: "var(--ant-color-error)" }}>{logTip}</span> : null}
                 </div>
               </Field>
               <Field
@@ -1395,7 +1398,7 @@ export function OptionsView({ open, onClose }: OptionsViewProps) {
                 <div
                   style={{
                     border: "1px solid var(--zm-border)",
-                    borderRadius: 4,
+                    borderRadius: 8,
                     padding: "10px 12px",
                     marginBottom: 10,
                   }}
@@ -1438,7 +1441,7 @@ export function OptionsView({ open, onClose }: OptionsViewProps) {
                         fontSize: 12,
                         marginTop: 6,
                         lineHeight: 1.6,
-                        color: ssoTip.tone === "bad" ? "#d4380d" : "var(--zm-text-2)",
+                        color: ssoTip.tone === "bad" ? "var(--ant-color-error)" : "var(--zm-text-2)",
                       }}
                     >
                       {ssoTip.text}
@@ -1452,7 +1455,7 @@ export function OptionsView({ open, onClose }: OptionsViewProps) {
               <div
                 style={{
                   border: "1px solid var(--zm-border)",
-                  borderRadius: 4,
+                  borderRadius: 8,
                   padding: "10px 12px",
                   marginBottom: 10,
                 }}
@@ -1508,7 +1511,7 @@ export function OptionsView({ open, onClose }: OptionsViewProps) {
                       <div
                         style={{
                           fontSize: 12,
-                          color: license.state === "invalid" ? "#d4380d" : "var(--zm-text-2)",
+                          color: license.state === "invalid" ? "var(--ant-color-error)" : "var(--zm-text-2)",
                           marginBottom: 6,
                           lineHeight: 1.6,
                         }}
@@ -1547,7 +1550,7 @@ export function OptionsView({ open, onClose }: OptionsViewProps) {
                           fontSize: 12,
                           marginTop: 6,
                           lineHeight: 1.6,
-                          color: redeemTip.tone === "bad" ? "#d4380d" : "var(--zm-text-2)",
+                          color: redeemTip.tone === "bad" ? "var(--ant-color-error)" : "var(--zm-text-2)",
                         }}
                       >
                         {redeemTip.text}
@@ -1574,7 +1577,7 @@ export function OptionsView({ open, onClose }: OptionsViewProps) {
                   gridTemplateColumns: "1fr auto",
                   gap: "0 16px",
                   border: "1px solid var(--zm-border)",
-                  borderRadius: 4,
+                  borderRadius: 8,
                   padding: "8px 12px",
                   fontSize: 13,
                 }}

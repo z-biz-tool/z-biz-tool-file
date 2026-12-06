@@ -5,7 +5,7 @@
  * 这里只负责挑动词和转述结果 —— 再写一条自己的生成流程，锁和配额就会各说各话。
  * 精简/再生成是替换语义（会摘掉原子主题），按钮说明里写明，撤销一步可回。
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Modal, message } from "antd";
 import { AI_VERB_LABEL, runAiOnTopic, type AiVerb } from "../services/ai.ts";
 import type { AiFailure } from "../services/aiFailure.ts";
@@ -57,10 +57,13 @@ export function AiTopicDialog({ open, onClose }: AiTopicDialogProps) {
 
   const run = async (verb: AiVerb) => {
     if (!anchor || busy) return;
+    const ac = new AbortController();
+    abortRef.current = ac;
     setBusy(verb);
     setFailure(null);
     try {
-      const r = await runAiOnTopic(anchor.id, verb);
+      const r = await runAiOnTopic(anchor.id, verb, ac.signal);
+      if (r.aborted) return;
       if (r.ok) {
         message.success(r.message);
         onClose();
@@ -71,8 +74,25 @@ export function AiTopicDialog({ open, onClose }: AiTopicDialogProps) {
         message.warning(r.message);
       }
     } finally {
+      abortRef.current = null;
       setBusy(null);
     }
+  };
+
+  /**
+   * 生成期间的出口：原来 busy 时 mask / keyboard 全禁用、连一颗「取消」都没有，
+   * 而后端超时是 300s ⇒ 最长 5 分钟只能干等。现在「中止生成」是真的中止：
+   * abort 之后 services/ai.ts 立刻放开画布锁并丢弃迟到的回包。
+   */
+  const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => abortRef.current?.abort(), [open]);
+
+  const cancel = () => {
+    if (busy) {
+      abortRef.current?.abort();
+      return;
+    }
+    onClose();
   };
 
   /** 把用户送到该改的那一栏。「选项」是单例对话框，直接切换即可。 */
@@ -93,7 +113,7 @@ export function AiTopicDialog({ open, onClose }: AiTopicDialogProps) {
       title="AI 助手"
       width={440}
       footer={null}
-      onCancel={onClose}
+      onCancel={cancel}
       mask={{ closable: !busy }}
       keyboard={!busy}
     >
@@ -144,6 +164,9 @@ export function AiTopicDialog({ open, onClose }: AiTopicDialogProps) {
           <p style={{ margin: "12px 0 0", color: "var(--zm-text-2)", fontSize: 12 }}>
             生成期间画布会暂时锁定，完成后自动恢复；结果不满意可直接撤销。
           </p>
+          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
+            <Button onClick={cancel}>{busy ? "中止生成" : "关闭"}</Button>
+          </div>
         </>
       ) : (
         <Alert type="info" showIcon title="先在画布里选中一个主题，再用 AI 助手。" />

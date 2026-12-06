@@ -27,6 +27,13 @@ interface OutlineViewProps {
 
 /** 一层的缩进像素；行左缘的色条也按它内缩，保证"缩进 = 层级"读得出来。 */
 const INDENT = 20;
+/**
+ * 行高固定：只有等高才能做窗口化渲染（>50 行不虚拟化就是一次几千个受控 input）。
+ * 原来行高由内容撑出来（13/15px 字号 + 上下 5px），这里显式钉成 32px。
+ */
+const ROW_H = 32;
+/** 窗口上下各多渲染几行：快速滚动时不至于先看到空白再看到内容。 */
+const OVERSCAN = 8;
 
 /** 只有"多行"或"首行带缩进"才走大纲解析；普通单词要保持浏览器原生粘贴，别打断输入法。 */
 function isIndentedBlock(raw: string): boolean {
@@ -59,6 +66,45 @@ export function OutlineView({ page }: OutlineViewProps) {
     mode: "appendChildren",
   });
   const rowRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  /**
+   * 窗口化渲染（数据视图三态之外的性能底线）：大纲是全量 `rows.map`，
+   * 几千个主题就是几千个受控 input —— 打开一份大文档就卡住。
+   * 只渲染可视窗口内的行，滚动时靠 scrollTop 重算。
+   * 行高是固定值（ROW_H），所以行的绝对位置可以直接算出来。
+   */
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportH, setViewportH] = useState(480);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const sync = () => setViewportH(el.clientHeight || 480);
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  /** 正在编辑的那一行必须在窗口里（键盘上下键 / 新增同级都会跳到别处去）。 */
+  const activeIndex = activeId ? rows.findIndex((r) => r.id === activeId) : -1;
+
+  const winStart = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
+  const winEnd = Math.min(rows.length, Math.ceil((scrollTop + viewportH) / ROW_H) + OVERSCAN);
+  // 焦点行不在窗口里时把窗口撑到它那一行 —— 只影响这一帧，滚动事件回来后窗口立刻收窄。
+  const start = activeIndex >= 0 ? Math.min(winStart, activeIndex) : winStart;
+  const end = activeIndex >= 0 ? Math.max(winEnd, activeIndex + 1) : winEnd;
+  const visible = rows.slice(start, end);
+
+  /** 键盘换行 / 插入之后把焦点行滚进可视区，否则焦点跑到看不见的地方去了。 */
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || activeIndex < 0) return;
+    const top = activeIndex * ROW_H;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW_H - el.clientHeight;
+  }, [activeIndex]);
 
   // §3.6 明示风险：含双向链接的主题在大纲里改文字可能让链接失效 —— 提示，但不拦编辑。
   const hasBiLinks = useMemo(
@@ -218,26 +264,37 @@ export function OutlineView({ page }: OutlineViewProps) {
         />
       ) : null}
 
-      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "6px 0 24px" }}>
+      <div
+        ref={scrollRef}
+        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "6px 0 24px" }}
+      >
         {rows.length === 0 ? (
           <Empty description="本页没有主题" style={{ marginTop: 40 }} />
         ) : (
-          rows.map((row, i) => {
-            const color = accentAt(palette, branchIndex(page, row.id));
-            const value = draft && draft.id === row.id ? draft.text : row.text;
-            return (
-              <div
-                key={row.id}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  paddingLeft: 10 + row.level * INDENT,
-                  paddingRight: 12,
-                  background: focusId === row.id || selection.includes(row.id) ? "var(--zm-hover)" : undefined,
-                  borderLeft: `3px solid ${row.level === 0 ? color : "transparent"}`,
-                }}
-              >
+          <div style={{ position: "relative", height: rows.length * ROW_H }}>
+            {visible.map((row, i) => {
+              const index = start + i;
+              const color = accentAt(palette, branchIndex(page, row.id));
+              const value = draft && draft.id === row.id ? draft.text : row.text;
+              return (
+                <div
+                  key={row.id}
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    right: 0,
+                    top: index * ROW_H,
+                    height: ROW_H,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    paddingLeft: 10 + row.level * INDENT,
+                    paddingRight: 12,
+                    background: focusId === row.id || selection.includes(row.id) ? "var(--zm-hover)" : undefined,
+                    borderLeft: `3px solid ${row.level === 0 ? color : "transparent"}`,
+                  }}
+                >
                 <button
                   type="button"
                   disabled={!row.hasChildren}
@@ -299,20 +356,21 @@ export function OutlineView({ page }: OutlineViewProps) {
                     commitText(row.id, e.target.value);
                   }}
                   onBlur={() => setDraft(null)}
-                  onKeyDown={(e) => onRowKey(e, row.id, i)}
+                  onKeyDown={(e) => onRowKey(e, row.id, index)}
                   onPaste={(e) => onPaste(e, row.id)}
                 />
                 {row.hiddenCount > 0 ? (
                   <span
                     title={`已折叠 ${row.hiddenCount} 个子主题`}
-                    style={{ fontSize: 11, color: "#ffffff", background: color, borderRadius: 9, padding: "0 6px" }}
+                    style={{ fontSize: 11, color: "#ffffff", background: color, borderRadius: 6, padding: "0 6px" }}
                   >
                     +{row.hiddenCount}
                   </span>
                 ) : null}
               </div>
             );
-          })
+          })}
+          </div>
         )}
       </div>
 

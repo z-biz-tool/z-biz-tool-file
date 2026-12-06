@@ -415,7 +415,7 @@ export function GanttView({ page }: GanttViewProps) {
                 );
               })}
               {showToday && todayOffset >= originDays && todayOffset <= originDays + ticks.days ? (
-                <div style={{ position: "absolute", left: px(todayOffset), top: 0, bottom: 0, width: 2, background: "#f5222d" }} />
+                <div style={{ position: "absolute", left: px(todayOffset), top: 0, bottom: 0, width: 2, background: "var(--ant-color-error)" }} />
               ) : null}
             </div>
 
@@ -510,7 +510,7 @@ export function GanttView({ page }: GanttViewProps) {
                           top: ROW_H / 2 - 7,
                           width: 14,
                           height: 14,
-                          background: "#722ed1",
+                          background: "var(--ant-color-purple, #722ed1)",
                           transform: "rotate(45deg)",
                         }}
                       />
@@ -529,11 +529,11 @@ export function GanttView({ page }: GanttViewProps) {
                               top: bar.isSummary ? 6 : 8,
                               width: Math.max(6, lengthDays * unit),
                               height: bar.isSummary ? 6 : ROW_H - 16,
-                              borderRadius: bar.isSummary ? 1 : 4,
-                              background: bar.isSummary ? "#8c8c8c" : "#5b8ff9",
+                              borderRadius: 6,
+                              background: bar.isSummary ? "var(--ant-color-text-tertiary)" : "var(--ant-color-primary)",
                               cursor: bar.isSummary ? "default" : "grab",
                               overflow: "hidden",
-                              boxShadow: ghost?.id === bar.id ? "0 0 0 2px rgba(91,143,249,.35)" : undefined,
+                              boxShadow: ghost?.id === bar.id ? "0 0 0 2px var(--ant-color-primary-bg-hover)" : undefined,
                             }}
                             onMouseDown={(e) => onBarDown(e, bar, "move")}
                           >

@@ -8,7 +8,7 @@
  * 缓存要在"改树""改折叠""改查询"三处失效，漏一处就出现"搜到了但跳不过去"，
  * 而这一页的主题数量级（几百）里现算一次正则的成本读不出来。
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Button, Checkbox, Input, Segmented, message } from "antd";
 import { EmptyState, SectionTitle } from "../_shared/index.ts";
@@ -57,6 +57,16 @@ export function SearchPanel({ page }: SearchPanelProps) {
 
   const [replacement, setReplacement] = useState("");
   const [msgApi, msgHolder] = message.useMessage();
+  /**
+   * 命中列表是分页渲染的，不是一次性 `grouped.map` 全铺出来：
+   * 全文检索"所有页"时命中可以上千条，侧栏只有 320px 宽，一次性铺开既慢又读不完。
+   * 默认先给一页，换查询就回到第一页（否则用户会停在一个和当前查询无关的页码上）。
+   */
+  const PAGE = 100;
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => {
+    setLimit(PAGE);
+  }, [query, allPages]);
 
   const opts = useMemo(
     () => ({ caseSensitive, wholeWord, inText, inNote, inLabel, includeHidden }),
@@ -302,7 +312,7 @@ export function SearchPanel({ page }: SearchPanelProps) {
               {`命中 ${matches.length} 处 · ${grouped.length} 个主题`}
               {hiddenLeft > 0 ? ` · 另有 ${hiddenLeft} 处被折叠藏住` : ""}
             </SectionTitle>
-            {grouped.map((g) => {
+            {grouped.slice(0, limit).map((g) => {
               const on =
                 activeMatch >= 0 &&
                 matches[activeMatch]?.shapeId === g.id &&
@@ -335,6 +345,13 @@ export function SearchPanel({ page }: SearchPanelProps) {
                 </div>
               );
             })}
+            {grouped.length > limit ? (
+              <div style={{ padding: "8px 12px" }}>
+                <Button size="small" block onClick={() => setLimit((n) => n + PAGE)}>
+                  {`还有 ${grouped.length - limit} 个主题没显示，全部列出来`}
+                </Button>
+              </div>
+            ) : null}
           </>
         )}
       </div>

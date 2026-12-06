@@ -492,7 +492,7 @@ export function KanbanView({ page }: KanbanViewProps) {
                             {card.assignees.join("、") || "未指派"}
                           </span>
                           {(start || card.due) && (
-                            <span style={{ fontSize: 11, color: overdue ? "#d4380d" : "var(--zm-text-2)" }}>
+                            <span style={{ fontSize: 11, color: overdue ? "var(--ant-color-error)" : "var(--zm-text-2)" }}>
                               {start ? fmtDay(start).slice(5) : ""}
                               {start && card.due ? " ~ " : ""}
                               {card.due ? fmtDay(card.due) : ""}

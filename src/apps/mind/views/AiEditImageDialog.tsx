@@ -7,7 +7,7 @@
  * 兜底纪律与前几步一致：未配置/没图/图坏/网关不在线都留在面板里给一句
  * 能照着改的话，UI 不灰不崩不静默。改图可能两三分钟，按钮上显示已等待秒数。
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Input, Modal, Radio, Tooltip, message } from "antd";
 import {
   runAiImageEdit,
@@ -43,6 +43,8 @@ export function AiEditImageDialog({
 
   const run = async () => {
     if (busy || !shapeId) return;
+    const ac = new AbortController();
+    abortRef.current = ac;
     setBusy(true);
     setFailure(null);
     setNotice(null);
@@ -50,7 +52,8 @@ export function AiEditImageDialog({
     const t0 = Date.now();
     const timer = setInterval(() => setElapsed(Math.round((Date.now() - t0) / 1000)), 1000);
     try {
-      const r = await runAiImageEdit(shapeId, text, strength);
+      const r = await runAiImageEdit(shapeId, text, strength, ac.signal);
+      if (r.aborted) return;
       if (r.ok) {
         message.success(r.message);
         onClose();
@@ -61,8 +64,21 @@ export function AiEditImageDialog({
       }
     } finally {
       clearInterval(timer);
+      abortRef.current = null;
       setBusy(false);
     }
+  };
+
+  /** 改图后端超时 300s：原来 busy 时「取消」禁用 ⇒ 最长 5 分钟只能干等。现在是真的中止。 */
+  const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => abortRef.current?.abort(), [open]);
+
+  const cancel = () => {
+    if (busy) {
+      abortRef.current?.abort();
+      return;
+    }
+    onClose();
   };
 
   const goFix = () => {
@@ -79,7 +95,7 @@ export function AiEditImageDialog({
       title="AI 改图"
       width={480}
       footer={null}
-      onCancel={onClose}
+      onCancel={cancel}
       mask={{ closable: !busy }}
       keyboard={!busy}
     >
@@ -154,9 +170,7 @@ export function AiEditImageDialog({
       )}
 
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
-        <Button onClick={onClose} disabled={busy}>
-          取消
-        </Button>
+        <Button onClick={cancel}>{busy ? "中止生成" : "取消"}</Button>
         <Button
           type="primary"
           loading={busy}

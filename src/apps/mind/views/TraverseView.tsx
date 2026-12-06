@@ -139,7 +139,7 @@ export function TraverseView({ page }: TraverseViewProps) {
             maxWidth: 760,
             width: "100%",
             background: "var(--zm-panel)",
-            borderRadius: 10,
+            borderRadius: 12,
             padding: "32px 36px",
             borderTop: `4px solid ${color}`,
             boxShadow: "var(--zm-shadow)",

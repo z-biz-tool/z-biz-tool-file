@@ -52,15 +52,18 @@ export const DISPLAY_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 /**
  * 界面主题的遍历顺序与中文名。
- * 放在 model 层而不是 ThemeContext 里，是因为原生菜单（services/appMenu.ts）也要列这三项，
+ *
+ * 放在 model 层而不是主题上下文里，是因为原生菜单（services/appMenu.ts）也要列这两项，
  * 而菜单模块不该为了两个字符串去 import 一份带 antd 的 React 上下文。
+ *
+ * 只有「浅色 / 深色」两档：主题的唯一真相源是仓级 `src/_shared/ThemeContext.tsx`
+ * （它自己会读 OS 的 prefers-color-scheme 做初值），板块不许自带「跟随系统」这种第二套开关。
  */
-export const THEME_ORDER = ["light", "dark", "system"] as const;
+export const THEME_ORDER = ["light", "dark"] as const;
 export type ThemeMode = (typeof THEME_ORDER)[number];
 export const THEME_LABEL: Record<ThemeMode, string> = {
   light: "浅色",
   dark: "深色",
-  system: "跟随系统",
 };
 
 export const QUOTA = {

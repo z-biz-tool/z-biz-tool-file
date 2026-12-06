@@ -12,7 +12,20 @@ import { isMember } from "./licenseStore.ts";
 
 export interface Settings {
   general: {
-    theme: "light" | "dark" | "system";
+    /**
+     * 界面主题（light / dark）**已停用**：主题的唯一真相源是仓级
+     * `src/_shared/ThemeContext.tsx`（token + `<html data-theme>` 都归它写），
+     * 板块自带主题开关会让同一个窗口里出现半深半浅的界面
+     * （组织契约与 tests/dbThemeContract.test.ts、tests/themeSingleSource.test.ts 都明令禁止）。
+     *
+     * 字段留在类型里只是为了说明持久化形状：`src-tauri/src/mind_app/config.rs` 的
+     * defaults() 仍然写着 `general.theme`（本轮不许动 src-tauri），所以读回来的配置文件里
+     * 这一键还在；前端不再读它、也不再写它，Rust 侧 merge_defaults 会把它原样留着。
+     * 它是一份**死设置**，等 Rust 那边清掉之后再从类型里删。
+     *
+     * @deprecated 不要再读写；改主题请用仓级 `useTheme().setMode`。
+     */
+    theme?: "light" | "dark" | "system";
     language: string;
     restoreLastSession: boolean;
     showQuickBar: boolean;
@@ -59,7 +72,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   general: {
-    theme: "system",
+    // 不给 theme 默认值：前端不再消费它（见 Settings.general.theme 的说明）。
     language: "zh-CN",
     restoreLastSession: true,
     showQuickBar: true,

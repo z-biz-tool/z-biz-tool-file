@@ -11,7 +11,8 @@ import { slideDeck } from "../engine/projections.ts";
 import { accentAt, defaultPalette } from "../engine/style.ts";
 import { branchIndex, updateExtras } from "../engine/tree.ts";
 import { useDoc } from "../stores/docStore.ts";
-import { useSettings } from "../stores/settingsStore.ts";
+// 主题只有仓级一个真相源：放映态的底色跟着全站走，不再读 mind 自己的 settings.general.theme。
+import { useTheme } from "../../../_shared";
 import type { Page } from "../types/model.ts";
 
 interface SlidesViewProps {
@@ -24,7 +25,7 @@ export function SlidesView({ page }: SlidesViewProps) {
   const mutate = useDoc((s) => s.mutate);
   const deck = useMemo(() => slideDeck(page), [page]);
   const select = useDoc((s) => s.select);
-  const theme = useSettings((s) => s.settings.general.theme);
+  const { mode: theme } = useTheme();
   const [ix, setIx] = useState(0);
   const [playing, setPlaying] = useState(false);
   /** 放映态跳过隐藏页；编辑态照常全部列出 —— 隐藏的那页要能取消隐藏，藏起来就找不回了。 */
@@ -214,7 +215,7 @@ export function SlidesView({ page }: SlidesViewProps) {
                   overflow: "hidden",
                   cursor: "pointer",
                   textAlign: "left",
-                  borderRadius: 4,
+                  borderRadius: 6,
                   background: "var(--zm-panel)",
                   color: "var(--zm-text)",
                   opacity: s.hidden ? 0.55 : 1,

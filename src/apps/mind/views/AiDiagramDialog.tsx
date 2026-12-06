@@ -8,7 +8,7 @@
  * 失败留在面板里（可照着改）而不是一条三秒就消失的 toast：
  * 「密钥失效」这类错误用户是要照着改的 —— 同一条理由见 AiTopicDialog。
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Input, Modal, message } from "antd";
 import { runAiDiagram } from "../services/ai.ts";
 import type { AiFailure } from "../services/aiFailure.ts";
@@ -31,13 +31,26 @@ export function AiDiagramDialog({ open, onClose }: AiDiagramDialogProps) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<AiFailure | null>(null);
   const quota = useSettings((s) => s.settings.quota);
+  /**
+   * 生成期间唯一能让人离开的出口。
+   *
+   * 后端超时是 300s（ai.ts），原来 busy 时 mask / keyboard / 取消全禁用 ⇒ 最长 5 分钟只能干等。
+   * 现在「取消」是真的中止：abort 之后 services/ai.ts 立刻放行并丢弃迟到的回包
+   * （连接握在 Rust 手里，前端掐不断它 —— 但界面与画布锁立刻恢复可操作）。
+   */
+  const abortRef = useRef<AbortController | null>(null);
+  // 关闭（open 变 false）与卸载都走同一个出口：不能留下一把没人管的锁。
+  useEffect(() => () => abortRef.current?.abort(), [open]);
 
   const run = async () => {
     if (busy) return;
+    const ac = new AbortController();
+    abortRef.current = ac;
     setBusy(true);
     setFailure(null);
     try {
-      const r = await runAiDiagram(text);
+      const r = await runAiDiagram(text, ac.signal);
+      if (r.aborted) return;
       if (r.ok) {
         message.success(r.message);
         onClose();
@@ -47,8 +60,17 @@ export function AiDiagramDialog({ open, onClose }: AiDiagramDialogProps) {
         message.warning(r.message);
       }
     } finally {
+      abortRef.current = null;
       setBusy(false);
     }
+  };
+
+  const cancel = () => {
+    if (busy) {
+      abortRef.current?.abort();
+      return;
+    }
+    onClose();
   };
 
   /** 把用户送到该改的那一栏（与 AiTopicDialog.goFix 同一动作）。 */
@@ -68,7 +90,7 @@ export function AiDiagramDialog({ open, onClose }: AiDiagramDialogProps) {
       title="AI 生成图"
       width={480}
       footer={null}
-      onCancel={onClose}
+      onCancel={cancel}
       mask={{ closable: !busy }}
       keyboard={!busy}
     >
@@ -87,14 +109,18 @@ export function AiDiagramDialog({ open, onClose }: AiDiagramDialogProps) {
       <div style={{ margin: "8px 0 12px", color: "var(--zm-text-2)", fontSize: 12 }}>
         试试：
         {EXAMPLES.map((ex, i) => (
-          <span key={i}>
-            <a
-              onClick={() => !busy && setText(ex)}
-              style={{ cursor: "pointer", marginRight: 8 }}
-            >
-              {`示例${i + 1}`}
-            </a>
-          </span>
+          // 原来这里是 `<a onClick>`：没有 href / role / tabIndex，键盘根本到不了，
+          // 读屏也认不出它是可点的。换成 antd Button（type="link" 视觉上仍是一行小字）。
+          <Button
+            key={i}
+            type="link"
+            size="small"
+            disabled={busy}
+            style={{ padding: "0 4px", height: "auto", fontSize: 12 }}
+            onClick={() => setText(ex)}
+          >
+            {`示例${i + 1}`}
+          </Button>
         ))}
         <span style={{ marginLeft: 8 }}>可用 AI 点数：{left} / {quota.aiPoints}</span>
       </div>
@@ -119,9 +145,7 @@ export function AiDiagramDialog({ open, onClose }: AiDiagramDialogProps) {
       )}
 
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-        <Button onClick={onClose} disabled={busy}>
-          取消
-        </Button>
+        <Button onClick={cancel}>{busy ? "中止生成" : "取消"}</Button>
         <Button type="primary" loading={busy} disabled={!text.trim()} onClick={() => void run()}>
           生成
         </Button>

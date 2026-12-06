@@ -8,7 +8,7 @@
  * 不锁画布：FLUX 55~140s/张，锁 2 分钟不可接受 —— 生成期间用户可继续编辑，
  * 完成后图像作为一个新主题落进画布（mutate 一步提交，与生成期间的编辑不冲突）。
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Input, Modal, Segmented, message } from "antd";
 import { runAiImageDraw, IMAGE_SIZES, type ImageSize } from "../services/ai.ts";
 import type { AiFailure } from "../services/aiFailure.ts";
@@ -33,11 +33,19 @@ export function AiImageDialog({ open, onClose }: AiImageDialogProps) {
   const [elapsed, setElapsed] = useState(0);
   const [failure, setFailure] = useState<AiFailure | null>(null);
   const settings = useSettings((s) => s.settings);
+  /**
+   * 生图后端超时是 300s（ai.ts），原来 busy 时「取消」是禁用的 ⇒ 最长 5 分钟只能干等。
+   * 现在「中止生成」是真的中止：abort 之后 services/ai.ts 立刻放行并丢弃迟到的图。
+   */
+  const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => abortRef.current?.abort(), [open]);
 
   const configured = Boolean(settings.advanced.imageEndpoint.trim() && settings.advanced.imageModel.trim());
 
   const run = async () => {
     if (busy) return;
+    const ac = new AbortController();
+    abortRef.current = ac;
     setBusy(true);
     setFailure(null);
     setElapsed(0);
@@ -45,7 +53,8 @@ export function AiImageDialog({ open, onClose }: AiImageDialogProps) {
     // 计时器：生图可能 2 分钟，给用户一个"还活着"的信号
     const timer = setInterval(() => setElapsed(Math.round((Date.now() - t0) / 1000)), 1000);
     try {
-      const r = await runAiImageDraw(text, size);
+      const r = await runAiImageDraw(text, size, ac.signal);
+      if (r.aborted) return;
       if (r.ok) {
         message.success(r.message);
         onClose();
@@ -56,8 +65,17 @@ export function AiImageDialog({ open, onClose }: AiImageDialogProps) {
       }
     } finally {
       clearInterval(timer);
+      abortRef.current = null;
       setBusy(false);
     }
+  };
+
+  const cancel = () => {
+    if (busy) {
+      abortRef.current?.abort();
+      return;
+    }
+    onClose();
   };
 
   const goFix = () => {
@@ -74,7 +92,7 @@ export function AiImageDialog({ open, onClose }: AiImageDialogProps) {
       title="AI 绘图"
       width={480}
       footer={null}
-      onCancel={onClose}
+      onCancel={cancel}
       mask={{ closable: !busy }}
       keyboard={!busy}
     >
@@ -99,7 +117,7 @@ export function AiImageDialog({ open, onClose }: AiImageDialogProps) {
           disabled={busy}
         />
         {!configured && (
-          <span style={{ fontSize: 12, color: "#d4380d" }}>
+          <span style={{ fontSize: 12, color: "var(--ant-color-error)" }}>
             图像服务未配置 —— 仍可生成，会引导你先填配置
           </span>
         )}
@@ -125,9 +143,7 @@ export function AiImageDialog({ open, onClose }: AiImageDialogProps) {
       )}
 
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-        <Button onClick={onClose} disabled={busy}>
-          取消
-        </Button>
+        <Button onClick={cancel}>{busy ? "中止生成" : "取消"}</Button>
         <Button type="primary" loading={busy} disabled={!text.trim()} onClick={() => void run()}>
           {busy ? `生成中… ${elapsed}s` : "生成"}
         </Button>

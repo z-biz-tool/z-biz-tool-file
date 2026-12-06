@@ -507,7 +507,7 @@ function Thumb({
           bottom: 2,
           fontSize: 10,
           padding: "0 4px",
-          borderRadius: 3,
+          borderRadius: 6,
           background: "var(--zm-hover)",
           color: "var(--zm-text-2)",
         }}

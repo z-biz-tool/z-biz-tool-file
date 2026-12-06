@@ -1,19 +1,21 @@
 @import "./shared-style.css";
 
-* {
-  box-sizing: border-box;
-}
+/*
+ * mind 板块自己的 CSS。
+ *
+ * 全仓是**单窗口单入口**：10 个板块都是主壳里的 lazy 组件、渲染在同一个 document 上，
+ * 板块 CSS 一旦被 import 就是全局的，而且永不卸载。所以这里**不许**出现
+ * `body` / `html` / `#root` / `*` / 裸 `::-webkit-scrollbar` ——
+ * 那些规则会永久改掉整个窗口的字号、选中文本的行为与滚动条
+ * （用户点过一次思维导图标签，全站正文变 13px、全站禁止选中，且永不撤销）。
+ * `tests/cssVarContract.test.ts` 守着这一条。
+ *
+ * 口径：全部收进 `.zm-shell` —— mind 的外壳（_shared/AppShell.tsx）本来就有这一层 class。
+ * 字号不写死：交给仓级 antd token（designTokens.ts 的 fontSize: 14）。
+ */
 
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
-}
-
-body {
+.zm-shell {
   font-family: -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
-  font-size: 13px;
   /* 拖主题时不允许选中文本：SVG 上的拖拽与文字选中在浏览器里会互相抢，
      输入框所在的地方单独打开 user-select。 */
   user-select: none;
@@ -21,23 +23,23 @@ body {
   overscroll-behavior: none;
 }
 
-input,
-textarea,
-[contenteditable="true"] {
+.zm-shell input,
+.zm-shell textarea,
+.zm-shell [contenteditable="true"] {
   user-select: text;
   -webkit-user-select: text;
 }
 
-::-webkit-scrollbar {
+.zm-shell ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 
-::-webkit-scrollbar-thumb {
+.zm-shell ::-webkit-scrollbar-thumb {
   background: var(--zm-border);
-  border-radius: 5px;
+  border-radius: 6px;
 }
 
-::-webkit-scrollbar-thumb:hover {
+.zm-shell ::-webkit-scrollbar-thumb:hover {
   background: var(--zm-text-2);
 }

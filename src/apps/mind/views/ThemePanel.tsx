@@ -68,7 +68,7 @@ function Swatches({ accents }: { accents: string[] }) {
           style={{
             width: 16,
             height: 16,
-            borderRadius: 3,
+            borderRadius: 6,
             background: c,
             border: "1px solid var(--zm-border)",
           }}
@@ -98,7 +98,7 @@ function Preview({ theme }: { theme: StoredTheme }) {
             style={{
               background: fill,
               color: contrastText(fill),
-              borderRadius: 4,
+              borderRadius: 6,
               padding: "3px 8px",
               fontSize: 12,
             }}
@@ -641,7 +641,7 @@ function Row({
         alignItems: "center",
         gap: 12,
         border: "1px solid var(--zm-border)",
-        borderRadius: 4,
+        borderRadius: 8,
         padding: "6px 10px",
       }}
     >

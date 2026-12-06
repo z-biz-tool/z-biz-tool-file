@@ -22,10 +22,11 @@ import {
   AppErrorBoundary,
   AppShell,
   PanelErrorBoundary,
-  ThemeProvider,
   ToolGroup,
-  useTheme,
+  ZoomScope,
 } from "./_shared/index.ts";
+// 主题只有仓级一个真相源（token + <html data-theme> 都归它写）；板块只读不写。
+import { useTheme } from "../../_shared";
 import { PROJECTION_VIEWS } from "./views/index.ts";
 import { StartView } from "./views/StartView.tsx";
 import { SearchPanel } from "./views/SearchPanel.tsx";
@@ -44,7 +45,7 @@ import { ThemePanel } from "./views/ThemePanel.tsx";
 import { activeDoc, activePage, depthOf, dirtyOf, useDoc } from "./stores/docStore.ts";
 import { countTopics } from "./engine/tree.ts";
 import { PROJECTIONS, useUi, type Projection } from "./stores/uiStore.ts";
-import { THEME_LABEL, THEME_ORDER, type ThemeMode } from "./model/constants.ts";
+import { THEME_LABEL, type ThemeMode } from "./model/constants.ts";
 import { startRecentListeners, useRecent } from "./stores/recentStore.ts";
 import { useLicense } from "./stores/licenseStore.ts";
 import { useSettings } from "./stores/settingsStore.ts";
@@ -146,8 +147,8 @@ function Shell() {
   const sidebar = useUi((s) => s.sidebar);
   const toggleSidebar = useUi((s) => s.toggleSidebar);
 
-  const { mode } = useTheme();
-  const patchSettings = useSettings((s) => s.patch);
+  const { mode, toggle, setMode } = useTheme();
+  const aiBusy = useUi((s) => s.aiBusy);
 
   const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
@@ -173,6 +174,8 @@ function Shell() {
   /** 唯一的保存出口：配额闸门（P-4）→ 缺路径就选 → saveAs。返回 false 表示什么都没写。 */
   const saveNow = useCallback(async (): Promise<boolean> => {
     const s = useDoc.getState();
+    // 连按 ⌘S：第二次必须静默退出，不能走到 saveAs 撞上 busy 闸门后再弹一句"保存失败"。
+    if (s.busy) return false;
     const current = activeDoc(s);
     if (!current) return false;
     const gate = canSave(current);
@@ -202,6 +205,8 @@ function Shell() {
   const saveTo = useCallback(
     async (target: string) => {
       const s = useDoc.getState();
+      // 同 saveNow：正在写盘时这一下不重复提交（否则会弹一句假的"另存为失败"）。
+      if (s.busy) return;
       const current = activeDoc(s);
       if (!current) return;
       const gate = canSave(current);
@@ -615,7 +620,8 @@ function Shell() {
       return;
     }
     if (id.startsWith(THEME_ID)) {
-      void patchSettings("general", { theme: id.slice(THEME_ID.length) as ThemeMode });
+      // 主题归仓级：原生菜单只是把选择转给仓级 setMode，不再写 mind 自己的 settings。
+      setMode(id.slice(THEME_ID.length) as ThemeMode);
       return;
     }
     switch (id) {
@@ -780,10 +786,8 @@ function Shell() {
      找功能的地方，工具栏只留高频动作；此时不再渲染「⋯ 更多」，同一件事不该有两个入口。
      浏览器模式没有原生菜单，「更多」必须留着，否则另存为/导出/打印就只剩键盘入口。 */
   const atStart = !hasDoc || startPage;
-  const cycleTheme = () =>
-    void patchSettings("general", {
-      theme: THEME_ORDER[(THEME_ORDER.indexOf(mode) + 1) % THEME_ORDER.length],
-    });
+  // 主题只有两档（浅 / 深）：「跟随系统」是仓级 ThemeContext 的初值来源，不是板块能选的第三档。
+  const cycleTheme = () => toggle();
   const menuItem = (text: string, cmd?: string) => (
     <span style={{ display: "flex", gap: 24, justifyContent: "space-between" }}>
       {text}
@@ -858,7 +862,12 @@ function Shell() {
     <>
       <ToolGroup>
         {fileButtons}
-        <Button size="small" onClick={() => void saveNow()} title={shortcutLabel("save")}>
+        <Button
+          size="small"
+          loading={busy}
+          onClick={() => void saveNow()}
+          title={shortcutLabel("save")}
+        >
           保存
         </Button>
       </ToolGroup>
@@ -880,7 +889,7 @@ function Shell() {
         >
           重做
         </Button>
-        <Button size="small" onClick={() => void doAi()}>
+        <Button size="small" loading={aiBusy} onClick={() => void doAi()}>
           AI 生成
         </Button>
         <Button
@@ -1033,8 +1042,12 @@ function Shell() {
         onCancel={() => setPendingSwitch(null)}
         mask={{ closable: false }}
         keyboard={false}
+        // 破坏性出口（不保存）就在旁边：默认焦点必须落在「取消」上，
+        // 否则一次顺手回车就丢改动（同板块 closePage / MindCanvas 的删除确认都是这么设的）。
+        // antd 6 的 `focusable.autoFocusButton` 只在 modal.confirm 那条路上生效，
+        // 自定义 footer 的 <Modal> 只能自己给按钮加 autoFocus。
         footer={[
-          <Button key="cancel" onClick={() => void resolveSwitch("cancel")}>
+          <Button key="cancel" autoFocus onClick={() => void resolveSwitch("cancel")}>
             取消
           </Button>,
           <Button key="discard" danger onClick={() => void resolveSwitch("discard")}>
@@ -1123,20 +1136,20 @@ function Shell() {
  * 根组件：provider 栈 + 壳子。
  *
  * 顺序是有讲究的：AppErrorBoundary 在最外层，否则投影崩了连"出错了"都渲染不出来；
- * ThemeProvider 在 antd 的 App 之外，因为 App 要用 ConfigProvider 的 token 才能把
- * message 的气泡渲染成当前主题；壳子在最内层，它才是碰业务 store 的那个人。
+ * ZoomScope 只管挂 --zm-zoom（主题与 locale 都在仓级 ThemeProvider 里，本板块不再自带）；
+ * 壳子在最内层，它才是碰业务 store 的那个人。
  */
 export default function App() {
   return (
     <AppErrorBoundary>
-      <ThemeProvider>
+      <ZoomScope>
         {/* antd App 会插一层 .ant-app div，默认 height:auto。搬到 file 里之后
             这层会把 .zm-shell 的 height:100% 掐断，画布塌到内容高度，
             主区下方露出一整块空白。给它显式 100%（父级 Content 已有确定高度）。 */}
         <AntdApp style={{ height: "100%" }}>
           <Shell />
         </AntdApp>
-      </ThemeProvider>
+      </ZoomScope>
     </AppErrorBoundary>
   );
 }

@@ -252,6 +252,9 @@ export const useDoc = create<DocStore>((set, get) => ({
   async saveAs(path) {
     const s = get();
     if (!s.hist) return false;
+    // 防重复提交：连按 ⌘S（或「保存」+「另存为」同时点）会并发写同一个路径，
+    // 两份 stamp 交错落盘、历史版本记两条，而 busy 此时已经是 true。
+    if (s.busy) return false;
     set({ busy: true });
     try {
       const doc = currentDoc(s.hist);

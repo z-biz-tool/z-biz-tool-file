@@ -108,7 +108,14 @@ interface MenuAt {
   onEmpty: boolean;
 }
 
-const ACCENT = "#1677ff";
+/**
+ * 拖拽指示线 / 选框 / 编辑框描边用的强调色。
+ *
+ * 原来是写死的 `#1677ff`（antd 默认蓝）：跟全站「墨青」不是一套色，暗色下也不跟着变。
+ * 现在读 CSS 变量 `--zm-accent`（定义在 shared-style.css，亮暗各一档）——
+ * SVG 那边一律走 style 而不是 presentation attribute，var() 才稳。
+ */
+const ACCENT = "var(--zm-accent)";
 /** 命中主题上下沿多少像素算"插在中间"（世界坐标，缩放不影响判定）。 */
 const GAP_BAND = 12;
 /** 超过这个位移才认为用户在拖拽而不是点击。 */
@@ -1387,7 +1394,7 @@ export function MindCanvas({ page }: MindCanvasProps) {
                 height={b.h + 6}
                 rx={rxOf(b) + 3}
                 fill="none"
-                stroke={ACCENT}
+                style={{ stroke: ACCENT }}
                 strokeWidth={1.4 / zoom}
                 strokeDasharray={`${4 / zoom} ${3 / zoom}`}
                 pointerEvents="none"
@@ -1401,11 +1408,11 @@ export function MindCanvas({ page }: MindCanvasProps) {
                 y1={drop.y}
                 x2={drop.x + drop.w}
                 y2={drop.y}
-                stroke={ACCENT}
+                style={{ stroke: ACCENT }}
                 strokeWidth={2.5 / zoom}
                 strokeLinecap="round"
               />
-              <circle cx={drop.x} cy={drop.y} r={3 / zoom} fill={ACCENT} />
+              <circle cx={drop.x} cy={drop.y} r={3 / zoom} style={{ fill: ACCENT }} />
             </g>
           ) : drop ? (
             // child 是实线"挂进来"，move 是虚线带淡底"整枝搬走"，两种意图不该长一个样
@@ -1415,9 +1422,11 @@ export function MindCanvas({ page }: MindCanvasProps) {
               width={drop.w + 8}
               height={drop.h + 8}
               rx={8}
-              fill={drop.mode === "move" ? ACCENT : "none"}
+              style={{
+                fill: drop.mode === "move" ? ACCENT : "none",
+                stroke: ACCENT,
+              }}
               fillOpacity={drop.mode === "move" ? 0.08 : undefined}
-              stroke={ACCENT}
               strokeWidth={2 / zoom}
               strokeDasharray={drop.mode === "move" ? `${5 / zoom} ${4 / zoom}` : undefined}
               pointerEvents="none"
@@ -1430,9 +1439,8 @@ export function MindCanvas({ page }: MindCanvasProps) {
               y={marquee.y}
               width={marquee.w}
               height={marquee.h}
-              fill={ACCENT}
+              style={{ fill: ACCENT, stroke: ACCENT }}
               fillOpacity={0.08}
-              stroke={ACCENT}
               strokeWidth={1 / zoom}
               strokeDasharray={`${4 / zoom} ${3 / zoom}`}
               pointerEvents="none"
@@ -1475,7 +1483,7 @@ export function MindCanvas({ page }: MindCanvasProps) {
                 fontSize: 12,
                 lineHeight: "26px",
                 color: "var(--zm-text)",
-                borderRadius: 5,
+                borderRadius: 6,
                 whiteSpace: "nowrap",
                 cursor: "pointer",
               }}
@@ -1501,7 +1509,7 @@ export function MindCanvas({ page }: MindCanvasProps) {
                 width: 112,
                 height: 24,
                 border: "1px solid var(--zm-border)",
-                borderRadius: 5,
+                borderRadius: 6,
                 padding: "0 6px",
                 fontSize: 12,
                 color: "var(--zm-text)",

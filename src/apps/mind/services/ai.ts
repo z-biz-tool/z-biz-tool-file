@@ -34,7 +34,38 @@ import { type AiFailure, failureOf, toAiFailureError } from "./aiFailure.ts";
  * 配额不足、文档已关闭这类只有一句话结论的情况不带它 ——
  * 给它们编一个 `focus` 会把用户送进一个跟失败无关的输入框。
  */
-export type AiResult = { ok: boolean; message: string; failure?: AiFailure };
+export type AiResult = { ok: boolean; message: string; failure?: AiFailure; aborted?: boolean };
+
+/**
+ * 用户中止（取消）生成时抛出。
+ *
+ * 请求本身走 Rust 命令（cap-llm / 生图网关），连接握在原生层手里，前端**掐不断**它 ——
+ * 所以"取消"的语义只能是：前端立刻放行（放开画布锁、让对话框回到可操作状态），
+ * 并且**保证之后回来的那份结果被整份丢弃**，既不落树也不扣点。
+ * 挂着的原生调用会自己跑完并被丢弃，它的失败由 `abortable` 里的 catch 吃掉，不冒泡。
+ */
+export class AiAbortedError extends Error {
+  constructor() {
+    super("已取消生成。");
+    this.name = "AiAbortedError";
+  }
+}
+
+/** 把一个已经在跑的 Promise 变成"可被 signal 提前放行"的：abort 后立刻 reject，迟到的那份结果原样丢弃。 */
+export function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p;
+  // 迟到的失败要有 handler 兜着，否则被放弃的那次调用会冒成 unhandled rejection。
+  p.catch(() => undefined);
+  if (signal.aborted) return Promise.reject(new AiAbortedError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new AiAbortedError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+/** 已中止的结果：调用方照常走"不成功"分支，但既不落树、也不弹失败。 */
+const ABORTED: AiResult = { ok: false, message: "已取消生成。", aborted: true };
 
 export interface AiRequest {
   prompt: string;
@@ -274,11 +305,13 @@ async function billOutline(
 async function generateLocked(
   prompt: string,
   conn: Extract<AiConnection, { ok: true }>,
-  kind: "outline" | "diagram" = "outline"
+  kind: "outline" | "diagram" = "outline",
+  signal?: AbortSignal
 ): Promise<string> {
   useUi.getState().setAiBusy(true);
   try {
-    return await generateText({ prompt, endpoint: conn.endpoint, model: conn.model, kind });
+    // signal：用户在对话框里点「取消」时立刻 reject，画布锁在下面的 finally 里跟着放开。
+    return await abortable(generateText({ prompt, endpoint: conn.endpoint, model: conn.model, kind }), signal);
   } finally {
     useUi.getState().setAiBusy(false);
   }
@@ -288,7 +321,7 @@ async function generateLocked(
  * UI 直接调的那一条完整流程：配置检查 → 配额预检 → 生成 → 结算 → 提交。
  * 返回的句子原样 show 出来，所以每个失败分支都得说清楚"缺什么、去哪儿填"。
  */
-export async function runAiInsert(label: string): Promise<AiResult> {
+export async function runAiInsert(label: string, signal?: AbortSignal): Promise<AiResult> {
   const conn = await aiConnection();
   if (!conn.ok) return conn;
 
@@ -313,9 +346,12 @@ export async function runAiInsert(label: string): Promise<AiResult> {
   try {
     outline = await generateLocked(
       `请把下面的主题描述整理成思维导图大纲：\n${label}`,
-      conn
+      conn,
+      "outline",
+      signal
     );
   } catch (e) {
+    if (e instanceof AiAbortedError) return ABORTED;
     // 生成失败一律带上结构化失败（缺密钥 / 401 / 404 / 网络…），
     // 界面的动作按钮全靠它决定把用户送去哪一栏。
     return {
@@ -324,6 +360,7 @@ export async function runAiInsert(label: string): Promise<AiResult> {
       failure: failureOf(e) ?? undefined,
     };
   }
+  if (signal?.aborted) return ABORTED;
 
   const billed = await billOutline(outline);
   if (!billed.ok) return { ok: false, message: billed.message };
@@ -400,7 +437,11 @@ export function applyTopicAction(page: Page, id: string, verb: AiVerb, outline: 
   return insertAiLines(next, id, lines, "appendChildren");
 }
 
-/** 选中主题上的完整流程，与 runAiInsert 同一条纪律：配置 → 预检 → 锁 → 生成 → 结算 → 提交。 */export async function runAiOnTopic(id: string, verb: AiVerb): Promise<AiResult> {
+/** 选中主题上的完整流程，与 runAiInsert 同一条纪律：配置 → 预检 → 锁 → 生成 → 结算 → 提交。 */export async function runAiOnTopic(
+  id: string,
+  verb: AiVerb,
+  signal?: AbortSignal
+): Promise<AiResult> {
   const conn = await aiConnection();
   if (!conn.ok) return conn;
 
@@ -427,8 +468,9 @@ export function applyTopicAction(page: Page, id: string, verb: AiVerb, outline: 
 
   let outline: string;
   try {
-    outline = await generateLocked(prompt, conn);
+    outline = await generateLocked(prompt, conn, "outline", signal);
   } catch (e) {
+    if (e instanceof AiAbortedError) return ABORTED;
     // 生成失败一律带上结构化失败（缺密钥 / 401 / 404 / 网络…），
     // 界面的动作按钮全靠它决定把用户送去哪一栏。
     return {
@@ -437,6 +479,8 @@ export function applyTopicAction(page: Page, id: string, verb: AiVerb, outline: 
       failure: failureOf(e) ?? undefined,
     };
   }
+  // abort 之后迟到的回包：整份丢弃，既不扣点也不落树。
+  if (signal?.aborted) return ABORTED;
 
   const billed = await billOutline(outline);
   if (!billed.ok) return { ok: false, message: billed.message };
@@ -513,7 +557,7 @@ export function applyDiagramToPage(page: Page, raw: string): NormalizedDiagram |
  * - 画布锁只在生成这一段收着：提交在解锁之后，不会被自己的锁挡住。
  * - 结算按生成出来的实际字数：模型回了多少字就扣多少。
  */
-export async function runAiDiagram(description: string): Promise<AiResult> {
+export async function runAiDiagram(description: string, signal?: AbortSignal): Promise<AiResult> {
   const label = description.trim();
   if (!label) {
     return { ok: false, message: "请先描述要生成的图，例如「一个登录流程：输入账号 → 校验 → 进首页」。" };
@@ -540,14 +584,16 @@ export async function runAiDiagram(description: string): Promise<AiResult> {
 
   let raw: string;
   try {
-    raw = await generateLocked(prompt, conn, "diagram");
+    raw = await generateLocked(prompt, conn, "diagram", signal);
   } catch (e) {
+    if (e instanceof AiAbortedError) return ABORTED;
     return {
       ok: false,
       message: e instanceof Error ? e.message : String(e),
       failure: failureOf(e) ?? undefined,
     };
   }
+  if (signal?.aborted) return ABORTED;
 
   const billed = await billOutline(raw);
   if (!billed.ok) return { ok: false, message: billed.message };
@@ -654,12 +700,14 @@ export type ImageSize = (typeof IMAGE_SIZES)[number];
  */
 export async function runAiImageDraw(
   prompt: string,
-  size: ImageSize = "1024x1024"
+  size: ImageSize = "1024x1024",
+  signal?: AbortSignal
 ): Promise<AiResult & { shapeId?: string }> {
   const desc = prompt.trim();
   if (!desc) {
     return { ok: false, message: "请先描述要生成的图像内容。" };
   }
+  if (signal?.aborted) return ABORTED;
 
   const conn = await imageConnection();
   if (!conn.ok) return conn;
@@ -676,20 +724,26 @@ export async function runAiImageDraw(
 
   let r: { b64?: string; url?: string; seed?: number; elapsedS?: number };
   try {
-    r = await native.aiGenerateImage({
-      endpoint: conn.endpoint,
-      model: conn.model,
-      prompt: desc,
-      size,
-      timeoutSec: Math.max(300, useSettings.getState().settings.network.timeoutSec || 300),
-    });
+    r = await abortable(
+      native.aiGenerateImage({
+        endpoint: conn.endpoint,
+        model: conn.model,
+        prompt: desc,
+        size,
+        timeoutSec: Math.max(300, useSettings.getState().settings.network.timeoutSec || 300),
+      }),
+      signal
+    );
   } catch (e) {
+    if (e instanceof AiAbortedError) return ABORTED;
     return {
       ok: false,
       message: e instanceof Error ? e.message : String(e),
       failure: failureOf(e) ?? undefined,
     };
   }
+  // 取消之后才回来的图：整份丢弃（不落主题、不扣点）。
+  if (signal?.aborted) return ABORTED;
 
   if (!r.b64 && !r.url) {
     return { ok: false, message: "图像服务没有返回图片数据。" };
@@ -801,8 +855,10 @@ export function bytesToBase64(bytes: Uint8Array): string {
 export async function runAiVision(
   shapeId: string,
   verb: VisionVerb,
-  extra: string
+  extra: string,
+  signal?: AbortSignal
 ): Promise<AiResult> {
+  if (signal?.aborted) return ABORTED;
   const page = activePage(useDoc.getState());
   const shape = page?.shapes[shapeId];
   if (!page || !shape) {
@@ -855,14 +911,18 @@ export async function runAiVision(
   let content: string;
   try {
     useUi.getState().setAiBusy(true);
-    content = await native.aiVision({
-      endpoint,
-      model: visionModel,
-      prompt,
-      image: `data:image/png;base64,${bytesToBase64(bytes)}`,
-      timeoutSec: Math.max(30, settings.network.timeoutSec || 60) * 3,
-    });
+    content = await abortable(
+      native.aiVision({
+        endpoint,
+        model: visionModel,
+        prompt,
+        image: `data:image/png;base64,${bytesToBase64(bytes)}`,
+        timeoutSec: Math.max(30, settings.network.timeoutSec || 60) * 3,
+      }),
+      signal
+    );
   } catch (e) {
+    if (e instanceof AiAbortedError) return ABORTED;
     return {
       ok: false,
       message: e instanceof Error ? e.message : String(e),
@@ -871,6 +931,7 @@ export async function runAiVision(
   } finally {
     useUi.getState().setAiBusy(false);
   }
+  if (signal?.aborted) return ABORTED;
   if (!content.trim()) {
     logEvent("warn", `AI 看图返回空内容（${originOf(endpoint)}，模型 ${visionModel}）`);
     return { ok: false, message: "视觉模型没有返回任何内容，请换一张更清晰的图或换个说法。" };
@@ -970,12 +1031,14 @@ export function buildEditPrompt(requirement: string, topic: string): string {
 export async function runAiImageEdit(
   shapeId: string,
   requirement: string,
-  denoiseKey: EditDenoiseKey = DEFAULT_EDIT_DENOISE_KEY
+  denoiseKey: EditDenoiseKey = DEFAULT_EDIT_DENOISE_KEY,
+  signal?: AbortSignal
 ): Promise<AiResult> {
   const req = requirement.trim();
   if (!req) {
     return { ok: false, message: "请先说明要把这张图改成什么样，例如「改成夜晚的街道」。" };
   }
+  if (signal?.aborted) return ABORTED;
 
   const page = activePage(useDoc.getState());
   const shape = page?.shapes[shapeId];
@@ -1024,21 +1087,26 @@ export async function runAiImageEdit(
 
   let r: { b64?: string; url?: string; seed?: number; elapsedS?: number };
   try {
-    r = await native.aiEditImage({
-      endpoint: conn.endpoint,
-      model: conn.model,
-      prompt,
-      image: `data:image/png;base64,${bytesToBase64(bytes)}`,
-      denoise,
-      timeoutSec: Math.max(300, useSettings.getState().settings.network.timeoutSec || 300),
-    });
+    r = await abortable(
+      native.aiEditImage({
+        endpoint: conn.endpoint,
+        model: conn.model,
+        prompt,
+        image: `data:image/png;base64,${bytesToBase64(bytes)}`,
+        denoise,
+        timeoutSec: Math.max(300, useSettings.getState().settings.network.timeoutSec || 300),
+      }),
+      signal
+    );
   } catch (e) {
+    if (e instanceof AiAbortedError) return ABORTED;
     return {
       ok: false,
       message: e instanceof Error ? e.message : String(e),
       failure: failureOf(e) ?? undefined,
     };
   }
+  if (signal?.aborted) return ABORTED;
 
   if (!r.b64 && !r.url) {
     return { ok: false, message: "图像服务没有返回新的图片数据。" };
