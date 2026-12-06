@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ConfigProvider,
   Space,
   Menu,
   Tag,
@@ -8,7 +7,6 @@ import {
   Tooltip,
   Modal,
   Typography,
-  message,
 } from "antd";
 import {
   PictureOutlined,
@@ -22,9 +20,8 @@ import {
   BulbOutlined,
   KeyOutlined,
 } from "@ant-design/icons";
-import zhCN from "antd/locale/zh_CN";
 import { subscribeAigenHandoff, takePendingAigenHandoff } from "./handoff";
-import { AppShell, ThemeProvider } from "./_shared";
+import { AppShell, bindFeedback, toGenError, useFeedback } from "./_shared";
 import { hotkeyLabel, installHotkeys, modeHotkeyLabel, type HotkeyMatch } from "./_shared/hotkeys";
 import { providerFor, useAIGenStore } from "./stores/aiStore";
 import ImageGenPanel from "./components/ImageGenPanel";
@@ -45,6 +42,12 @@ import { isImagePath, resolveDeepLink, resolvePromptKind } from "./_shared/deepL
 const { Text } = Typography;
 
 export default function App() {
+  // 提示通道走仓级 <AntdApp> 的实例（静态 message 读不到主题与 locale）；
+  // 同时 bind 给非组件的调用方（_shared/export.ts）
+  const feedback = useFeedback();
+  const { message } = feedback;
+  useEffect(() => bindFeedback(feedback), [feedback]);
+
   // 模式来自持久化草稿：关掉应用回到上次那一页
   const mode = useUiStore((s) => s.mode);
   const setMode = useUiStore((s) => s.setMode);
@@ -99,7 +102,10 @@ export default function App() {
             .getState()
             .usePath(file)
             .then(() => message.success("已带入参考图"))
-            .catch((e) => message.error(`参考图带入失败：${String(e)}`));
+            .catch((e) => {
+              const err = toGenError(e);
+              message.error(`参考图带入失败：${err.message}（${err.code}）`);
+            });
         } else {
           // 非图片文件本应用接不住，但要让用户知道「收到了什么」
           message.info(`已收到文件：${file}（本应用只接受图片作参考图）`);
@@ -282,57 +288,54 @@ export default function App() {
   ];
 
   return (
-    <ThemeProvider>
-      <ConfigProvider locale={zhCN}>
-        <AppShell
-          title="AI 内容工厂"
-          icon={<RobotOutlined />}
-          sidebar={sidebar}
-          headerExtra={headerExtra}
-        >
-          <div style={{ padding: 16, height: "100%" }}>
-            {mode === "image" && <ImageGenPanel />}
-            {mode === "video" && <VideoGenPanel />}
-            {mode === "ppt" && <PptGenPanel />}
-            {mode === "text" && <TextGenPanel />}
-            {mode === "batch" && <BatchPanel />}
-          </div>
+    <AppShell
+      title="AI 内容工厂"
+      icon={<RobotOutlined />}
+      sidebar={sidebar}
+      headerExtra={headerExtra}
+    >
+      <div style={{ padding: 16, height: "100%" }}>
+        {mode === "image" && <ImageGenPanel />}
+        {mode === "video" && <VideoGenPanel />}
+        {mode === "ppt" && <PptGenPanel />}
+        {mode === "text" && <TextGenPanel />}
+        {mode === "batch" && <BatchPanel />}
+      </div>
 
-          <ProviderSettings />
-          <AssistantDrawer />
+      <ProviderSettings />
+      <AssistantDrawer />
 
-          <Modal
-            open={helpOpen}
-            title="快捷键"
-            footer={null}
-            onCancel={() => setHelpOpen(false)}
-            width={460}
-          >
-            <Space direction="vertical" size={6} style={{ width: "100%" }}>
-              {shortcutRows.map(([keys, desc]) => (
-                <div key={keys} style={{ display: "flex", gap: 12 }}>
-                  <Text code style={{ minWidth: 92 }}>
-                    {keys}
-                  </Text>
-                  <Text type="secondary">{desc}</Text>
-                </div>
-              ))}
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                键位为 ⌘（macOS）或 Ctrl（Windows/Linux）组合；Esc 关闭抽屉与弹窗。
+      <Modal
+        open={helpOpen}
+        title="快捷键"
+        footer={null}
+        onCancel={() => setHelpOpen(false)}
+        width={460}
+      >
+        <Space direction="vertical" size={6} style={{ width: "100%" }}>
+          {shortcutRows.map(([keys, desc]) => (
+            <div key={keys} style={{ display: "flex", gap: 12 }}>
+              <Text code style={{ minWidth: 92 }}>
+                {keys}
               </Text>
-            </Space>
-          </Modal>
+              <Text type="secondary">{desc}</Text>
+            </div>
+          ))}
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            键位为 ⌘（macOS）或 Ctrl（Windows/Linux）组合；Esc 关闭抽屉与弹窗。
+            弹窗或抽屉打开时，全局键位会让给它们。
+          </Text>
+        </Space>
+      </Modal>
 
-          <HistoryDrawer
-            open={historyOpen}
-            onClose={() => setHistoryOpen(false)}
-            onBackfill={(kind) => {
-              setMode(kind);
-              setHistoryOpen(false);
-            }}
-          />
-        </AppShell>
-      </ConfigProvider>
-    </ThemeProvider>
+      <HistoryDrawer
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        onBackfill={(kind) => {
+          setMode(kind);
+          setHistoryOpen(false);
+        }}
+      />
+    </AppShell>
   );
 }

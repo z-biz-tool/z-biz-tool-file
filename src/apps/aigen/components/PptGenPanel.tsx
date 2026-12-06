@@ -1,6 +1,6 @@
-import { Card, Input, Button, Space, Select, Typography, List, InputNumber, message } from "antd";
+import { Card, Input, Button, Space, Select, Typography, List, InputNumber, Progress } from "antd";
 import { FilePptOutlined, PlusOutlined, DeleteOutlined, CopyOutlined, CloseCircleOutlined } from "@ant-design/icons";
-import { EmptyState, LoadingState, ErrorState, copyToClipboard } from "../_shared";
+import { EmptyState, LoadingState, ErrorState, copyToClipboard, useFeedback } from "../_shared";
 import { useTask, usePrompt } from "../stores/generationStore";
 import { useFormField } from "../stores/uiStore";
 import { hotkeyLabel, useHotkeyScope } from "../_shared/hotkeys";
@@ -8,6 +8,9 @@ import { useAIGenStore } from "../stores/aiStore";
 
 const { TextArea } = Input;
 const { Text, Paragraph } = Typography;
+
+/** 空态的「下一步」：填一个示例主题（只改草稿，不发起生成） */
+const EXAMPLE_TOPIC = "2026 年度产品发布会";
 
 const templates = [
   { value: "business", label: "商务简约" },
@@ -17,12 +20,13 @@ const templates = [
 ];
 
 export default function PptGenPanel() {
+  const { message } = useFeedback();
   const [topic, setTopic] = usePrompt("ppt");
   const [template, setTemplate] = useFormField("ppt", "template");
   const [slides, setSlides] = useFormField("ppt", "slides");
   // 大纲是最典型的「敲了一半」的资产，必须活过重启
   const [outline, setOutline] = useFormField("ppt", "outline");
-  const { loading, result, error, refs, submit, cancel } = useTask("ppt");
+  const { loading, result, error, refs, progress, submit, cancel } = useTask("ppt");
   const openConfig = useAIGenStore((s) => s.openConfig);
   const path = (result as string | null) ?? "";
   const artifactCount = Array.isArray(refs) ? refs.length : 0;
@@ -60,11 +64,31 @@ export default function PptGenPanel() {
   });
 
   const renderResult = () => {
+    // 长任务必须看得见进度：上游推回阶段/百分比时显示出来，而不是一个空转圈
+    if (loading && progress)
+      return (
+        <Space direction="vertical" align="center" style={{ width: "100%" }} size="middle">
+          <Text strong>任务已提交，正在生成 PPT</Text>
+          <Progress percent={progress.percent ?? 0} status="active" style={{ width: 320 }} />
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            上游状态：{progress.stage}（可随时取消）
+          </Text>
+          <Button danger icon={<CloseCircleOutlined />} onClick={cancel}>
+            取消生成
+          </Button>
+        </Space>
+      );
     if (loading) return <LoadingState tip="AI创作中..." onCancel={cancel} />;
     if (error)
       return <ErrorState error={error} onRetry={handleGenerate} onOpenConfig={openConfig} />;
     if (!path)
-      return <EmptyState title="输入提示词开始生成" description="填写主题与大纲后点击生成" />;
+      return (
+        <EmptyState
+          title="输入提示词开始生成"
+          description="填写主题与大纲后点击生成"
+          action={<Button onClick={() => setTopic(EXAMPLE_TOPIC)}>填入示例主题</Button>}
+        />
+      );
     // 产物是本地 HTML 文件；webview 内无法用 <a href> 打开本地绝对路径，
     // 先如实展示路径（统一导出入口见阶段四 T-Export）
     return (

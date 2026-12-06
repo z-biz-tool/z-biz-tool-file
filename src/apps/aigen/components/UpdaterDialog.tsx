@@ -10,10 +10,10 @@ import {
   Space,
   Statistic,
   Typography,
-  message,
 } from "antd";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { useFeedback } from "../_shared";
 
 const { Text, Paragraph } = Typography;
 
@@ -38,6 +38,7 @@ const formatSize = (b: number) => {
  * z-biz-tool-lead/doc/分发/updater-官方化指南.md。
  */
 export default function UpdaterGate({ delayMs = 5000 }: { delayMs?: number }) {
+  const { message } = useFeedback();
   const [update, setUpdate] = useState<Update | null>(null);
   const [phase, setPhase] = useState<"idle" | "downloading" | "done">("idle");
   const [received, setReceived] = useState(0);
@@ -95,7 +96,7 @@ export default function UpdaterGate({ delayMs = 5000 }: { delayMs?: number }) {
       message.error("更新下载失败: " + msg);
       setPhase("idle");
     }
-  }, [update]);
+  }, [update, message]);
 
   const restart = useCallback(async () => {
     setRestarting(true);
@@ -106,7 +107,7 @@ export default function UpdaterGate({ delayMs = 5000 }: { delayMs?: number }) {
       message.error("重启失败，请手动重启应用: " + msg);
       setRestarting(false);
     }
-  }, []);
+  }, [message]);
 
   if (!update) return null;
 

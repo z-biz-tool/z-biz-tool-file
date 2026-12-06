@@ -116,12 +116,38 @@ export function useHotkeyScope(scope: HotkeyScope): void {
   }, []);
 }
 
+/**
+ * 浮层守卫：有 Modal / Drawer 打开时，全局键位必须整体让路。
+ *
+ * ## 为什么必须有（2026-12 实测）
+ *
+ * 全局键位是挂在 `window` 上的，antd 的 Modal/Drawer 是 portal 出来的另一棵子树 ——
+ * 两者之间没有任何「谁在上面」的约定。于是弹窗开着的时候，⌘1..5 仍会**在弹窗背后切模式**、
+ * ⌘⏎ 仍会**在弹窗背后发起一次要计额度的生成**，用户以为自己在跟弹窗说话。
+ * Esc 交回 AntD（见文件头），所以这里只负责「别抢」。
+ *
+ * 判据用 DOM：`.ant-modal-wrap` 在关闭态会被 antd 打上 `display:none`，
+ * `.ant-drawer-open` 只在展开时存在。
+ */
+export function hasOpenOverlay(): boolean {
+  if (typeof document === "undefined") return false;
+  if (document.querySelector(".ant-drawer-open")) return true;
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>(".ant-modal-wrap"))) {
+    if (el.style.display === "none") continue;
+    if (getComputedStyle(el).display === "none") continue;
+    return true;
+  }
+  return false;
+}
+
 /** App 用：整个应用只装这一个监听 */
 export function installHotkeys(onMatch: (m: HotkeyMatch) => void): () => void {
   const onKey = (e: KeyboardEvent) => {
     if (e.repeat) return;
     const match = matchHotkey(e);
     if (!match) return;
+    // 浮层开着：键位归弹窗，全局层不 preventDefault 也不派发
+    if (hasOpenOverlay()) return;
     e.preventDefault();
     dispatchHotkey(match, onMatch);
   };

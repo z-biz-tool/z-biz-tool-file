@@ -14,7 +14,6 @@ import {
   Tag,
   Tooltip,
   Typography,
-  message,
 } from "antd";
 import {
   DeleteOutlined,
@@ -27,6 +26,7 @@ import {
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { EXPORT_FILTERS, exportResult, stamp } from "../_shared/export";
 import { toGenError } from "../_shared/genError";
+import { useFeedback } from "../_shared";
 import { useAIGenStore, type GenerationRecord } from "../stores/aiStore";
 import { useGenerationStore, type GenKind } from "../stores/generationStore";
 
@@ -136,6 +136,7 @@ interface HistoryDrawerProps {
 }
 
 export default function HistoryDrawer({ open, onClose, onBackfill }: HistoryDrawerProps) {
+  const { message } = useFeedback();
   const history = useAIGenStore((s) => s.history);
   const historyTotal = useAIGenStore((s) => s.historyTotal);
   const historyStored = useAIGenStore((s) => s.historyStored);
@@ -374,8 +375,12 @@ export default function HistoryDrawer({ open, onClose, onBackfill }: HistoryDraw
                     // 破坏性操作：必须二次确认（04 §6）
                     <Popconfirm
                       key="del"
-                      title="删除这条历史？"
-                      description="其本地结果文件会一并删除"
+                      title={`删除这条${KIND_LABEL[item.kind] ?? ""}历史？`}
+                      description={
+                        item.prompt.length > 24
+                          ? `「${item.prompt.slice(0, 24)}…」其本地结果文件会一并删除，无法恢复`
+                          : `「${item.prompt}」其本地结果文件会一并删除，无法恢复`
+                      }
                       okText="删除"
                       okButtonProps={{ danger: true }}
                       cancelText="取消"
@@ -461,7 +466,7 @@ export default function HistoryDrawer({ open, onClose, onBackfill }: HistoryDraw
             {dataDir ? ` · 存于 ${dataDir}` : ""}
           </Text>
           <Popconfirm
-            title="清空全部历史？"
+            title={`清空全部 ${historyStored} 条历史？`}
             description="所有本地结果文件都会一并删除，无法恢复"
             okText="清空"
             okButtonProps={{ danger: true }}

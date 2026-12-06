@@ -18,7 +18,6 @@ import {
   Space,
   Tag,
   Typography,
-  message,
 } from "antd";
 import {
   ApiOutlined,
@@ -33,6 +32,7 @@ import {
   type PublicProvider,
 } from "../stores/aiStore";
 import { errorHint, toGenError } from "../_shared/genError";
+import { useFeedback } from "../_shared";
 
 const { Text } = Typography;
 const { TextArea } = Input;
@@ -78,6 +78,7 @@ const toDraft = (p: PublicProvider): Draft => ({
 });
 
 export default function ProviderSettings() {
+  const { message } = useFeedback();
   const providers = useAIGenStore((s) => s.providers);
   const active = useAIGenStore((s) => s.active);
   const configOpen = useAIGenStore((s) => s.configOpen);
@@ -151,8 +152,8 @@ export default function ProviderSettings() {
       message.success(`已把 ${models.length} 个模型写入白名单`);
       setDiscovered((d) => ({ ...d, [p.id]: [] }));
     } catch (e) {
-      const err = e as { message?: string };
-      message.error(err.message ?? String(e));
+      const err = toGenError(e);
+      message.error(`写入模型白名单失败：${err.message}（${err.code}）`);
     }
   };
 
@@ -203,12 +204,17 @@ export default function ProviderSettings() {
                   测试连通
                 </Button>
                 <Popconfirm
-                  title="删除该服务商？"
-                  description="它的密钥会从本地加密存储中移除"
+                  title={`删除服务商「${p.name}」？`}
+                  description="它的密钥会从本地加密存储中移除，无法恢复"
                   okText="删除"
                   okButtonProps={{ danger: true }}
                   cancelText="取消"
-                  onConfirm={() => void removeProvider(p.id).catch((e) => message.error(String(e)))}
+                  onConfirm={() =>
+                    void removeProvider(p.id).catch((e) => {
+                      const err = toGenError(e);
+                      message.error(`删除失败：${err.message}（${err.code}）`);
+                    })
+                  }
                 >
                   <Button size="small" danger icon={<DeleteOutlined />} aria-label={`删除服务商 ${p.name}`} />
                 </Popconfirm>
@@ -256,7 +262,12 @@ export default function ProviderSettings() {
                     value={resolved?.id}
                     options={options}
                     disabled={!options.length}
-                    onChange={(v) => void setActive(kind, v).catch((e) => message.error(String(e)))}
+                    onChange={(v) =>
+                      void setActive(kind, v).catch((e) => {
+                        const err = toGenError(e);
+                        message.error(`切换默认服务商失败：${err.message}（${err.code}）`);
+                      })
+                    }
                   />
                 </Space>
               );

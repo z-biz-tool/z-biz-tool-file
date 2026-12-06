@@ -17,10 +17,11 @@ import {
   Table,
   Tag,
   Typography,
-  message,
 } from "antd";
 import { DeleteOutlined, EditOutlined, PlusOutlined, StarFilled, StarOutlined } from "@ant-design/icons";
 import { useTemplateStore, type PromptTemplate, type TemplateKind } from "../stores/templateStore";
+import { toGenError } from "../_shared/genError";
+import { useFeedback } from "../_shared";
 
 const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
@@ -69,6 +70,7 @@ export default function TemplateManager({
   onClose: () => void;
   kind: TemplateKind;
 }) {
+  const { message } = useFeedback();
   const items = useTemplateStore((s) => s.items);
   const corrupted = useTemplateStore((s) => s.corrupted);
   const load = useTemplateStore((s) => s.load);
@@ -115,8 +117,8 @@ export default function TemplateManager({
       message.success(draft.builtin ? "已另存为我的模板" : `已保存：${saved.name}`);
       setDraft(null);
     } catch (e) {
-      const err = e as { code?: string; message?: string };
-      message.error(`${err.code ?? "ERROR"}：${err.message ?? String(e)}`);
+      const err = toGenError(e);
+      message.error(`保存模板失败：${err.message}（${err.code}）`);
     } finally {
       setSaving(false);
     }
@@ -189,7 +191,12 @@ export default function TemplateManager({
                     size="small"
                     icon={t.favorite ? <StarFilled /> : <StarOutlined />}
                     aria-label={t.favorite ? `取消收藏模板 ${t.name}` : `收藏模板 ${t.name}`}
-                    onClick={() => void setFavorite(t.id, !t.favorite).catch((e) => message.error(String(e)))}
+                    onClick={() =>
+                      void setFavorite(t.id, !t.favorite).catch((e) => {
+                        const err = toGenError(e);
+                        message.error(`收藏失败：${err.message}（${err.code}）`);
+                      })
+                    }
                   />
                   <Button
                     size="small"
@@ -208,12 +215,16 @@ export default function TemplateManager({
                   />
                   {!t.builtin && (
                     <Popconfirm
-                      title="删除这个模板？"
+                      title={`删除模板「${t.name}」？`}
+                      description="删除后无法恢复；内置模板不受影响"
                       okText="删除"
                       okButtonProps={{ danger: true }}
                       cancelText="取消"
                       onConfirm={() =>
-                        void remove(t.id).catch((e) => message.error(String((e as { message?: string })?.message ?? e)))
+                        void remove(t.id).catch((e) => {
+                          const err = toGenError(e);
+                          message.error(`删除失败：${err.message}（${err.code}）`);
+                        })
                       }
                     >
                       <Button size="small" danger icon={<DeleteOutlined />} aria-label={`删除模板 ${t.name}`} />
@@ -228,7 +239,7 @@ export default function TemplateManager({
         {draft && (
           <div
             style={{
-              border: "1px solid rgba(0,0,0,0.06)",
+              border: "1px solid var(--ant-color-border-secondary)",
               borderRadius: 8,
               padding: 16,
             }}

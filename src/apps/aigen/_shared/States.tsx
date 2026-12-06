@@ -7,15 +7,20 @@ interface EmptyStateProps {
   title?: string;
   description?: string;
   icon?: ReactNode;
+  /** 下一步动作：空态必须给一条走得通的路，否则用户只能对着空白猜 */
+  action?: ReactNode;
 }
 
 export function EmptyState({
   title = "暂无数据",
   description = "请先添加内容后查看",
   icon,
+  action,
 }: EmptyStateProps) {
   return (
     <div
+      role="status"
+      aria-live="polite"
       style={{
         display: "flex",
         flexDirection: "column",
@@ -24,11 +29,23 @@ export function EmptyState({
         height: "100%",
         minHeight: 240,
         gap: 12,
+        padding: "0 16px",
+        textAlign: "center",
       }}
     >
-      {icon ?? <InboxOutlined style={{ fontSize: 56, color: "var(--ant-color-text-tertiary)" }} />}
+      {icon ?? (
+        <InboxOutlined
+          aria-hidden="true"
+          style={{ fontSize: 56, color: "var(--ant-color-text-tertiary)" }}
+        />
+      )}
       <div style={{ fontWeight: 500, fontSize: 15 }}>{title}</div>
-      <div style={{ color: "var(--ant-color-text-tertiary)", fontSize: 13 }}>{description}</div>
+      {description && (
+        <div style={{ color: "var(--ant-color-text-tertiary)", fontSize: 13, maxWidth: 360 }}>
+          {description}
+        </div>
+      )}
+      {action && <div style={{ marginTop: 8 }}>{action}</div>}
     </div>
   );
 }
@@ -42,6 +59,9 @@ interface LoadingStateProps {
 export function LoadingState({ tip = "加载中...", minHeight = 240, onCancel }: LoadingStateProps) {
   return (
     <div
+      role="status"
+      aria-busy="true"
+      aria-live="polite"
       style={{
         display: "flex",
         alignItems: "center",
@@ -51,7 +71,8 @@ export function LoadingState({ tip = "加载中...", minHeight = 240, onCancel }
       }}
     >
       <Space direction="vertical" align="center" size={16}>
-        <Spin tip={tip} size="large" />
+        {/* antd 6：tip 已废弃，改 description */}
+        <Spin description={tip} size="large" />
         {onCancel && (
           <Button danger onClick={onCancel}>
             取消生成

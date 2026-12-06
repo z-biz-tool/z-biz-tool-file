@@ -7,7 +7,6 @@ import {
   Select,
   Typography,
   InputNumber,
-  message,
   theme,
   Tag,
   Tooltip,
@@ -20,7 +19,7 @@ import {
   AppstoreOutlined,
   DownloadOutlined,
 } from "@ant-design/icons";
-import { EmptyState, LoadingState, ErrorState, copyToClipboard } from "../_shared";
+import { EmptyState, LoadingState, ErrorState, copyToClipboard, toGenError, useFeedback } from "../_shared";
 import { EXPORT_FILTERS, exportResult, stamp } from "../_shared/export";
 import { useTask, usePrompt } from "../stores/generationStore";
 import { useFormField } from "../stores/uiStore";
@@ -36,8 +35,12 @@ import TemplateManager from "./TemplateManager";
 const { TextArea } = Input;
 const { Text, Paragraph } = Typography;
 
+/** 空态的「下一步」：填一段示例内容（只改草稿，不发起生成） */
+const EXAMPLE_INPUT = "写一段关于秋天清晨的短文，300 字以内，克制不煽情";
+
 export default function TextGenPanel() {
   const { token } = theme.useToken();
+  const { message } = useFeedback();
   const [input, setInput] = usePrompt("text");
   // 参数进持久化草稿：模型/温度/maxTokens 是反复调出来的，不该每次重启归零
   const [model, setModel] = useFormField("text", "model");
@@ -92,8 +95,8 @@ export default function TextGenPanel() {
         }
         if (rendered) prompt = rendered.text;
       } catch (e) {
-        const err = e as { code?: string; message?: string };
-        message.error(`${err.code ?? "ERROR"}：${err.message ?? String(e)}`);
+        const err = toGenError(e);
+        message.error(`${err.message}（${err.code}）`);
         return;
       }
     }
@@ -167,6 +170,7 @@ export default function TextGenPanel() {
         <EmptyState
           title="开始你的 AI 写作之旅"
           description="选个模板（可留空）并输入内容后点击生成"
+          action={<Button onClick={() => setInput(EXAMPLE_INPUT)}>填入示例内容</Button>}
         />
       );
     return (
@@ -190,11 +194,11 @@ export default function TextGenPanel() {
       <Card
         title={
           <Space>
-            <EditOutlined style={{ color: "#667eea" }} />
+            <EditOutlined style={{ color: token.colorPrimary }} />
             <span>AI 文本写作</span>
           </Space>
         }
-        style={{ borderRadius: 16, boxShadow: "0 4px 12px rgba(0,0,0,0.06)" }}
+        style={{ borderRadius: token.borderRadiusLG }}
       >
         <Space direction="vertical" style={{ width: "100%" }} size="large">
           <div>
@@ -266,7 +270,7 @@ export default function TextGenPanel() {
               />
             </Space>
             {!providerModels && (
-              <div style={{ marginTop: 6, fontSize: 12, color: "#9ca3af" }}>
+              <div style={{ marginTop: 6, fontSize: 12, color: "var(--ant-color-text-tertiary)" }}>
                 未从服务商拉取模型清单，生成时若模型不属于当前服务商会被拒绝
               </div>
             )}
@@ -300,35 +304,29 @@ export default function TextGenPanel() {
               rows={6}
               style={{
                 marginTop: 8,
-                borderRadius: 8,
-                border: "1px solid #e5e7eb",
+                borderRadius: token.borderRadius,
                 resize: "vertical",
               }}
             />
             {template && (
-              <div style={{ marginTop: 8, fontSize: 12, color: "#9ca3af" }}>
+              <div style={{ marginTop: 8, fontSize: 12, color: "var(--ant-color-text-tertiary)" }}>
                 模板预览：{template.body.length > 120 ? `${template.body.slice(0, 120)}…` : template.body}
               </div>
             )}
           </div>
 
           {loading ? (
-            <Button danger icon={<CloseCircleOutlined />} onClick={cancel} size="large" style={{ height: 44, borderRadius: 8, fontSize: 16 }}>
+            <Button danger icon={<CloseCircleOutlined />} onClick={cancel} size="large" style={{ height: 44, borderRadius: token.borderRadius }}>
               取消生成
             </Button>
           ) : (
+            // 主按钮不覆盖 background：type="primary" 走仓级「墨青」
             <Button
               type="primary"
               icon={<EditOutlined />}
               onClick={() => void handleGenerate()}
               size="large"
-              style={{
-                background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
-                border: "none",
-                height: 44,
-                borderRadius: 8,
-                fontSize: 16,
-              }}
+              style={{ height: 44, borderRadius: token.borderRadius }}
             >
               生成文本
               <span style={{ opacity: 0.72, fontSize: 11, marginLeft: 6 }}>
@@ -341,7 +339,7 @@ export default function TextGenPanel() {
 
       <Card
         title={<span>📄 生成结果</span>}
-        style={{ marginTop: 24, borderRadius: 16, boxShadow: "0 4px 12px rgba(0,0,0,0.06)" }}
+        style={{ marginTop: 24, borderRadius: token.borderRadiusLG }}
         extra={
           text && !loading ? (
             <Space>

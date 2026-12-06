@@ -5,12 +5,13 @@
  * 启动前必须确认「将发起 N 次请求」（04 §8.2 成本控制）。
  */
 
-import { useMemo } from "react";import {
+import { useMemo } from "react";
+import {
   Alert,
   Button,
   Card,
   Input,
-  Modal,
+  Popconfirm,
   Progress,
   Select,
   Space,
@@ -18,7 +19,6 @@ import { useMemo } from "react";import {
   Tag,
   Tooltip,
   Typography,
-  message,
 } from "antd";
 import {
   ClearOutlined,
@@ -28,6 +28,7 @@ import {
   StopOutlined,
 } from "@ant-design/icons";
 import { EXPORT_FILTERS, exportResult, stamp } from "../_shared/export";
+import { useFeedback } from "../_shared";
 import { useAIGenStore, useModelOptions, type GenKind } from "../stores/aiStore";
 import { useBatchStore, type BatchItem } from "../stores/batchStore";
 import { useFormField } from "../stores/uiStore";
@@ -50,6 +51,7 @@ const STATUS_TAG: Record<string, { color: string; label: string }> = {
 };
 
 export default function BatchPanel() {
+  const { message, modal } = useFeedback();
   const [kind, setKind] = useFormField("batch", "kind");
   const [modelRaw, setModelRaw] = useFormField("batch", "model");
   const [raw, setRaw] = useFormField("batch", "raw");
@@ -83,8 +85,10 @@ export default function BatchPanel() {
       return;
     }
     const spec = KINDS.find((k) => k.value === kind)!;
+    // start() 会整批覆盖上一批：已有结果时必须先说清「会被丢掉多少条」
+    const overwriting = items.length;
     // 04 §8.2：批量执行前给出请求数确认
-    Modal.confirm({
+    modal.confirm({
       title: `将发起 ${prompts.length} 次请求`,
       content: (
         <Space direction="vertical" size={4}>
@@ -93,10 +97,18 @@ export default function BatchPanel() {
           <Text type="secondary" style={{ fontSize: 12 }}>
             上游并发受全局闸门限制（同时最多 2 条），超出的会在服务端排队
           </Text>
+          {overwriting > 0 && (
+            <Text type="danger" style={{ fontSize: 12 }}>
+              当前队列里的 {overwriting} 条结果（含已成功的 {succeeded} 条）会被这次新批次整体覆盖，无法找回。
+            </Text>
+          )}
         </Space>
       ),
-      okText: "开始批量",
+      okText: overwriting > 0 ? `覆盖并开始批量` : "开始批量",
+      okButtonProps: overwriting > 0 ? { danger: true } : undefined,
       cancelText: "取消",
+      // antd 6：顶层 autoFocusButton 已废弃，焦点默认落在「取消」上（要花额度的那一步不该是默认项）
+      focusable: { autoFocusButton: "cancel" },
       onOk: () => {
         const params =
           kind === "image"
@@ -118,12 +130,22 @@ export default function BatchPanel() {
           <Space>
             {items.length > 0 && (
               <>
-                <Text type="secondary" style={{ fontSize: 12 }}>
+                <Text type="secondary" style={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }}>
                   成功 {succeeded} / 失败 {failed} / 共 {items.length}
                 </Text>
-                <Button size="small" icon={<ClearOutlined />} onClick={clear} disabled={running}>
-                  清空
-                </Button>
+                {/* 破坏性操作：整批结果直接丢弃，必须二次确认并说清条数 */}
+                <Popconfirm
+                  title={`清空这 ${items.length} 条批量结果？`}
+                  description={`其中 ${succeeded} 条已成功、${failed} 条失败；清空后无法找回，未导出的结果会一并丢失。`}
+                  okText="清空"
+                  okButtonProps={{ danger: true }}
+                  cancelText="取消"
+                  onConfirm={clear}
+                >
+                  <Button size="small" icon={<ClearOutlined />} disabled={running}>
+                    清空
+                  </Button>
+                </Popconfirm>
               </>
             )}
           </Space>
@@ -241,7 +263,11 @@ export default function BatchPanel() {
                 title: "耗时",
                 dataIndex: "durationMs",
                 width: 80,
-                render: (d: number | null) => (d ? `${(d / 1000).toFixed(1)}s` : "—"),
+                render: (d: number | null) => (
+                  <span style={{ fontVariantNumeric: "tabular-nums" }}>
+                    {d ? `${(d / 1000).toFixed(1)}s` : "—"}
+                  </span>
+                ),
               },
               {
                 title: "操作",

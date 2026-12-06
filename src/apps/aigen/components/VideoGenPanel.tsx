@@ -1,6 +1,6 @@
-import { Card, Input, Button, Space, Select, Typography, message, Progress } from "antd";
+import { Card, Input, Button, Space, Select, Typography, Progress } from "antd";
 import { VideoCameraOutlined, CloseCircleOutlined, DownloadOutlined } from "@ant-design/icons";
-import { EmptyState, LoadingState, ErrorState } from "../_shared";
+import { EmptyState, LoadingState, ErrorState, useFeedback } from "../_shared";
 import { EXPORT_FILTERS, exportResult, stamp } from "../_shared/export";
 import { useTask, usePrompt } from "../stores/generationStore";
 import { useFormField } from "../stores/uiStore";
@@ -9,6 +9,9 @@ import { useAIGenStore } from "../stores/aiStore";
 
 const { TextArea } = Input;
 const { Text } = Typography;
+
+/** 空态的「下一步」：填一段示例脚本（只改草稿，不发起生成） */
+const EXAMPLE_SCRIPT = "清晨的城市街道，镜头缓慢推近一家刚开门的咖啡店，暖色调";
 
 const durations = [
   { value: "5", label: "5 秒" },
@@ -24,6 +27,7 @@ const resolutions = [
 ];
 
 export default function VideoGenPanel() {
+  const { message } = useFeedback();
   const [prompt, setPrompt] = usePrompt("video");
   const [duration, setDuration] = useFormField("video", "duration");
   const [resolution, setResolution] = useFormField("video", "resolution");
@@ -55,11 +59,13 @@ export default function VideoGenPanel() {
   useHotkeyScope({ generate: handleGenerate, cancel, export: exportCurrent });
 
   const renderResult = () => {
-    // T-B2：上游只回任务号时，由后端在同一个 job 里轮询，进度以 polling 状态推回来
+    // T-B2：上游只回任务号时，由后端在同一个 job 里轮询，进度以 polling 状态推回来。
+    // 这里**不能**用 EmptyState：它默认 description 是「请先添加内容后查看」，
+    // 与「任务已提交」自相矛盾 —— 用户会以为任务没发出去而重复提交（每次都计额度）。
     if (loading && progress)
       return (
         <Space direction="vertical" align="center" style={{ width: "100%" }} size="middle">
-          <EmptyState title="任务已提交，正在等待上游出片" />
+          <Text strong>任务已提交，正在等待上游出片</Text>
           <Progress percent={progress.percent ?? 0} status="active" style={{ width: 320 }} />
           <Text type="secondary" style={{ fontSize: 12 }}>
             上游状态：{progress.stage}（可随时取消）
@@ -73,7 +79,15 @@ export default function VideoGenPanel() {
     if (error)
       return <ErrorState error={error} onRetry={handleGenerate} onOpenConfig={openConfig} />;
     if (!src)
-      return <EmptyState title="输入提示词开始生成" description="填写脚本与参数后点击生成" />;
+      return (
+        <EmptyState
+          title="输入提示词开始生成"
+          description="填写脚本与参数后点击生成"
+          action={
+            <Button onClick={() => setPrompt(EXAMPLE_SCRIPT)}>填入示例脚本</Button>
+          }
+        />
+      );
     return (
       <div style={{ textAlign: "center" }}>
         <video src={src} controls style={{ maxWidth: "100%", borderRadius: 8 }} />

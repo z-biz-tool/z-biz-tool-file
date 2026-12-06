@@ -15,11 +15,11 @@ import {
   Spin,
   Tag,
   Typography,
-  message,
 } from "antd";
 import { BulbOutlined, CheckOutlined, SaveOutlined } from "@ant-design/icons";
 import { SUGGESTION_GROUP, useAssistantStore } from "../stores/assistantStore";
-import { errorHint, wantsConfig } from "../_shared/genError";
+import { errorHint, toGenError, wantsConfig } from "../_shared/genError";
+import { useFeedback } from "../_shared";
 import { useGenerationStore } from "../stores/generationStore";
 import { useTemplateStore } from "../stores/templateStore";
 import { useAIGenStore } from "../stores/aiStore";
@@ -27,6 +27,7 @@ import { useAIGenStore } from "../stores/aiStore";
 const { Text, Paragraph } = Typography;
 
 export default function AssistantDrawer() {
+  const { message } = useFeedback();
   const open = useAssistantStore((s) => s.open);
   const loading = useAssistantStore((s) => s.loading);
   const reply = useAssistantStore((s) => s.reply);
@@ -55,8 +56,8 @@ export default function AssistantDrawer() {
       });
       message.success("已存为你的模板，可在模板库管理");
     } catch (e) {
-      const err = e as { message?: string };
-      message.error(err.message ?? String(e));
+      const err = toGenError(e);
+      message.error(`存模板失败：${err.message}（${err.code}）`);
     }
   };
 
@@ -71,7 +72,12 @@ export default function AssistantDrawer() {
       placement="right"
       size={480}
       open={open}
-      onClose={hide}
+      // 关抽屉 = 用户不想再看这次建议了：在途的 assist_generation 必须一起停。
+      // 否则 loading 保持 true、请求继续计额度，重开抽屉还在转圈。
+      onClose={() => {
+        cancel();
+        hide();
+      }}
       extra={
         loading ? (
           <Button size="small" danger onClick={cancel}>
@@ -121,10 +127,10 @@ export default function AssistantDrawer() {
           {reply.rewritten && (
             <div
               style={{
-                border: "1px dashed rgba(0,0,0,0.15)",
+                border: "1px dashed var(--ant-color-border-secondary)",
                 borderRadius: 8,
                 padding: 12,
-                background: "rgba(0,0,0,0.02)",
+                background: "var(--ant-color-fill-quaternary)",
               }}
             >
               <Text strong>改写建议</Text>

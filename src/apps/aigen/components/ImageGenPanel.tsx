@@ -9,12 +9,12 @@ import {
   Select,
   InputNumber,
   Typography,
-  message,
+  Progress,
   theme,
   Tag,
 } from "antd";
 import { ThunderboltOutlined, DownloadOutlined, CopyOutlined, PictureOutlined, CloseCircleOutlined, AppstoreOutlined, FileImageOutlined, CloseOutlined } from "@ant-design/icons";
-import { EmptyState, LoadingState, ErrorState, copyToClipboard } from "../_shared";
+import { EmptyState, LoadingState, ErrorState, copyToClipboard, toGenError, useFeedback } from "../_shared";
 import { exportResult, EXPORT_FILTERS, stamp } from "../_shared/export";
 import { useTask, usePrompt } from "../stores/generationStore";
 import { useFormField } from "../stores/uiStore";
@@ -27,9 +27,8 @@ import { referenceErrorText, useReferenceStore } from "../stores/referenceStore"
 const { TextArea } = Input;
 const { Text } = Typography;
 
-// 渐变色定义
-const brandGradient = "linear-gradient(135deg, #667eea 0%, #764ba2 100%)";
-const cardBgGradient = "linear-gradient(135deg, rgba(102,126,234,0.04) 0%, rgba(118,75,162,0.04) 100%)";
+/** 空态的「下一步」：填一段示例提示词（只改草稿，不发起生成） */
+const EXAMPLE_PROMPT = "一只橘猫坐在窗台上，午后暖光，水彩画风格";
 
 const models = [
   { value: "dall-e-3", label: "DALL-E 3 (最新)" },
@@ -47,6 +46,7 @@ const sizes = [
 
 export default function ImageGenPanel() {
   const { token } = theme.useToken();
+  const { message } = useFeedback();
   const [prompt, setPrompt] = usePrompt("image");
   // 参数进持久化草稿：重启后回到上次那组 size/count
   const [count, setCount] = useFormField("image", "count");
@@ -59,7 +59,7 @@ export default function ImageGenPanel() {
   const refBusy = useReferenceStore((s) => s.busy);
   const pickRef = useReferenceStore((s) => s.pick);
   const clearRef = useReferenceStore((s) => s.clear);
-  const { loading, result, error, submit, cancel } = useTask("image");
+  const { loading, result, error, progress, submit, cancel } = useTask("image");
   const openConfig = useAIGenStore((s) => s.openConfig);
   const { options: providerModels, providerName } = useModelOptions("image");
   const modelOptions = providerModels ?? models;
@@ -99,8 +99,8 @@ export default function ImageGenPanel() {
         }
         if (rendered) full = rendered.text;
       } catch (e) {
-        const err = e as { code?: string; message?: string };
-        message.error(`${err.code ?? "ERROR"}：${err.message ?? String(e)}`);
+        const err = toGenError(e);
+        message.error(`${err.message}（${err.code}）`);
         return;
       }
     }
@@ -146,6 +146,20 @@ export default function ImageGenPanel() {
   });
 
   const renderResult = () => {
+    // 长任务必须看得见进度：上游推回 polling 状态时显示百分比与阶段，而不是一个空转圈
+    if (loading && progress)
+      return (
+        <Space direction="vertical" align="center" style={{ width: "100%" }} size="middle">
+          <Text strong>任务已提交，正在等上游出图</Text>
+          <Progress percent={progress.percent ?? 0} status="active" style={{ width: 320 }} />
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            上游状态：{progress.stage}（可随时取消）
+          </Text>
+          <Button danger icon={<CloseCircleOutlined />} onClick={cancel}>
+            取消生成
+          </Button>
+        </Space>
+      );
     if (loading) return <LoadingState tip="AI 正在绘制中..." onCancel={cancel} />;
     if (error) return <ErrorState error={error} onRetry={handleGenerate} onOpenConfig={openConfig} />;
     if (!images.length)
@@ -153,6 +167,11 @@ export default function ImageGenPanel() {
         <EmptyState
           title="准备创作你的第一张 AI 图片"
           description="在上方输入描述，AI 将为你生成精美图像"
+          action={
+            <Button icon={<ThunderboltOutlined />} onClick={() => setPrompt(EXAMPLE_PROMPT)}>
+              填入示例提示词
+            </Button>
+          }
         />
       );
     return (
@@ -161,7 +180,7 @@ export default function ImageGenPanel() {
           <Col key={idx} xs={24} sm={12} md={8} lg={6}>
             <Card
               hoverable
-              style={{ borderRadius: 12, overflow: "hidden" }}
+              style={{ borderRadius: token.borderRadiusLG, overflow: "hidden" }}
               cover={
                 <img
                   src={url}
@@ -196,20 +215,16 @@ export default function ImageGenPanel() {
       <Card
         title={
           <Space>
-            <PictureOutlined style={{ color: "#667eea", fontSize: 18 }} />
-            <span style={{ fontWeight: 600, background: brandGradient, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>AI 图片生成</span>
+            <PictureOutlined style={{ color: token.colorPrimary, fontSize: 18 }} />
+            <span style={{ fontWeight: 600 }}>AI 图片生成</span>
           </Space>
         }
-        style={{ 
-          borderRadius: 20, 
-          boxShadow: "0 8px 24px rgba(102,126,234,0.15)",
-          background: cardBgGradient
-        }}
+        style={{ borderRadius: token.borderRadiusLG }}
       >
         <Space direction="vertical" style={{ width: "100%" }} size="large">
-          <div style={{ padding: '4px' }}>
-            <Text strong style={{ display: "block", marginBottom: 10, color: "#1a1a2e", fontWeight: 600 }}>
-              🎨 提示词
+          <div style={{ padding: "4px" }}>
+            <Text strong style={{ display: "block", marginBottom: 10 }}>
+              提示词
             </Text>
             <TextArea
               value={prompt}
@@ -218,28 +233,27 @@ export default function ImageGenPanel() {
               rows={5}
               style={{
                 marginTop: 8,
-                borderRadius: 12,
-                border: "1px solid rgba(102,126,234,0.2)",
+                borderRadius: token.borderRadiusLG,
                 resize: "vertical",
-                transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
-                background: token.colorBgContainer
-              }}
-              onFocus={(e) => {
-                e.currentTarget.style.boxShadow = '0 2px 8px rgba(102,126,234,0.15)';
-                e.currentTarget.style.border = "1px solid rgba(102,126,234,0.4)";
-              }}
-              onBlur={(e) => {
-                e.currentTarget.style.boxShadow = 'none';
-                e.currentTarget.style.border = "1px solid rgba(102,126,234,0.2)";
+                background: token.colorBgContainer,
               }}
             />
-            <div style={{ marginTop: 10, fontSize: 13, color: "#666666", background: "rgba(102,126,234,0.04)", padding: '8px 12px', borderRadius: 8 }}>
-              💡 提示：越详细的描述，生成的图片越精美
+            <div
+              style={{
+                marginTop: 10,
+                fontSize: 13,
+                color: "var(--ant-color-text-secondary)",
+                background: "var(--ant-color-fill-quaternary)",
+                padding: "8px 12px",
+                borderRadius: token.borderRadius,
+              }}
+            >
+              提示：越详细的描述，生成的图片越精美
             </div>
           </div>
           <div>
             <Space style={{ width: "100%", justifyContent: "space-between" }}>
-              <Text style={{ fontWeight: 500, color: "#4b5563" }}>风格预设（模板库）：</Text>
+              <Text style={{ fontWeight: 500 }}>风格预设（模板库）：</Text>
               <Button size="small" type="link" icon={<AppstoreOutlined />} onClick={() => setManaging(true)}>
                 管理模板库
               </Button>
@@ -270,44 +284,46 @@ export default function ImageGenPanel() {
             </Space>
           </div>
 
-          <Space wrap style={{ padding: '4px' }}>
+          <Space wrap style={{ padding: "4px" }}>
             <div>
-              <Text style={{ marginRight: 10, fontWeight: 500, color: "#4b5563" }}>
+              <Text style={{ marginRight: 10, fontWeight: 500 }}>
                 模型{providerName ? `（${providerName}）` : ""}：
               </Text>
               <Select
                 value={model}
                 onChange={setModel}
                 options={modelOptions}
-                style={{ width: 200, borderRadius: 10 }}
+                style={{ width: 200, borderRadius: token.borderRadius }}
                 size="large"
-                dropdownStyle={{ borderRadius: 10 }}
+                // antd 6：dropdownStyle 已废弃
+                styles={{ popup: { root: { borderRadius: token.borderRadius } } }}
               />
             </div>
             <div>
-              <Text style={{ marginRight: 10, fontWeight: 500, color: "#4b5563" }}>尺寸：</Text>
+              <Text style={{ marginRight: 10, fontWeight: 500 }}>尺寸：</Text>
               <Select
                 value={size}
                 onChange={setSize}
                 options={sizes}
-                style={{ width: 200, borderRadius: 10 }}
+                style={{ width: 200, borderRadius: token.borderRadius }}
                 size="large"
-                dropdownStyle={{ borderRadius: 10 }}
+                // antd 6：dropdownStyle 已废弃
+                styles={{ popup: { root: { borderRadius: token.borderRadius } } }}
               />
             </div>
             <div>
-              <Text style={{ marginRight: 10, fontWeight: 500, color: "#4b5563" }}>数量：</Text>
+              <Text style={{ marginRight: 10, fontWeight: 500 }}>数量：</Text>
               <InputNumber
                 min={1}
                 max={10}
                 value={count}
                 onChange={(v) => setCount(v || 1)}
-                style={{ width: 100, borderRadius: 10 }}
+                style={{ width: 100, borderRadius: token.borderRadius }}
                 size="large"
               />
             </div>
             <div style={{ width: "100%", marginTop: 4 }}>
-              <Text style={{ marginRight: 10, fontWeight: 500, color: "#4b5563" }}>参考图：</Text>
+              <Text style={{ marginRight: 10, fontWeight: 500 }}>参考图：</Text>
               {refImage ? (
                 <Tag
                   color="blue"
@@ -332,7 +348,7 @@ export default function ImageGenPanel() {
               )}
             </div>
             <div style={{ width: "100%", marginTop: 4 }}>
-              <Text style={{ marginRight: 10, fontWeight: 500, color: "#4b5563" }}>负面提示词：</Text>
+              <Text style={{ marginRight: 10, fontWeight: 500 }}>负面提示词：</Text>
               <Input
                 value={negative}
                 onChange={(e) => setNegative(e.target.value)}
@@ -349,33 +365,22 @@ export default function ImageGenPanel() {
                 size="large"
                 icon={<CloseCircleOutlined />}
                 onClick={cancel}
-                style={{ minWidth: 160, height: 44, borderRadius: 12, fontWeight: 600 }}
+                style={{ minWidth: 160, height: 44, borderRadius: token.borderRadiusLG, fontWeight: 600 }}
               >
                 取消生成
               </Button>
             ) : (
+              // 主按钮不覆盖 background / boxShadow：type="primary" 走仓级「墨青」
               <Button
                 type="primary"
                 size="large"
                 icon={<ThunderboltOutlined />}
                 onClick={() => void handleGenerate()}
                 style={{
-                  background: brandGradient,
-                  border: "none",
                   minWidth: 160,
                   height: 44,
-                  borderRadius: 12,
+                  borderRadius: token.borderRadiusLG,
                   fontWeight: 600,
-                  boxShadow: "0 4px 12px rgba(102,126,234,0.3)",
-                  transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)"
-                }}
-                onMouseEnter={(e) => {
-                  (e.currentTarget as HTMLElement).style.transform = "scale(1.05)";
-                  (e.currentTarget as HTMLElement).style.boxShadow = "0 8px 24px rgba(102,126,234,0.4)";
-                }}
-                onMouseLeave={(e) => {
-                  (e.currentTarget as HTMLElement).style.transform = "scale(1)";
-                  (e.currentTarget as HTMLElement).style.boxShadow = "0 4px 12px rgba(102,126,234,0.3)";
                 }}
               >
                 生成图片
@@ -392,15 +397,10 @@ export default function ImageGenPanel() {
         title={
           <Space>
             <span style={{ fontSize: 16 }}>🖼️</span>
-            <span style={{ fontWeight: 600, color: "#1a1a2e" }}>生成结果</span>
+            <span style={{ fontWeight: 600 }}>生成结果</span>
           </Space>
         }
-        style={{ 
-          marginTop: 24, 
-          borderRadius: 20, 
-          boxShadow: "0 8px 24px rgba(102,126,234,0.15)",
-          background: cardBgGradient
-        }}
+        style={{ marginTop: 24, borderRadius: token.borderRadiusLG }}
       >
         {renderResult()}
       </Card>

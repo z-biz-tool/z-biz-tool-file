@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Layout, Button, Space, Typography, theme } from "antd";
 import { BulbOutlined, BulbFilled } from "@ant-design/icons";
-import { useTheme } from "./ThemeContext";
+import { useTheme } from "../../../_shared";
 
 const { Header, Sider, Content } = Layout;
 
