@@ -68,7 +68,8 @@ const dataTypeLabel: Record<string, string> = {
 export default function OntologyPage() {
   const { message: msgApi, modal } = AntdApp.useApp();
   const [overview, setOverview] = useState<OntOverview | null>(null);
-  const [loading, setLoading] = useState(false);
+  // 首帧必须是「加载中」：false 会让右栏先渲染「还没有对象类型」再闪成有数据
+  const [loading, setLoading] = useState(true);
   const [leftTab, setLeftTab] = useState("type");
   const [leftKeyword, setLeftKeyword] = useState("");
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
@@ -147,7 +148,13 @@ export default function OntologyPage() {
   );
 
   async function saveType() {
-    const values = await typeForm.validateFields();
+    // 校验失败时 antd 已自己标红；这里必须吞掉，否则 onOk 里会变成未处理拒绝
+    let values: { name: string; displayName?: string; category?: string };
+    try {
+      values = await typeForm.validateFields();
+    } catch {
+      return;
+    }
     try {
       await ontoTypeSave({
         id: editingType?.id ?? null,
@@ -164,7 +171,12 @@ export default function OntologyPage() {
   }
 
   async function saveEdge() {
-    const values = await edgeForm.validateFields();
+    let values: { name: string; displayName?: string; srcType: string; dstType: string };
+    try {
+      values = await edgeForm.validateFields();
+    } catch {
+      return;
+    }
     try {
       await ontoEdgeSave({
         id: editingEdge?.id ?? null,
@@ -183,7 +195,12 @@ export default function OntologyPage() {
 
   async function saveProp() {
     if (!selectedType) return;
-    const values = await propForm.validateFields();
+    let values: { name: string; displayName?: string; dataType: string; nullable: boolean };
+    try {
+      values = await propForm.validateFields();
+    } catch {
+      return;
+    }
     try {
       await ontoPropertySet({
         owner: "type",
@@ -207,6 +224,7 @@ export default function OntologyPage() {
       content: "其下所有实例、关系与布局记录会一并删除，不可恢复。",
       okButtonProps: { danger: true },
       okText: "删除",
+      focusable: { autoFocusButton: "cancel" },
       onOk: async () => {
         try {
           await ontoTypeDelete(t.id);
@@ -226,6 +244,7 @@ export default function OntologyPage() {
       content: "该关系下的所有关系实例会一并删除，不可恢复。",
       okButtonProps: { danger: true },
       okText: "删除",
+      focusable: { autoFocusButton: "cancel" },
       onOk: async () => {
         try {
           await ontoEdgeDelete(e.id);
@@ -246,7 +265,9 @@ export default function OntologyPage() {
     setSearching(true);
     try {
       setSearchOptions(await ontoSearch(kw.trim(), 10));
-    } catch {
+    } catch (e) {
+      // 搜不到只是「没有候选」，不该弹错打断输入；但要留痕，否则后端挂了也看不见
+      console.warn("[kb] 跨类型搜索实例失败（可忽略，只是没有候选）", e);
       setSearchOptions([]);
     } finally {
       setSearching(false);
@@ -304,9 +325,21 @@ export default function OntologyPage() {
             {list.map((t) => (
               <div
                 key={t.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`查看类型 ${t.display_name} 的详情`}
                 onClick={() => {
                   setSelectedTypeId(t.id);
                   setDrawerOpen(true);
+                }}
+                onKeyDown={(ev) => {
+                  // 只认自己身上的按键：行内还有「编辑」按钮，不能被父行的 Enter/Space 抢走
+                  if (ev.target !== ev.currentTarget) return;
+                  if (ev.key === "Enter" || ev.key === " ") {
+                    ev.preventDefault();
+                    setSelectedTypeId(t.id);
+                    setDrawerOpen(true);
+                  }
                 }}
                 style={{
                   display: "flex",
@@ -704,7 +737,10 @@ export default function OntologyPage() {
               selectedTypeId={selectedTypeId}
               onSelect={setSelectedTypeId}
               onPositionsChange={(positions) => {
-                void ontoLayoutSave(positions).catch(() => undefined);
+                // 布局回存失败不该打断拖拽（图谱仍按内存里的坐标显示），但要留痕
+                void ontoLayoutSave(positions).catch((e) => {
+                  console.warn("[kb] 图谱布局回存失败（可忽略，下次拖拽会再存一次）", e);
+                });
               }}
             />
           ) : selectedType ? (

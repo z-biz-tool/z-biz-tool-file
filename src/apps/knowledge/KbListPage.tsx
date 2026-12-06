@@ -34,7 +34,8 @@ export default function KbListPage({
 }) {
   const { message: msgApi, modal } = AntdApp.useApp();
   const [bases, setBases] = useState<KbSummary[]>([]);
-  const [loading, setLoading] = useState(false);
+  // 首帧必须是「加载中」：false 会先渲染「还没有知识库」再闪成有数据
+  const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<KbSummary | null>(null);
   const [createForm] = Form.useForm<{ name: string; description?: string }>();
@@ -91,7 +92,7 @@ export default function KbListPage({
       content: `将删除其中的 ${kb.material_count} 条资料（含已拷入的原件与解析稿）。源文件不受影响。`,
       okText: "删除",
       okButtonProps: { danger: true },
-      autoFocusButton: "cancel",
+      focusable: { autoFocusButton: "cancel" },
       onOk: async () => {
         try {
           await kbBaseDelete(kb.id);
@@ -170,7 +171,18 @@ export default function KbListPage({
                 key={kb.id}
                 size="small"
                 hoverable
+                role="button"
+                tabIndex={0}
+                aria-label={`打开知识库 ${kb.name}`}
                 onClick={() => onOpen(kb)}
+                onKeyDown={(e) => {
+                  // 只认自己身上的按键：卡片右上角还有「更多」菜单，不能被卡片抢走
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onOpen(kb);
+                  }
+                }}
                 styles={{ body: { padding: "12px 14px" } }}
                 title={
                   <span style={{ display: "flex", alignItems: "center", gap: 8, overflow: "hidden" }}>

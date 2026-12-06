@@ -5,10 +5,12 @@
  * 逐个来会把列表拖住好几秒，而其中大半封面本来就缺失。这里用「格式色块 + 书名
  * 首字」当占位 —— 加载成本为零、不会失败，浏览时靠颜色和首字就能定位。
  */
-import { Dropdown, Empty, Progress, Rate, Skeleton, theme, Tooltip, Typography } from "antd";
+import { Button, Dropdown, Progress, Rate, theme, Tooltip, Typography } from "antd";
 import type { MenuProps } from "antd";
+import { MoreOutlined } from "@ant-design/icons";
 import type { LibraryEntry } from "../libraryClient";
 import { formatLabel, progressText, readStatusOf, resolveReaderKind, STATUS_LABEL } from "../facets";
+import { EmptyState, LoadingState } from "../../../_shared";
 
 const { Text } = Typography;
 
@@ -30,6 +32,8 @@ interface Props {
   viewMode: "grid" | "list";
   /** 当前是否停在某个图书集里 —— 只有这时才给"从本集移除" */
   currentCollectionId?: string;
+  /** 当前查询是否带筛选（搜索词 / 左侧归纳）—— 空态要分「馆藏是空的」和「筛选没命中」 */
+  hasFilter?: boolean;
   onSelect: (e: LibraryEntry) => void;
   onAction: (action: BookAction, e: LibraryEntry) => void;
 }
@@ -127,36 +131,43 @@ export default function BookList({
   selectedId,
   viewMode,
   currentCollectionId,
+  hasFilter = false,
   onSelect,
   onAction,
 }: Props) {
   const { token } = theme.useToken();
 
   if (loading) {
-    return (
-      <div style={{ padding: 16 }}>
-        <Skeleton active paragraph={{ rows: 6 }} />
-      </div>
-    );
+    return <LoadingState tip="正在读取书目…" />;
   }
 
   if (entries.length === 0) {
-    return (
-      <div style={{ padding: 48 }}>
-        <Empty
-          description={
-            <span>
-              这里还没有书。
-              <br />
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                可以「添加扫描目录」把已有的书收进来，或者在文件管理里右键任意文件「加入图书集」
-              </Text>
-            </span>
-          }
-        />
-      </div>
+    return hasFilter ? (
+      <EmptyState
+        title="没有匹配的书"
+        description="换个搜索词，或者在左侧换一个归纳条件再试。"
+      />
+    ) : (
+      <EmptyState
+        title="这里还没有书"
+        description="可以「添加扫描目录」把已有的书收进来，或者在文件管理里右键任意文件「加入图书集」。"
+      />
     );
   }
+
+  /** 每行都要有一个**可见**的「更多」入口：只靠右键的话键盘与触控板用户拿不到这些动作 */
+  const moreButton = (e: LibraryEntry) => (
+    <span onClick={(ev) => ev.stopPropagation()}>
+      <Dropdown trigger={["click"]} menu={buildMenu(e, currentCollectionId, onAction)}>
+        <Button
+          type="text"
+          size="small"
+          icon={<MoreOutlined />}
+          aria-label={`${e.title} 更多操作`}
+        />
+      </Dropdown>
+    </span>
+  );
 
   if (viewMode === "list") {
     return (
@@ -197,7 +208,7 @@ export default function BookList({
                     flexShrink: 0,
                     width: 26,
                     height: 34,
-                    borderRadius: 3,
+                    borderRadius: token.borderRadiusSM,
                     background: formatColor(fmt),
                     color: "#fff",
                     fontSize: 10,
@@ -239,6 +250,7 @@ export default function BookList({
                     {progressText(e)}
                   </Text>
                 </div>
+                {moreButton(e)}
               </div>
             </Dropdown>
           );
@@ -320,7 +332,7 @@ export default function BookList({
                     fontSize: 10,
                     color: "#fff",
                     background: "rgba(0,0,0,0.32)",
-                    borderRadius: 3,
+                    borderRadius: token.borderRadiusSM,
                     padding: "1px 5px",
                     letterSpacing: 0.3,
                   }}
@@ -344,7 +356,7 @@ export default function BookList({
                       fontSize: 10,
                       color: "#fff",
                       background: status === "finished" ? "rgba(56,158,13,0.85)" : "rgba(0,0,0,0.45)",
-                      borderRadius: 3,
+                      borderRadius: token.borderRadiusSM,
                       padding: "1px 5px",
                     }}
                   >
@@ -370,6 +382,9 @@ export default function BookList({
                   </Text>
                 </div>
               </Tooltip>
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 2 }}>
+                {moreButton(e)}
+              </div>
             </div>
           </Dropdown>
         );

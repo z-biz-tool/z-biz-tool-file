@@ -88,7 +88,11 @@ export default function AddMaterialModal({
       .catch((e) => msgApi.error(`加载目录失败: ${e}`));
     kbConfigGet()
       .then(setConfig)
-      .catch(() => setConfig(null));
+      .catch((e) => {
+        // 读不到配置只是「语雀页签退化成本地提示」，不该弹错打断导入；但要留痕
+        console.warn("[kb] 读取知识库配置失败（可忽略，语雀通道会提示未配置）", e);
+        setConfig(null);
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, kbId, defaultCategoryId]);
 

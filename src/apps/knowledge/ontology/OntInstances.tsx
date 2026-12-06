@@ -18,6 +18,7 @@ import {
   Typography,
 } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
+import { ErrorState } from "../../../_shared";
 import {
   ontoInstanceDelete,
   ontoInstanceList,
@@ -62,6 +63,7 @@ export default function OntInstances({
   const [page, setPage] = useState(0);
   const [keyword, setKeyword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<OntInstance | "new" | null>(null);
   const [detail, setDetail] = useState<OntInstance | null>(null);
   const [form] = Form.useForm();
@@ -73,6 +75,13 @@ export default function OntInstances({
       const res = await ontoInstanceList(type.id, kw, p, pageSize);
       setItems(res.items);
       setTotal(res.total);
+      setLoadError(null);
+    } catch (e) {
+      // 之前只有 try/finally：后端挂了就永远停在「加载中/空表」，用户无从知道出了什么事
+      console.warn("[kb] 读取实例列表失败", e);
+      setItems([]);
+      setTotal(0);
+      setLoadError(String(e));
     } finally {
       setLoading(false);
     }
@@ -90,10 +99,16 @@ export default function OntInstances({
     onConsumedFocus?.();
     const found = items.find((i) => i.id === focusInstanceId);
     if (found) setDetail(found);
-    else void ontoInstanceList(type.id, "", 0, 500).then((res) => {
-      const hit = res.items.find((i) => i.id === focusInstanceId);
-      if (hit) setDetail(hit);
-    });
+    else
+      void ontoInstanceList(type.id, "", 0, 500)
+        .then((res) => {
+          const hit = res.items.find((i) => i.id === focusInstanceId);
+          if (hit) setDetail(hit);
+        })
+        .catch((e) => {
+          // 跳转定位失败只是打不开详情，不该把整个页签糊成错误页
+          console.warn("[kb] 定位实例失败（可忽略，只是没打开详情）", e);
+        });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusInstanceId]);
 
@@ -103,7 +118,13 @@ export default function OntInstances({
   }
 
   async function submitEditor() {
-    const values = await form.validateFields();
+    // 校验失败时 antd 已自己标红；这里必须吞掉，否则 onOk 里会变成未处理拒绝
+    let values: Record<string, unknown>;
+    try {
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
     const name = (values.name as string || "").trim();
     if (!name) return;
     const properties: Record<string, unknown> = {};
@@ -132,7 +153,19 @@ export default function OntInstances({
         dataIndex: "name",
         width: 220,
         render: (v: string, row: OntInstance) => (
-          <a onClick={() => setDetail(row)}>{v}</a>
+          <a
+            role="button"
+            tabIndex={0}
+            onClick={() => setDetail(row)}
+            onKeyDown={(ev) => {
+              if (ev.key === "Enter" || ev.key === " ") {
+                ev.preventDefault();
+                setDetail(row);
+              }
+            }}
+          >
+            {v}
+          </a>
         ),
       },
       ...type.properties.map((p) => ({
@@ -217,28 +250,32 @@ export default function OntInstances({
         </Button>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-        <Table
-          size="small"
-          rowKey="id"
-          loading={loading}
-          columns={columns}
-          dataSource={items}
-          pagination={{
-            current: page + 1,
-            pageSize,
-            total,
-            showSizeChanger: false,
-            onChange: (p) => {
-              setPage(p - 1);
-              void reload(p - 1);
-            },
-          }}
-          locale={{
-            emptyText: (
-              <Empty description={keyword ? "没有匹配的实例" : "还没有实例，点右上角新建"} />
-            ),
-          }}
-        />
+        {loadError ? (
+          <ErrorState message={`读取实例失败：${loadError}`} onRetry={() => void reload()} />
+        ) : (
+          <Table
+            size="small"
+            rowKey="id"
+            loading={loading}
+            columns={columns}
+            dataSource={items}
+            pagination={{
+              current: page + 1,
+              pageSize,
+              total,
+              showSizeChanger: false,
+              onChange: (p) => {
+                setPage(p - 1);
+                void reload(p - 1);
+              },
+            }}
+            locale={{
+              emptyText: (
+                <Empty description={keyword ? "没有匹配的实例" : "还没有实例，点右上角新建"} />
+              ),
+            }}
+          />
+        )}
       </div>
 
       <Modal
@@ -316,7 +353,13 @@ function InstanceDetail({
   const typeById = useMemo(() => new Map(types.map((t) => [t.id, t])), [types]);
 
   async function reloadLinks() {
-    setLinks(await ontoLinksOf(instance.id));
+    try {
+      setLinks(await ontoLinksOf(instance.id));
+    } catch (e) {
+      // 关系读不到不该关掉详情（属性还在），但要留痕
+      console.warn("[kb] 读取实例关系失败", e);
+      msgApi.error(`读取关系失败: ${e}`);
+    }
   }
 
   useEffect(() => {
@@ -337,17 +380,29 @@ function InstanceDetail({
     }
     const peerTypeId = edge.src_type === type.id ? edge.dst_type : edge.src_type;
     const peerType = typeById.get(peerTypeId);
-    const res = await ontoInstanceList(peerTypeId, "", 0, 200);
-    setPeerOptions(
-      res.items.map((i) => ({
-        label: `${i.name}${peerType ? `（${peerType.display_name || peerType.name}）` : ""}`,
-        value: i.id,
-      })),
-    );
+    try {
+      const res = await ontoInstanceList(peerTypeId, "", 0, 200);
+      setPeerOptions(
+        res.items.map((i) => ({
+          label: `${i.name}${peerType ? `（${peerType.display_name || peerType.name}）` : ""}`,
+          value: i.id,
+        })),
+      );
+    } catch (e) {
+      // 之前是裸 await：对端列表拉不到时整个「建立关系」表单静默卡死在空下拉里
+      console.warn("[kb] 读取对端实例失败", e);
+      msgApi.error(`读取对端实例失败: ${e}`);
+      setPeerOptions([]);
+    }
   }
 
   async function submitLink() {
-    const values = await addForm.validateFields();
+    let values: { edgeId: string; peer: string };
+    try {
+      values = await addForm.validateFields();
+    } catch {
+      return;
+    }
     const edge = edges.find((e) => e.id === values.edgeId);
     if (!edge) return;
     const asSrc = edge.src_type === type.id;
@@ -475,9 +530,15 @@ function InstanceDetail({
                     okText="删除"
                     okButtonProps={{ danger: true }}
                     onConfirm={async () => {
-                      await ontoLinkDelete(row.id);
-                      await reloadLinks();
-                      onChanged();
+                      // Popconfirm 同样会把 onConfirm 的拒绝重新抛出 —— 只 toast，不 throw
+                      try {
+                        await ontoLinkDelete(row.id);
+                        await reloadLinks();
+                        onChanged();
+                      } catch (e) {
+                        console.warn("[kb] 删除关系实例失败", e);
+                        msgApi.error(`删除关系失败: ${e}`);
+                      }
                     }}
                   >
                     <Button size="small" type="link" danger>

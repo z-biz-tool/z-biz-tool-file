@@ -286,7 +286,11 @@ export default function OntGraph({
             key={t.id}
             transform={`translate(${p[0]}, ${p[1]})`}
             opacity={dim ? 0.4 : 1}
-            style={{ cursor: "pointer" }}
+            role="button"
+            tabIndex={0}
+            aria-label={`对象类型 ${t.display_name || t.name}，${t.instance_count} 个实例`}
+            aria-pressed={selected}
+            style={{ cursor: "pointer", outline: "none" }}
             onPointerDown={(ev) => {
               ev.stopPropagation();
               const [x, y] = clientToSvg(ev.clientX, ev.clientY);
@@ -296,18 +300,25 @@ export default function OntGraph({
               ev.stopPropagation();
               onSelect(selected ? null : t.id);
             }}
+            onKeyDown={(ev) => {
+              if (ev.key === "Enter" || ev.key === " ") {
+                ev.preventDefault();
+                ev.stopPropagation();
+                onSelect(selected ? null : t.id);
+              }
+            }}
           >
             <rect
               x={-NODE_W / 2}
               y={-NODE_H / 2}
               width={NODE_W}
               height={NODE_H}
-              rx={10}
+              rx={12}
               fill="var(--ant-color-bg-container)"
               stroke={selected ? color : "var(--ant-color-border-secondary)"}
               strokeWidth={selected ? 2.5 : 1.2}
             />
-            <rect x={-NODE_W / 2} y={-NODE_H / 2} width={6} height={NODE_H} rx={3} fill={color} />
+            <rect x={-NODE_W / 2} y={-NODE_H / 2} width={6} height={NODE_H} rx={6} fill={color} />
             <text
               x={-NODE_W / 2 + 14}
               y={-4}

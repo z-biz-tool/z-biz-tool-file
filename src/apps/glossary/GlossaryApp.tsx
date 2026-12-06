@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Tabs,
   Input,
@@ -87,11 +87,12 @@ const { Text } = Typography;
  *   - 导出名 GlossayApp，由 file 的 App.tsx 懒加载（不在首屏）。
  */
 export default function GlossayApp() {
-  const { message: msgApi } = AntdApp.useApp();
+  const { message: msgApi, modal } = AntdApp.useApp();
 
   // ── 词条列表页签状态 ──
   const [terms, setTerms] = useState<GlossaryTermView[]>([]);
-  const [loadingTerms, setLoadingTerms] = useState(false);
+  // 首帧必须是「加载中」：false 会让列表先渲染空态再闪成有数据
+  const [loadingTerms, setLoadingTerms] = useState(true);
   const [query, setQuery] = useState("");
   const [tagFilter, setTagFilter] = useState<string[]>([]);
   const [tagCounts, setTagCounts] = useState<Record<string, number>>({});
@@ -108,6 +109,8 @@ export default function GlossayApp() {
   const [fileQuery, setFileQuery] = useState("");
   const [fileResults, setFileResults] = useState<ContentIndexItem[]>([]);
   const [fileSearching, setFileSearching] = useState(false);
+  // 「还没搜过」和「搜了没结果」是两件事，空态文案要分开
+  const [fileSearched, setFileSearched] = useState(false);
   const [fileStats, setFileStats] = useState<{ total_files: number } | null>(null);
 
   useEffect(() => {
@@ -123,10 +126,23 @@ export default function GlossayApp() {
     }
   }
 
+  // 搜索防抖：每敲一个字符都发一次后端检索，词条多了会明显卡（同仓 library 是 250ms）
+  const debounceRef = useRef<number | null>(null);
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  useEffect(() => {
+    if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    debounceRef.current = window.setTimeout(() => setDebouncedQuery(query), 250);
+    return () => {
+      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    };
+  }, [query]);
+
   async function refreshTerms() {
     setLoadingTerms(true);
     try {
-      const data = query.trim() ? await glossarySearch(query.trim(), 100) : await glossaryList();
+      const data = debouncedQuery.trim()
+        ? await glossarySearch(debouncedQuery.trim(), 100)
+        : await glossaryList();
       setTerms(data);
     } catch (e) {
       msgApi.error("读取词条失败：" + String(e));
@@ -138,7 +154,7 @@ export default function GlossayApp() {
   useEffect(() => {
     refreshTerms();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+  }, [debouncedQuery]);
 
   const visibleTerms = useMemo(() => {
     if (!tagFilter.length) return terms;
@@ -158,9 +174,15 @@ export default function GlossayApp() {
   };
 
   async function submitEditor() {
+    // 表单校验失败时 antd 会自己标红，这里直接返回，不当作保存失败
+    let values: { term?: string; content?: string; tags?: string[] };
     try {
-      const values = await form.validateFields();
-      const saved = await glossaryUpsert({
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
+    try {
+      await glossaryUpsert({
         id: editing?.id,
         term: (values.term ?? "").trim(),
         content: values.content ?? "",
@@ -169,23 +191,31 @@ export default function GlossayApp() {
       msgApi.success(editing ? "词条已更新" : "词条已添加");
       setEditorOpen(false);
       await Promise.all([refreshTerms(), refreshStats()]);
-      void saved;
     } catch (e) {
-      // 表单校验错误会直接 throw，这里不弹
-      if (String(e).includes("词条名")) {
-        msgApi.error(String(e));
-      }
+      // 后端失败必须让用户看见：弹窗保持打开，改完可以重试
+      msgApi.error("保存失败：" + String(e));
     }
   }
 
-  async function removeTerm(t: GlossaryTermView) {
-    try {
-      await glossaryRemove(t.id);
-      msgApi.success("已删除「" + t.term + "」");
-      await Promise.all([refreshTerms(), refreshStats()]);
-    } catch (e) {
-      msgApi.error("删除失败：" + String(e));
-    }
+  function confirmRemoveTerm(t: GlossaryTermView) {
+    modal.confirm({
+      title: `删除词条「${t.term}」？`,
+      content: "释义与标签一并删除，不能恢复。",
+      okText: "删除",
+      cancelText: "取消",
+      okButtonProps: { danger: true },
+      focusable: { autoFocusButton: "cancel" },
+      onOk: async () => {
+        try {
+          await glossaryRemove(t.id);
+          msgApi.success("已删除「" + t.term + "」");
+          await Promise.all([refreshTerms(), refreshStats()]);
+        } catch (e) {
+          // antd v6 会把 onOk 的拒绝重新抛出成未处理拒绝 —— 只 toast，不 throw
+          msgApi.error("删除失败：" + String(e));
+        }
+      },
+    });
   }
 
   async function ask() {
@@ -220,6 +250,7 @@ export default function GlossayApp() {
       msgApi.error("检索失败：" + String(e));
     } finally {
       setFileSearching(false);
+      setFileSearched(true);
     }
   }
 
@@ -277,6 +308,9 @@ export default function GlossayApp() {
                     {allTags.map((tag) => (
                       <Tag
                         key={tag}
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={tagFilter.includes(tag)}
                         color={tagFilter.includes(tag) ? "blue" : "default"}
                         style={{ cursor: "pointer" }}
                         onClick={() =>
@@ -286,6 +320,16 @@ export default function GlossayApp() {
                               : [...prev, tag]
                           )
                         }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setTagFilter((prev) =>
+                              prev.includes(tag)
+                                ? prev.filter((t) => t !== tag)
+                                : [...prev, tag]
+                            );
+                          }
+                        }}
                       >
                         {tag} · {tagCounts[tag]}
                       </Tag>
@@ -298,7 +342,13 @@ export default function GlossayApp() {
                     <Spin />
                   </div>
                 ) : visibleTerms.length === 0 ? (
-                  <Empty description={query ? "没有匹配的词条" : "词库还是空的，点「新增词条」开始沉淀"} />
+                  <Empty
+                    description={
+                      query || tagFilter.length > 0
+                        ? "没有匹配的词条"
+                        : "词库还是空的，点「新增词条」开始沉淀"
+                    }
+                  />
                 ) : (
                   <List
                     split
@@ -322,7 +372,7 @@ export default function GlossayApp() {
                               danger
                               icon={<DeleteOutlined />}
                               aria-label={`删除 ${t.term}`}
-                              onClick={() => removeTerm(t)}
+                              onClick={() => confirmRemoveTerm(t)}
                             />
                           </Tooltip>,
                         ]}
@@ -479,7 +529,13 @@ export default function GlossayApp() {
                     <Spin />
                   </div>
                 ) : fileResults.length === 0 ? (
-                  <Empty description="输入关键词检索已索引文件的正文内容" />
+                  <Empty
+                    description={
+                      fileSearched
+                        ? "没有匹配的文件，换个关键词试试"
+                        : "输入关键词检索已索引文件的正文内容"
+                    }
+                  />
                 ) : (
                   <List
                     size="small"
@@ -523,7 +579,7 @@ export default function GlossayApp() {
         onCancel={() => setEditorOpen(false)}
         okText="保存"
         cancelText="取消"
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={form} layout="vertical" autoComplete="off">
           <Form.Item

@@ -16,6 +16,7 @@ import {
 import { SendOutlined } from "@ant-design/icons";
 import MDEditor from "@uiw/react-md-editor";
 import { kbAsk, type AskResult, type Citation } from "./api";
+import { useTheme } from "../../_shared";
 
 const { Text } = Typography;
 
@@ -33,6 +34,8 @@ export default function AssistantView({
   onOpenMaterial: (materialId: string) => void;
 }) {
   const { message: msgApi } = AntdApp.useApp();
+  // MDEditor 的配色只认 data-color-mode：写死 light 会让 AI 回答在暗色下仍是一块白底
+  const { mode } = useTheme();
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
@@ -96,7 +99,7 @@ export default function AssistantView({
                 </div>
               ) : (
                 <div key={i} style={{ maxWidth: "92%" }}>
-                  <div data-color-mode="light" style={{ fontSize: 13 }}>
+                  <div data-color-mode={mode} style={{ fontSize: 13 }}>
                     <MDEditor.Markdown source={turn.content} style={{ background: "transparent" }} />
                   </div>
                 </div>

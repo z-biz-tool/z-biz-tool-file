@@ -85,15 +85,16 @@ export default function KbWorkspace({
       onOk: async () => {
         if (!name.trim()) {
           msgApi.warning("名称不能为空");
-          return Promise.reject();
+          return;
         }
         try {
           const next = await kbBaseRename(kb.id, name.trim(), description);
           onKbChange({ ...kb, ...next });
           msgApi.success("已重命名");
         } catch (e) {
+          // 注意：这里**不能** return Promise.reject() —— antd v6 会把 onOk 的
+          // 拒绝重新抛出，变成未处理的 Promise 拒绝（曾经把整个窗口糊成错误页）。
           msgApi.error(`${e}`);
-          return Promise.reject();
         }
       },
     });
@@ -105,15 +106,15 @@ export default function KbWorkspace({
       content: `将删除其中的 ${stats.material} 条资料（含已拷入的原件与解析稿）。源文件不受影响。`,
       okText: "删除",
       okButtonProps: { danger: true },
-      autoFocusButton: "cancel",
+      focusable: { autoFocusButton: "cancel" },
       onOk: async () => {
         try {
           await kbBaseDelete(kb.id);
           msgApi.success("知识库已删除");
           onBack();
         } catch (e) {
+          // 同上：只 toast，不 reject
           msgApi.error(`${e}`);
-          return Promise.reject();
         }
       },
     });
@@ -180,12 +181,11 @@ export default function KbWorkspace({
       </div>
 
       <div style={{ flex: 1, minHeight: 0, padding: "4px 14px 14px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <Tabs
-            activeKey={tab}
-            onChange={(k) => setTab(k as WorkspaceTab)}
-            style={{ flex: 1, minWidth: 0 }}
-            items={[
+        <Tabs
+          activeKey={tab}
+          onChange={(k) => setTab(k as WorkspaceTab)}
+          style={{ flex: 1, minWidth: 0 }}
+          items={[
               {
                 key: "materials",
                 label: (
@@ -226,10 +226,6 @@ export default function KbWorkspace({
               },
             ]}
           />
-          <Button icon={<SettingOutlined />} onClick={() => setSettingsOpen(true)}>
-            设置
-          </Button>
-        </div>
       </div>
 
       <SettingsModal

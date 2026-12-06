@@ -80,7 +80,7 @@ export default function FacetSidebar({ facets, view, onView, onNewCollection }: 
                       display: "inline-block",
                       width: 8,
                       height: 8,
-                      borderRadius: 2,
+                      borderRadius: token.borderRadiusSM,
                       background: c.color,
                       marginRight: 6,
                     }}
@@ -117,7 +117,7 @@ export default function FacetSidebar({ facets, view, onView, onNewCollection }: 
     }
 
     return out;
-  }, [facets, onView, onNewCollection, token.colorTextTertiary]);
+  }, [facets, onView, onNewCollection, token.colorTextTertiary, token.borderRadiusSM]);
 
   return (
     <div

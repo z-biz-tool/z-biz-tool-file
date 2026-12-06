@@ -42,6 +42,7 @@ import {
   parserLabel,
   SOURCE_TYPE_LABEL,
 } from "./tree";
+import { useTheme } from "../../_shared";
 
 const { Text, Title } = Typography;
 
@@ -53,6 +54,8 @@ export default function MaterialDetail({
   onChanged: () => void;
 }) {
   const { message: msgApi } = AntdApp.useApp();
+  // MDEditor 的配色只认 data-color-mode：写死 light 会让解析稿在暗色下仍是一块白底
+  const { mode } = useTheme();
   const [detail, setDetail] = useState<MaterialDetailData | null>(null);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
@@ -274,17 +277,30 @@ export default function MaterialDetail({
                         </Button>
                       </>
                     ) : (
-                      <Button
-                        size="small"
-                        icon={<EditOutlined />}
-                        onClick={() => {
-                          setDraft(detail.draft ?? "");
-                          setEditing(true);
-                        }}
-                        disabled={detail.parse_status === "pending" || parsing}
+                      <Tooltip
+                        title={
+                          parsing
+                            ? "解析进行中，完成后才能编辑"
+                            : detail.parse_status === "pending"
+                              ? "还没有解析稿，先点「解析」"
+                              : undefined
+                        }
                       >
-                        编辑
-                      </Button>
+                        {/* disabled 的 button 不派发鼠标事件，Tooltip 挂在 span 上才出得来 */}
+                        <span>
+                          <Button
+                            size="small"
+                            icon={<EditOutlined />}
+                            onClick={() => {
+                              setDraft(detail.draft ?? "");
+                              setEditing(true);
+                            }}
+                            disabled={detail.parse_status === "pending" || parsing}
+                          >
+                            编辑
+                          </Button>
+                        </span>
+                      </Tooltip>
                     )}
                   </div>
                   <div
@@ -311,7 +327,7 @@ export default function MaterialDetail({
                         </Button>
                       </Empty>
                     ) : editing ? (
-                      <div data-color-mode="light">
+                      <div data-color-mode={mode}>
                         <MDEditor
                           value={draft}
                           onChange={(v) => setDraft(v ?? "")}
@@ -321,7 +337,7 @@ export default function MaterialDetail({
                         />
                       </div>
                     ) : detail.draft ? (
-                      <div data-color-mode="light">
+                      <div data-color-mode={mode}>
                         <MDEditor.Markdown
                           source={detail.draft}
                           style={{ background: "transparent" }}

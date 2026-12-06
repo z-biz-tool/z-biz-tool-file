@@ -1,10 +1,11 @@
 // 资料工作台：左侧目录 + 条目混排树（状态徽标、右键菜单），右侧条目详情。
 // 解析是后台任务 —— 有条目处于「解析中」时按 2.5s 轮询物料列表驱动徽标变化
 // （对应 future-brain 的异步任务 + 前端轮询模型）。
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   App as AntdApp,
   Button,
+  Dropdown,
   Empty,
   Input,
   Space,
@@ -14,6 +15,7 @@ import {
   Tree,
   Typography,
 } from "antd";
+import type { MenuProps } from "antd";
 import type { DataNode } from "antd/es/tree";
 import {
   ApiOutlined,
@@ -71,10 +73,10 @@ const TYPE_ICON: Record<EntryType, React.ReactNode> = {
   json: <ApiOutlined />,
 };
 
-type CtxMenu =
-  | { x: number; y: number; kind: "root" }
-  | { x: number; y: number; kind: "category"; categoryId: string }
-  | { x: number; y: number; kind: "material"; material: KbMaterial };
+type CtxTarget =
+  | { kind: "root" }
+  | { kind: "category"; categoryId: string }
+  | { kind: "material"; material: KbMaterial };
 
 export default function MaterialsView({
   kb,
@@ -98,9 +100,11 @@ export default function MaterialsView({
   const [filter, setFilter] = useState("");
   const [addOpen, setAddOpen] = useState(false);
   const [importTarget, setImportTarget] = useState<string | null>(null);
-  const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null);
+  // 右键菜单交给 antd Dropdown：自己画的 fixed 遮罩既没有 role=menu、也关不掉 Esc，
+  // 坐标还容易和遮罩的定位基准对不上。
+  const [ctxTarget, setCtxTarget] = useState<CtxTarget | null>(null);
+  const [ctxOpen, setCtxOpen] = useState(false);
   const [prompt, setPrompt] = useState<PromptState | null>(null);
-  const treeWrapRef = useRef<HTMLDivElement | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -282,7 +286,7 @@ export default function MaterialsView({
       content: "将同时删除已拷入的原件副本与解析稿。源文件不受影响。",
       okText: "删除",
       okButtonProps: { danger: true },
-      autoFocusButton: "cancel",
+      focusable: { autoFocusButton: "cancel" },
       onOk: async () => {
         try {
           await kbMaterialDelete(material.id);
@@ -333,7 +337,7 @@ export default function MaterialsView({
       content: `子目录将一并删除，目录下的 ${count} 条资料会移入「未分类」（内容不丢）。`,
       okText: "删除",
       okButtonProps: { danger: true },
-      autoFocusButton: "cancel",
+      focusable: { autoFocusButton: "cancel" },
       onOk: async () => {
         try {
           await kbCategoryDelete(kb.id, category.id);
@@ -386,36 +390,114 @@ export default function MaterialsView({
     }
   }
 
-  function onCtxClick(key: string) {
-    if (!ctxMenu) return;
-    const menu = ctxMenu;
-    setCtxMenu(null);
-    if (menu.kind === "category") {
-      const node = findNode(model.roots, menu.categoryId);
-      if (!node) return;
-      if (key === "new-sub") promptNewCategory(node.category.id);
-      if (key === "add-material") {
-        setImportTarget(node.category.id);
-        setAddOpen(true);
-      }
-      if (key === "rename") promptRenameCategory(node.category);
-      if (key === "delete") handleDeleteCategory(node.category, node.count);
-      if (key === "bind-local") void bindLocalFolder(node.category);
-      if (key === "sync-local") void syncLocalDir(node.category);
-      if (key === "unbind-local") void unbindLocalFolder(node.category);
-      return;
+  /** 右键菜单的条目：跟着「右键点的是哪个节点」走，交给 antd Dropdown 渲染 */
+  const ctxItems = useMemo<MenuProps["items"]>(() => {
+    if (!ctxTarget) return [];
+    if (ctxTarget.kind === "category") {
+      const node = findNode(model.roots, ctxTarget.categoryId);
+      if (!node) return [];
+      const category = node.category;
+      const bound = category.local_path;
+      return [
+        {
+          key: "new-sub",
+          icon: <FolderAddOutlined />,
+          label: "新建子目录",
+          onClick: () => promptNewCategory(category.id),
+        },
+        {
+          key: "add-material",
+          icon: <PlusOutlined />,
+          label: "导入到此目录",
+          onClick: () => {
+            setImportTarget(category.id);
+            setAddOpen(true);
+          },
+        },
+        { type: "divider" as const },
+        ...(bound
+          ? [
+              {
+                key: "sync-local",
+                icon: <SyncOutlined />,
+                label: "同步此目录",
+                onClick: () => void syncLocalDir(category),
+              },
+              {
+                key: "bind-local",
+                icon: <FolderOpenOutlined />,
+                label: "更换本地文件夹",
+                onClick: () => void bindLocalFolder(category),
+              },
+              {
+                key: "unbind-local",
+                icon: <DeleteOutlined />,
+                label: "解除本地绑定",
+                onClick: () => void unbindLocalFolder(category),
+              },
+            ]
+          : [
+              {
+                key: "bind-local",
+                icon: <FolderOpenOutlined />,
+                label: "绑定本地文件夹",
+                onClick: () => void bindLocalFolder(category),
+              },
+            ]),
+        { type: "divider" as const },
+        {
+          key: "rename",
+          icon: <EditOutlined />,
+          label: "重命名",
+          onClick: () => promptRenameCategory(category),
+        },
+        {
+          key: "delete",
+          icon: <DeleteOutlined />,
+          label: "删除目录",
+          danger: true,
+          onClick: () => handleDeleteCategory(category, node.count),
+        },
+      ];
     }
-    if (menu.kind === "material") {
-      if (key === "parse") void handleParse(menu.material);
-      if (key === "delete") handleDeleteMaterial(menu.material);
-      return;
+    if (ctxTarget.kind === "material") {
+      const material = ctxTarget.material;
+      return [
+        {
+          key: "parse",
+          icon: <ReloadOutlined />,
+          label: material.parse_status === "parsed" ? "重新解析" : "解析",
+          onClick: () => void handleParse(material),
+        },
+        { type: "divider" as const },
+        {
+          key: "delete",
+          icon: <DeleteOutlined />,
+          label: "删除条目",
+          danger: true,
+          onClick: () => handleDeleteMaterial(material),
+        },
+      ];
     }
-    if (key === "new-root") promptNewCategory(null);
-    if (key === "add-material") {
-      setImportTarget(null);
-      setAddOpen(true);
-    }
-  }
+    return [
+      {
+        key: "new-root",
+        icon: <FolderAddOutlined />,
+        label: "新建根目录",
+        onClick: () => promptNewCategory(null),
+      },
+      {
+        key: "add-material",
+        icon: <PlusOutlined />,
+        label: "导入资料",
+        onClick: () => {
+          setImportTarget(null);
+          setAddOpen(true);
+        },
+      },
+    ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ctxTarget, model]);
 
   // 首次加载默认展开全部目录（小库全展开更直观；用户手动折叠后不再打扰）
   useEffect(() => {
@@ -436,7 +518,6 @@ export default function MaterialsView({
     <div style={{ height: "100%", display: "flex", gap: 12, minHeight: 0 }}>
       {/* 左：目录/条目混排树 */}
       <div
-        ref={treeWrapRef}
         style={{
           width: 320,
           flexShrink: 0,
@@ -514,118 +595,76 @@ export default function MaterialsView({
               <Spin />
             </div>
           ) : treeData.length === 0 ? (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description="还没有资料"
-              style={{ paddingTop: 40 }}
-            >
-              <Button type="primary" icon={<PlusOutlined />} onClick={() => setAddOpen(true)}>
-                导入第一份资料
-              </Button>
-            </Empty>
+            filter.trim() ? (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="没有匹配的条目"
+                style={{ paddingTop: 40 }}
+              >
+                <Button onClick={() => setFilter("")}>清空过滤</Button>
+              </Empty>
+            ) : (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="还没有资料"
+                style={{ paddingTop: 40 }}
+              >
+                <Button type="primary" icon={<PlusOutlined />} onClick={() => setAddOpen(true)}>
+                  导入第一份资料
+                </Button>
+              </Empty>
+            )
           ) : (
-            <Tree
-              showIcon
-              blockNode
-              treeData={treeData}
-              expandedKeys={expandedKeys}
-              onExpand={(keys) => setExpandedKeys(keys)}
-              selectedKeys={selectedMaterialId ? [`mat:${selectedMaterialId}`] : []}
-              onSelect={(keys) => {
-                const key = String(keys[0] ?? "");
-                if (key.startsWith("mat:")) {
-                  setSelectedMaterialId(key.slice(4));
-                }
+            <Dropdown
+              trigger={["contextMenu"]}
+              open={ctxOpen}
+              // 只处理「关闭」：打开与否由 Tree 的 onRightClick 说了算，
+              // 否则右键点到空白处也会弹出一个没有目标的菜单
+              onOpenChange={(open) => {
+                if (open) return;
+                setCtxOpen(false);
+                setCtxTarget(null);
               }}
-              onRightClick={({ event, node }) => {
-                event.preventDefault();
-                event.stopPropagation();
-                const key = String(node.key);
-                const rect = (event.target as HTMLElement).getBoundingClientRect();
-                const wrapRect = treeWrapRef.current?.getBoundingClientRect();
-                const x = rect.left - (wrapRect?.left ?? 0) + 8;
-                const y = rect.top - (wrapRect?.top ?? 0) + rect.height;
-                if (key.startsWith("cat:")) {
-                  const id = key.slice(4);
-                  if (id === "__unclassified__") {
-                    setCtxMenu({ x, y, kind: "root" });
-                  } else {
-                    setCtxMenu({ x, y, kind: "category", categoryId: id });
+              menu={{ items: ctxItems }}
+            >
+              <Tree
+                showIcon
+                blockNode
+                treeData={treeData}
+                expandedKeys={expandedKeys}
+                onExpand={(keys) => setExpandedKeys(keys)}
+                selectedKeys={selectedMaterialId ? [`mat:${selectedMaterialId}`] : []}
+                onSelect={(keys) => {
+                  const key = String(keys[0] ?? "");
+                  if (key.startsWith("mat:")) {
+                    setSelectedMaterialId(key.slice(4));
                   }
-                } else if (key.startsWith("mat:")) {
-                  const material = materials.find((m) => m.id === key.slice(4));
-                  if (material) setCtxMenu({ x, y, kind: "material", material });
-                }
-              }}
-            />
+                }}
+                onRightClick={({ event, node }) => {
+                  // 只 preventDefault（挡住浏览器菜单）；不能 stopPropagation ——
+                  // 外层 Dropdown 靠冒泡上来的 contextmenu 记住光标位置来定位
+                  event.preventDefault();
+                  const key = String(node.key);
+                  if (key.startsWith("cat:")) {
+                    const id = key.slice(4);
+                    setCtxTarget(
+                      id === "__unclassified__"
+                        ? { kind: "root" }
+                        : { kind: "category", categoryId: id },
+                    );
+                    setCtxOpen(true);
+                  } else if (key.startsWith("mat:")) {
+                    const material = materials.find((m) => m.id === key.slice(4));
+                    if (material) {
+                      setCtxTarget({ kind: "material", material });
+                      setCtxOpen(true);
+                    }
+                  }
+                }}
+              />
+            </Dropdown>
           )}
         </div>
-        {ctxMenu && (
-          <div
-            style={{ position: "fixed", inset: 0, zIndex: 1000 }}
-            onClick={() => setCtxMenu(null)}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              setCtxMenu(null);
-            }}
-          >
-            <div
-              style={{
-                position: "absolute",
-                left: ctxMenu.x,
-                top: ctxMenu.y,
-                background: "var(--ant-color-bg-elevated)",
-                border: "1px solid var(--ant-color-border-secondary)",
-                borderRadius: 8,
-                boxShadow: "var(--ant-box-shadow-secondary)",
-                padding: 4,
-                minWidth: 150,
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {ctxMenu.kind === "category" && (() => {
-                const node = ctxMenu.categoryId ? findNode(model.roots, ctxMenu.categoryId) : null;
-                const bound = node?.category.local_path;
-                return (
-                  <>
-                    <CtxItem icon={<FolderAddOutlined />} label="新建子目录" onClick={() => onCtxClick("new-sub")} />
-                    <CtxItem icon={<PlusOutlined />} label="导入到此目录" onClick={() => onCtxClick("add-material")} />
-                    <CtxDivider />
-                    {bound ? (
-                      <>
-                        <CtxItem icon={<SyncOutlined />} label="同步此目录" onClick={() => onCtxClick("sync-local")} />
-                        <CtxItem icon={<FolderOpenOutlined />} label="更换本地文件夹" onClick={() => onCtxClick("bind-local")} />
-                        <CtxItem icon={<DeleteOutlined />} label="解除本地绑定" onClick={() => onCtxClick("unbind-local")} />
-                      </>
-                    ) : (
-                      <CtxItem icon={<FolderOpenOutlined />} label="绑定本地文件夹" onClick={() => onCtxClick("bind-local")} />
-                    )}
-                    <CtxDivider />
-                    <CtxItem icon={<EditOutlined />} label="重命名" onClick={() => onCtxClick("rename")} />
-                    <CtxItem danger icon={<DeleteOutlined />} label="删除目录" onClick={() => onCtxClick("delete")} />
-                  </>
-                );
-              })()}
-              {ctxMenu.kind === "material" && (
-                <>
-                  <CtxItem
-                    icon={<ReloadOutlined />}
-                    label={ctxMenu.material.parse_status === "parsed" ? "重新解析" : "解析"}
-                    onClick={() => onCtxClick("parse")}
-                  />
-                  <CtxDivider />
-                  <CtxItem danger icon={<DeleteOutlined />} label="删除条目" onClick={() => onCtxClick("delete")} />
-                </>
-              )}
-              {ctxMenu.kind === "root" && (
-                <>
-                  <CtxItem icon={<FolderAddOutlined />} label="新建根目录" onClick={() => onCtxClick("new-root")} />
-                  <CtxItem icon={<PlusOutlined />} label="导入资料" onClick={() => onCtxClick("add-material")} />
-                </>
-              )}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* 右：条目详情 */}
@@ -662,55 +701,6 @@ export default function MaterialsView({
 
       <PromptModal state={prompt} onClose={() => setPrompt(null)} />
     </div>
-  );
-}
-
-function CtxItem({
-  icon,
-  label,
-  danger,
-  onClick,
-}: {
-  icon?: React.ReactNode;
-  label: string;
-  danger?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <div
-      onClick={onClick}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 8,
-        padding: "6px 10px",
-        borderRadius: 6,
-        cursor: "pointer",
-        fontSize: 13,
-        color: danger ? "var(--ant-color-error)" : "var(--ant-color-text)",
-      }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.background = "var(--ant-color-fill-tertiary)";
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.background = "transparent";
-      }}
-    >
-      {icon}
-      {label}
-    </div>
-  );
-}
-
-function CtxDivider() {
-  return (
-    <div
-      style={{
-        height: 1,
-        margin: "4px 6px",
-        background: "var(--ant-color-border-secondary)",
-      }}
-    />
   );
 }
 

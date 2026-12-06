@@ -9,6 +9,7 @@ import {
   Select,
   Space,
   Tag,
+  Tooltip,
   Typography,
 } from "antd";
 import { SearchOutlined } from "@ant-design/icons";
@@ -79,7 +80,16 @@ export default function RetrievalView({
             {hits.map((hit, i) => (
               <div
                 key={`${hit.material_id}-${i}`}
+                role="button"
+                tabIndex={0}
+                aria-label={`打开「${hit.title}」原文`}
                 onClick={() => onOpenMaterial(hit.material_id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onOpenMaterial(hit.material_id);
+                  }
+                }}
                 style={{
                   border: "1px solid var(--ant-color-border-secondary)",
                   borderRadius: 8,
@@ -97,9 +107,13 @@ export default function RetrievalView({
                   <Text strong style={{ fontSize: 13 }}>
                     {hit.title}
                   </Text>
-                  <Tag color="blue" style={{ marginRight: 0 }}>
-                    相关度 {(hit.score * 100).toFixed(0)}%
-                  </Tag>
+                  {/* score 是 score/max_score 归一化出来的相对值，top1 恒为 100%，
+                      不是绝对相关度 —— 文案不能写成「相关度」误导用户 */}
+                  <Tooltip title="命中得分相对本次最高分的比值（最高分恒为 100%），不是绝对相关度">
+                    <Tag color="blue" style={{ marginRight: 0 }}>
+                      相对最高分 {(hit.score * 100).toFixed(0)}%
+                    </Tag>
+                  </Tooltip>
                   <div style={{ flex: 1 }} />
                   {hit.category_path.length > 0 ? (
                     <Text type="secondary" style={{ fontSize: 12 }}>

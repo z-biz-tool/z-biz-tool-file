@@ -3,12 +3,14 @@
  *
  * 颜色是预设色块而不是取色器：图书集是"几本书的分类"，用户在这一步想的是
  * 「给我标成蓝的」，不是调一个 #4A90D9。预设 6 个，够区分又不会选择困难。
+ * 第一个是「墨青」主色（#0f766e），默认选中它 —— 原来默认的 #1677ff 是 antd 默认蓝，
+ * 在墨青设计语言里是残留的异色。
  */
 import { useEffect, useState } from "react";
 import { Input, Modal, Space, theme } from "antd";
 import type { Collection } from "../libraryClient";
 
-const PRESET_COLORS = ["#1677ff", "#389e0d", "#d4380d", "#d48806", "#531dab", "#08979c"];
+const PRESET_COLORS = ["#0f766e", "#389e0d", "#d4380d", "#d48806", "#531dab", "#08979c"];
 
 interface Props {
   open: boolean;
@@ -105,7 +107,7 @@ export default function CollectionDialog({ open, collection, onCancel, onSubmit 
                 style={{
                   width: 22,
                   height: 22,
-                  borderRadius: 5,
+                  borderRadius: token.borderRadiusSM,
                   background: c,
                   border:
                     color === c ? `2px solid ${token.colorText}` : `1px solid ${token.colorBorder}`,

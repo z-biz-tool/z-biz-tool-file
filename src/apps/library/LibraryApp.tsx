@@ -76,7 +76,6 @@ export default function LibraryApp() {
     [facets],
   );
   const currentCollectionId = view.kind === "collection" ? view.id : undefined;
-
   // =============== 取数 ===============
 
   const refreshFacets = useCallback(async () => {
@@ -153,8 +152,9 @@ export default function LibraryApp() {
     const patch = { read_progress: p, last_read_at: Math.floor(Date.now() / 1000) };
     setEntries((list) => list.map((b) => (b.id === entry.id ? { ...b, ...patch } : b)));
     setSelected((s) => (s && s.id === entry.id ? { ...s, ...patch } : s));
-    void libraryApi.setReadProgress(entry.id, p).catch(() => {
+    void libraryApi.setReadProgress(entry.id, p).catch((e) => {
       // 写库失败不打断阅读：阅读器本地另存了一份位置，下次打开照样落回原处
+      console.warn("[library] 回写阅读进度失败（可忽略，阅读器本地另有位置）", e);
     });
   }, []);
 
@@ -168,8 +168,9 @@ export default function LibraryApp() {
         void libraryApi
           .setReadStatus(entry.id, "reading")
           .then(() => refreshFacets())
-          .catch(() => {
+          .catch((e) => {
             // 标记失败不该打断阅读
+            console.warn("[library] 标记「在读」失败（可忽略，不影响阅读）", e);
           });
       }
     },
@@ -211,26 +212,39 @@ export default function LibraryApp() {
           case "remove-from-collection":
             if (!currentCollectionId) break;
             modal.confirm({
-              title: "从本图书集移除？",
-              content: `「${entry.title}」会离开这个集，但它还在图书馆里，文件也不动。`,
+              title: `从本图书集移除「${entry.title}」？`,
+              content: "它会离开这个集，但还在图书馆里，磁盘上的文件也不动。",
               okText: "移除",
               cancelText: "取消",
+              okButtonProps: { danger: true },
+              focusable: { autoFocusButton: "cancel" },
               onOk: async () => {
-                await libraryApi.removeFromCollection([entry.id], currentCollectionId);
-                await reload();
+                // antd v6 会把 onOk 的拒绝重新抛出成未处理拒绝 —— 只 toast，不 throw
+                try {
+                  await libraryApi.removeFromCollection([entry.id], currentCollectionId);
+                  await reload();
+                } catch (e) {
+                  message.error("移除失败: " + String(e));
+                }
               },
             });
             break;
           case "remove-entry":
             modal.confirm({
-              title: "从图书馆移除？",
-              content: `只删掉这条书目记录，「${entry.title}」这个文件还在原处，不会被删除。`,
+              title: `从图书馆移除「${entry.title}」？`,
+              content: "只删掉这条书目记录，文件还在原处，不会被删除。",
               okText: "移除",
               cancelText: "取消",
+              okButtonProps: { danger: true },
+              focusable: { autoFocusButton: "cancel" },
               onOk: async () => {
-                await libraryApi.removeEntry(entry.id);
-                if (selected?.id === entry.id) setSelected(null);
-                await reload();
+                try {
+                  await libraryApi.removeEntry(entry.id);
+                  if (selected?.id === entry.id) setSelected(null);
+                  await reload();
+                } catch (e) {
+                  message.error("移除失败: " + String(e));
+                }
               },
             });
             break;
@@ -274,13 +288,18 @@ export default function LibraryApp() {
       okText: "删除",
       okButtonProps: { danger: true },
       cancelText: "取消",
+      focusable: { autoFocusButton: "cancel" },
       onOk: async () => {
-        await libraryApi.deleteCollection(view.id);
-        setView({ kind: "all" });
-        await reload();
+        try {
+          await libraryApi.deleteCollection(view.id);
+          setView({ kind: "all" });
+          await reload();
+        } catch (e) {
+          message.error("删除失败: " + String(e));
+        }
       },
     });
-  }, [view, collections, modal, reload]);
+  }, [view, collections, modal, message, reload]);
 
   // =============== 收书 ===============
 
@@ -320,6 +339,9 @@ export default function LibraryApp() {
   }, [message, reload]);
 
   // =============== 渲染 ===============
+
+  /** 当前查询是否带筛选条件 —— 空态要分「馆藏是空的」和「筛选没命中」两种说法 */
+  const hasFilter = debouncedSearch.trim() !== "" || view.kind !== "all";
 
   return (
     <div style={{ height: "100%", display: "flex", minWidth: 0 }}>
@@ -432,6 +454,7 @@ export default function LibraryApp() {
             selectedId={selected?.id ?? null}
             viewMode={viewMode}
             currentCollectionId={currentCollectionId}
+            hasFilter={hasFilter}
             onSelect={openEntry}
             onAction={handleAction}
           />
@@ -466,10 +489,14 @@ export default function LibraryApp() {
         onCancel={() => setMetaTarget(null)}
         onSubmit={async (patch) => {
           if (!metaTarget) return;
-          await libraryApi.updateMeta(metaTarget.id, patch);
-          setMetaTarget(null);
-          message.success("已保存");
-          await reload();
+          try {
+            await libraryApi.updateMeta(metaTarget.id, patch);
+            setMetaTarget(null);
+            message.success("已保存");
+            await reload();
+          } catch (e) {
+            message.error("保存失败: " + String(e));
+          }
         }}
       />
     </div>
