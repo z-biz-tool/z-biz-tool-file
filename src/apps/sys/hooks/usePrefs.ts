@@ -13,20 +13,14 @@ import type { AlertConfig, PrefsSnapshot } from "../ipc_contract";
  * key 会让 antd 一个面板都不渲染（内容区仅 67 字符），而陌生 `interval` 会算错
  * "停滞"阈值从而永不报停滞。落盘走同一个 `PREF` 前缀，T5-11 的导入/导出正是从这里
  * 取快照（`prefsSnapshot`）和整份写回（`applyPrefs`），值语义都在 `lib/prefs_file.ts`。
+ *
+ * 主题**不在这里**：全仓只有一个主题真相源（仓级 `_shared/ThemeContext`），
+ * 本板块以前自带一份 `z-biz-sys:v1:dark` + 写 `<html data-theme>`，是第二套真相 ——
+ * 谁最后挂载谁说了算，离开本板块后 `data-theme` 还残留。现在只把仓级的模式
+ * 当**值**传进来（导出快照里的 `darkMode` 字段仍受 Rust 契约锁着，不能删），
+ * 写回时交回给调用方去调仓级的 `setMode`。
  */
-export function usePrefs() {
-  const [darkMode, setDarkMode] = useState(() => {
-    const stored = localStorage.getItem(PREF + "dark");
-    if (stored !== null) return stored === "1";
-    // 本板块第一次被打开：跟随 file 当前的主题。
-    // 不这么做的话，用户在暗色的文件管理里点进「系统监控」，会突然撞上一整屏亮色。
-    // 只看一次（之后写进本板块自己的 PREF），所以用户仍可以在本板块单独切主题 ——
-    // 这条偏好要跟着偏好文件导入导出走（见 lib/prefs_file.ts），不能被 file 覆盖掉。
-    const fileTheme = localStorage.getItem("z-tool-theme");
-    if (fileTheme === "dark") return true;
-    if (fileTheme === "light") return false;
-    return window.matchMedia("(prefers-color-scheme: dark)").matches;
-  });
+export function usePrefs(darkMode: boolean, setDarkMode: (next: boolean) => void) {
   const [intervalMs, setIntervalMs] = useState(() => {
     const saved = Number(localStorage.getItem(PREF + "interval"));
     return INTERVAL_OPTIONS.some((o) => o.value === saved) ? saved : 1000;
@@ -62,7 +56,6 @@ export function usePrefs() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
-        localStorage.setItem(PREF + "dark", darkMode ? "1" : "0");
         localStorage.setItem(PREF + "interval", String(intervalMs));
         localStorage.setItem(PREF + "trendRange", String(trendRange));
         localStorage.setItem(PREF + "paused", paused ? "1" : "0");
@@ -74,7 +67,7 @@ export function usePrefs() {
       }
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [darkMode, intervalMs, trendRange, paused, alertConfig, language]);
+  }, [intervalMs, trendRange, paused, alertConfig, language]);
 
   /**
    * 导出用的当前快照（T5-11）。就是这几项，不含任何路径、进程或主机信息。
@@ -86,20 +79,22 @@ export function usePrefs() {
   );
 
   /**
-   * 整份替换（导入的第二步）。刻意走回同一批 setter：上面的 useEffect 会把五项一起落盘，
+   * 整份替换（导入的第二步）。刻意走回同一批 setter：上面的 useEffect 会把这几项一起落盘，
    * 不存在"界面变了、localStorage 还是旧的"的中间态。告警阈值变了还会由 `useAlerts` 再下发给后端。
+   * 主题那项不在本板块落盘，交回给调用方（仓级 ThemeContext 的 `setMode`）。
    */
-  const applyPrefs = useCallback((next: PrefsSnapshot) => {
-    setDarkMode(next.darkMode);
-    setIntervalMs(next.intervalMs);
-    setTrendRange(next.trendRangeSecs);
-    setActiveTab(next.activeTab);
-    setAlertConfig(next.alert);
-  }, []);
+  const applyPrefs = useCallback(
+    (next: PrefsSnapshot) => {
+      setDarkMode(next.darkMode);
+      setIntervalMs(next.intervalMs);
+      setTrendRange(next.trendRangeSecs);
+      setActiveTab(next.activeTab);
+      setAlertConfig(next.alert);
+    },
+    [setDarkMode]
+  );
 
   return {
-    darkMode,
-    setDarkMode,
     intervalMs,
     setIntervalMs,
     trendRange,

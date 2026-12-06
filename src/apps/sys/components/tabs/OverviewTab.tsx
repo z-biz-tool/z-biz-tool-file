@@ -1,4 +1,4 @@
-import { Button, Col, Row, Segmented, Space, Typography } from "antd";
+import { Button, Col, Row, Segmented, Space, Typography, theme } from "antd";
 import { CloudOutlined, DesktopOutlined, HddOutlined, WifiOutlined } from "@ant-design/icons";
 import { lazy, Suspense, useMemo } from "react";
 import type { AlertEvent, HistoryPoint, MetricsSnapshot, StaticInfo } from "../../ipc_contract";
@@ -59,6 +59,8 @@ export function OverviewTab({
 }) {
   const cpu = snapshot?.cpu;
   const memory = snapshot?.memory;
+  // 曲线颜色不再写死紫色：取仓级「墨青」token，亮暗各一套，且不引入第二套品牌色。
+  const { token } = theme.useToken();
 
   const networkTotal = useMemo(() => {
     if (!snapshot) return { rx: 0, tx: 0, ipv4: null as string | null };
@@ -198,7 +200,7 @@ export function OverviewTab({
             title="CPU 使用率趋势"
             data={cpuRows}
             dataKey="value"
-            color="#667eea"
+            color={token.colorPrimary}
             gradientId="colorCpu"
             yMax={100}
             unitFormatter={(v) => `${v.toFixed(1)}%`}
@@ -211,7 +213,7 @@ export function OverviewTab({
             title="内存使用趋势"
             data={memoryRows}
             dataKey="value"
-            color="#764ba2"
+            color={token.colorInfo}
             yMax={100}
             gradientId="colorMemory"
             unitFormatter={(v) => `${v.toFixed(1)}%`}

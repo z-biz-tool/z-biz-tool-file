@@ -6,6 +6,7 @@ import {
   Progress,
   Row,
   Space,
+  Spin,
   Statistic,
   Table,
   Tag,
@@ -20,6 +21,7 @@ import {
 import type { JunkCategory, JunkReport, ScanProgress } from "../../ipc_contract";
 import { formatBytes } from "../../lib/format";
 import { RISK_LABELS, riskColor } from "../../lib/ui";
+import { EmptyState } from "../../../../_shared";
 
 const { Text } = Typography;
 
@@ -55,11 +57,20 @@ export function CleanupTab({
       ? Math.min(100, Math.round((progress.scannedPaths / progress.totalPaths) * 100))
       : 0;
 
+  // 清理是长任务但后端**没有**进度帧也没有中断通路：这里只给"在删多少"这种
+  // 可观测的量（来自扫描结果里已勾选类别的合计），不编造百分比、不假装能取消。
+  const selectedFiles = (report?.categories ?? [])
+    .filter((c) => selectedIds.includes(c.id))
+    .reduce((sum, c) => sum + c.fileCount, 0);
+  const selectedBytes = (report?.categories ?? [])
+    .filter((c) => selectedIds.includes(c.id))
+    .reduce((sum, c) => sum + c.sizeBytes, 0);
+
   return (
     <Card
       title={
         <Space>
-          <ClearOutlined style={{ color: "#52c41a" }} />
+          <ClearOutlined style={{ color: "var(--ant-color-success)" }} />
           <span>垃圾文件扫描与清理</span>
         </Space>
       }
@@ -92,6 +103,18 @@ export function CleanupTab({
         </Space>
       }
     >
+      {cleaning && (
+        <div style={{ marginBottom: 16 }}>
+          <Space size={8}>
+            <Spin size="small" />
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              正在删除所选 {selectedIds.length} 类、共 {selectedFiles.toLocaleString()} 个文件（预计释放{" "}
+              {formatBytes(selectedBytes)}）。后端不提供逐个进度，也无法中途停止 ——
+              不画进度条是因为没有真实进度可画；详情与结果在确认框里。
+            </Text>
+          </Space>
+        </div>
+      )}
       {scanning && (
         <div style={{ marginBottom: 16 }}>
           <Progress percent={percent} status={cancelRequested ? "exception" : "active"} />
@@ -110,17 +133,16 @@ export function CleanupTab({
         </div>
       )}
       {!report ? (
-        <div
-          style={{
-            textAlign: "center",
-            padding: "60px 0",
-            color: "var(--ant-color-text-secondary)",
-          }}
-        >
-          <ClearOutlined style={{ fontSize: 64, marginBottom: 16 }} />
-          <div style={{ fontSize: 16, marginBottom: 8 }}>点击“扫描垃圾”开始分析</div>
-          <div style={{ fontSize: 12 }}>扫描缓存、临时文件、回收站等；受保护目录会被自动跳过</div>
-        </div>
+        <EmptyState
+          icon={<ClearOutlined style={{ fontSize: 56, color: "var(--ant-color-text-tertiary)" }} />}
+          title="点击“扫描垃圾”开始分析"
+          description="扫描缓存、临时文件、回收站等；受保护目录会被自动跳过。"
+          action={
+            <Button type="primary" icon={<SearchOutlined />} onClick={onScan}>
+              扫描垃圾
+            </Button>
+          }
+        />
       ) : (
         <>
           {report.cancelled && (
@@ -137,7 +159,7 @@ export function CleanupTab({
               <Statistic
                 title="可清理空间"
                 value={formatBytes(report.totalSizeBytes)}
-                styles={{ content: { color: "#52c41a", fontSize: 28 } }}
+                styles={{ content: { color: "var(--ant-color-success)", fontSize: 28 } }}
               />
             </Col>
             <Col span={8}>
@@ -151,7 +173,7 @@ export function CleanupTab({
               <Statistic
                 title="扫描耗时"
                 value={`${report.scanTimeMs} ms`}
-                styles={{ content: { color: "#1890ff" } }}
+                styles={{ content: { color: "var(--ant-color-primary)" } }}
               />
             </Col>
           </Row>
@@ -194,7 +216,9 @@ export function CleanupTab({
                 dataIndex: "sizeBytes",
                 width: 150,
                 render: (size: number) => (
-                  <span style={{ fontWeight: 600, color: "#52c41a" }}>{formatBytes(size)}</span>
+                  <span style={{ fontWeight: 600, color: "var(--ant-color-success)" }}>
+                    {formatBytes(size)}
+                  </span>
                 ),
               },
               {

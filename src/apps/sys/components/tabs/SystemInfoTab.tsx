@@ -1,7 +1,8 @@
-import { Alert, Button, Card, Col, Divider, Row, Space, Statistic, Table, Tag, Typography } from "antd";
+import { Button, Card, Col, Divider, Row, Space, Statistic, Table, Tag, Typography } from "antd";
 import type { MetricsSnapshot, StaticInfo, ThermalReport, ThermalSensor } from "../../ipc_contract";
 import { formatGb, formatUptime, usageColor } from "../../lib/format";
 import { SEVERITY_COLOR, formatSensorLimit, formatSensorValue, severityText } from "../../lib/thermal";
+import { EmptyState, ErrorState, LoadingState } from "../../../../_shared";
 
 const { Text } = Typography;
 
@@ -117,14 +118,11 @@ export function SystemInfoTab({
           </Col>
         </Row>
       ) : staticError ? (
-        <Alert
-          type="warning"
-          showIcon
-          title={`读不到系统信息：${staticError}`}
-          description="实时采集与其它页面不受影响；静态信息只会在后端恢复后出现，这里不会用默认值顶替。"
+        <ErrorState
+          message={`读不到系统信息：${staticError}。实时采集与其它页面不受影响；静态信息只会在后端恢复后出现，这里不会用默认值顶替。`}
         />
       ) : (
-        <Alert type="info" showIcon title="正在读取系统信息…" />
+        <LoadingState tip="正在读取系统信息…" />
       )}
 
       <Divider style={{ margin: "16px 0" }} />
@@ -135,17 +133,15 @@ export function SystemInfoTab({
           重新读取
         </Button>
       </Space>
-      {thermal === null ? (
-        <Alert
-          type="info"
-          showIcon
-          title={thermalLoading ? "正在读取传感器…" : "还没有拿到这台机器的传感器读数"}
+      {thermalLoading && thermal === null ? (
+        <LoadingState tip="正在读取传感器…" />
+      ) : thermal === null ? (
+        <EmptyState
+          title="还没有拿到这台机器的传感器读数"
           description="读数只在 Linux 的 /sys 上免提权可得，macOS 与 Windows 要走提权的接口 —— 本应用内不提权，也不会先摆一个 0 占位。"
         />
       ) : thermal.sensors.length === 0 ? (
-        <Alert
-          type="warning"
-          showIcon
+        <EmptyState
           title={thermal.reason ?? "后端没有给出读数，也没有给出原因"}
           description="这一项没有读数就是真的没有读数：不用机型平均值、不用估算值补位。"
         />
@@ -163,6 +159,7 @@ export function SystemInfoTab({
       <Space align="center" wrap>
         <Text type="secondary">
           这几项界面设置（主题、采集间隔、趋势窗口、默认页签、告警阈值）可以导成一份 JSON 备份或换机导入。
+          其中「主题」现在跟随全站设置，导入时会一并切换整个应用的主题。
         </Text>
         <Button size="small" onClick={onTransferPrefs}>
           偏好导入 / 导出

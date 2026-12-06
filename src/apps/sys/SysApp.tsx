@@ -3,19 +3,16 @@ import {
   Alert,
   Badge,
   Button,
-  ConfigProvider,
   Layout,
   Popconfirm,
   Select,
   Space,
-  Switch,
   Tabs,
   Tooltip,
   Typography,
   // 提示通道全站一条：用 App.useApp() 拿到的局部实例（跟着 file 的 ConfigProvider 走，
   // 才能吃到主题与 locale）。静态 `message.xxx` 会渲染到 body 上，主题是默认的亮色。
   App as AntdApp,
-  theme,
 } from "antd";
 import {
   BellOutlined,
@@ -31,11 +28,13 @@ import {
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import dayjs from "dayjs";
-import zhCN from "antd/locale/zh_CN";
 import { invoke } from "@tauri-apps/api/core";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { Handoff } from "z-biz-tool-shared/protocol";
+// 主题只有一个真相源：仓级 `_shared/ThemeContext`（它同时提供 zhCN locale 与「墨青」token）。
+// 本板块**不再**自带 ConfigProvider / 自己的 dark 键 / 写 `<html data-theme>`。
+import { useTheme } from "../../_shared";
 // 深链分流槽：file 的 App.tsx 是唯一接收器，把属于本板块的投到这里
 import { subscribeSysHandoff, takePendingSysHandoff } from "./handoff";
 import { resolveSysDeepLink } from "./_shared/deepLink";
@@ -124,14 +123,22 @@ const HOTKEY_HELP = (
  * 和独立运行时的区别只有三处，都是「嵌进 file 主区」这件事要求的：
  *   1. 高度从 100vh 改成 100% —— 主区已经给了高度，再要 viewport 高度
  *      会超出容器一截（底部那一行被窗口边缘切掉）；
- *   2. 外层 ConfigProvider 的 theme 交给 file 的 ThemeProvider 管，
- *      这里只保留 locale（中文文案不跟着 file 走）；
+ *   2. 主题与 locale 全部交给仓级的 ThemeProvider（`_shared/ThemeContext`）：
+ *      本板块**不**自带 ConfigProvider —— 以前那个只给了 algorithm 的
+ *      `<ConfigProvider theme>` 会把主色打回 antd 默认蓝 #1677ff，与全站
+ *      「墨青」（designTokens 的 #0f766e / #0d9488）冲突；也不自带 dark 键、
+ *      不写 `<html data-theme>`（仓级是唯一写入者）。这里只读 `useTheme()`，
+ *      导出偏好文件里那一项「深色主题」也直接取这个值；
  *   3. 不再是 Tauri 的入口组件，导出名改成 SysApp 由 file 的 App.tsx 懒加载。
  */
 export default function SysApp() {
+  const { mode, setMode } = useTheme();
+  const darkMode = mode === "dark";
+  const setDarkMode = useCallback(
+    (next: boolean) => setMode(next ? "dark" : "light"),
+    [setMode]
+  );
   const {
-    darkMode,
-    setDarkMode,
     intervalMs,
     setIntervalMs,
     trendRange,
@@ -146,16 +153,12 @@ export default function SysApp() {
     setAlertConfig,
     prefsSnapshot,
     applyPrefs,
-  } = usePrefs();
+  } = usePrefs(darkMode, setDarkMode);
   // 文档标题跟着语言偏好走（T4-09）。**标题与 <html lang> 一次改完** ——
   // 分成两处的话，早晚会出现「标题变了、lang 没变」的不一致。
   useEffect(() => {
     applyDocumentLanguage(language);
   }, [language]);
-  // antd 只切自身 token；body 与 .monitor-card 的底色由 index.css 按这个属性切
-  useEffect(() => {
-    document.documentElement.dataset.theme = darkMode ? "dark" : "light";
-  }, [darkMode]);
 
   // 提示通道复用 file 外层那一个 <AntdApp>：不再自己搭 useMessage holder
   // （两套 holder 会出现「提示条和界面不同色」，也是本仓门禁禁止的写法）。
@@ -437,8 +440,10 @@ export default function SysApp() {
       msgApi.warning("请至少选择一个清理项");
       return;
     }
+    // 确认框**不**立刻关掉：后端这条命令没有进度帧、也没有中断通路，
+    // 关掉框就只剩一个转圈的按钮，用户无从知道"删到哪了、还要多久、能不能停"。
+    // 框留到 invoke 返回再关（见下），期间按钮 loading、取消禁用、框内显示在删多少个文件。
     setCleaning(true);
-    setCleanupConfirmOpen(false);
     try {
       const result = await invoke<CleanupResult>(Commands.cleanupJunkFiles, {
         ids: selectedJunkIds,
@@ -451,9 +456,11 @@ export default function SysApp() {
       if (result.failedFiles > 0) {
         msgApi.warning(`${result.failedFiles} 个文件未能删除：${result.errors[0] ?? "详见日志"}`);
       }
+      setCleanupConfirmOpen(false);
       await scanJunk();
     } catch (e) {
       reportError("清理垃圾文件", e);
+      setCleanupConfirmOpen(false);
     } finally {
       setCleaning(false);
     }
@@ -1168,10 +1175,7 @@ export default function SysApp() {
   }, []);
 
   return (
-    <ConfigProvider
-      locale={zhCN}
-      theme={{ algorithm: darkMode ? theme.darkAlgorithm : theme.defaultAlgorithm }}
-    >
+    <>
       <Layout style={{ height: "100%" }}>
         {!miniMode && (
         <Header
@@ -1281,12 +1285,6 @@ export default function SysApp() {
               options={INTERVAL_OPTIONS}
               onChange={setIntervalMs}
             />
-            <Switch
-              checked={darkMode}
-              onChange={setDarkMode}
-              checkedChildren="🌙"
-              unCheckedChildren="☀️"
-            />
             <Popconfirm
               title="刷新 DNS 缓存?"
               description="只会执行用户态命令，失败时会给出手动命令"
@@ -1330,7 +1328,7 @@ export default function SysApp() {
             activeKey={activeKey}
             onChange={setActiveTab}
             size="large"
-            style={{ background: cardBgGradient, borderRadius: 16, overflow: "hidden" }}
+            style={{ background: cardBgGradient, borderRadius: 12, overflow: "hidden" }}
             items={tabItems}
           />
             </>
@@ -1396,7 +1394,7 @@ export default function SysApp() {
 
       {/* 自动更新闸门：窗口 ready 后延时检查，有更新才弹窗 */}
       <UpdaterGate />
-    </ConfigProvider>
+    </>
   );
 }
 

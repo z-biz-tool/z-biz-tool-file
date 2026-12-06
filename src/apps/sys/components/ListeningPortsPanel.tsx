@@ -1,6 +1,7 @@
-import { Alert, Button, Card, Space, Table, Tag, Typography } from "antd";
+import { Button, Card, Space, Table, Tag, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import type { ListeningReport, ListeningSocket } from "../ipc_contract";
+import { EmptyState } from "../../../_shared";
 
 const { Text } = Typography;
 
@@ -67,16 +68,14 @@ export function ListeningPortsPanel({ report, loading, onRefresh, onOpenDetail }
       }
     >
       {report === null ? (
-        <Alert
-          type="info"
-          showIcon
-          title="还没读到监听列表。空白不代表这台机器没有端口在听，只代表这一轮没采到。"
+        <EmptyState
+          title="还没读到监听列表"
+          description="空白不代表这台机器没有端口在听，只代表这一轮没采到。点右上角「重新读取」再试一次。"
         />
       ) : report.sockets.length === 0 ? (
-        <Alert
-          type="warning"
-          showIcon
+        <EmptyState
           title={report.reason ?? "没有返回任何监听，也没有给出原因。"}
+          description="非提权进程只能看到当前用户的 socket，系统服务那一栏可能整片是空的 —— 这是权限边界，不是「它们没在听」。"
         />
       ) : (
         <>

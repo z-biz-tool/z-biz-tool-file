@@ -1,11 +1,21 @@
 import type { ProcessSort } from "../ipc_contract";
 
-export const brandGradient = "linear-gradient(135deg, #667eea 0%, #764ba2 100%)";
+/**
+ * 品牌色只有一个出处：仓级 `src/_shared/designTokens.ts` 的「墨青」。
+ * 这里以前写着第二套紫色（#667eea → #764ba2），于是同一个窗口里顶栏、卡片标题
+ * 是紫的、按钮却是青的。改成直接读 antd 的 token 变量 —— 亮暗两套主色由仓级
+ * ConfigProvider 注入，板块不复制一份色值，也不会跟着自己的开关走。
+ */
 export const cardBgGradient =
-  "linear-gradient(135deg, rgba(102,126,234,0.04) 0%, rgba(118,75,162,0.04) 100%)";
+  "linear-gradient(135deg, var(--ant-color-primary-bg) 0%, var(--ant-color-bg-container) 100%)";
 
+/**
+ * 标题/图标的高亮字。`background-clip: text` 会让文字用背景上色，
+ * 所以这里给的必须是**随主题走**的颜色（不能写死亮色下的墨青 hex，
+ * 否则暗色底上对比度不够，而 antd 的 primary 正是仓级按亮暗各挑过一遍的值）。
+ */
 export const gradientText = {
-  background: brandGradient,
+  background: "var(--ant-color-primary)",
   WebkitBackgroundClip: "text",
   WebkitTextFillColor: "transparent",
 } as const;

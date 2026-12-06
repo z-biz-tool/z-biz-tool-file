@@ -44,7 +44,12 @@ export function CleanupConfirmModal({
       okText="永久删除"
       okButtonProps={{ danger: true, loading: cleaning }}
       cancelText="取消"
-      cancelButtonProps={{ ref: cancelRef } as ButtonProps}
+      // 删除进行中：这条后端命令没有中断通路，所以不假装能取消 —— 取消键直接禁用，
+      // 遮罩与 Esc 也不关框（否则用户会以为"点掉了就是停了"）。
+      cancelButtonProps={{ ref: cancelRef, disabled: cleaning } as ButtonProps}
+      // antd 6：maskClosable 已废弃
+      mask={{ closable: !cleaning }}
+      keyboard={!cleaning}
       afterOpenChange={(next) => {
         if (next) cancelRef.current?.focus();
       }}
@@ -58,6 +63,14 @@ export function CleanupConfirmModal({
           title="删除后不可恢复"
           description="后端逐个调用 remove_file 直接抹除文件，不经过回收站；请核对下方目录后再确认。"
         />
+        {cleaning && (
+          <Alert
+            type="info"
+            showIcon
+            title={`正在删除 ${files.toLocaleString()} 个文件（${formatBytes(bytes)}）`}
+            description="后端不提供逐个进度，也无法中途停止 —— 请等它跑完；完成后会报告实际删除数与失败项。这里不画进度条，因为没有真实进度可画。"
+          />
+        )}
         <Text>
           共 <Text strong>{selected.length}</Text> 类 ·{" "}
           <Text strong>{files.toLocaleString()}</Text> 个文件 · 预计释放{" "}

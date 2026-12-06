@@ -11,6 +11,7 @@ import type {
 import { formatBytes, formatPercent, formatUptime, usageColor } from "../../lib/format";
 import { ListeningPortsPanel } from "../ListeningPortsPanel";
 import { ProcessRollupPanel } from "../ProcessRollupPanel";
+import { EmptyState } from "../../../../_shared";
 import {
   PROCESS_PAGE_SIZE_OPTIONS,
   PROCESS_SORT_LABELS,
@@ -296,6 +297,9 @@ export const ProcessTab = memo(function ProcessTab({
           loading={rows.length === 0 && streaming}
           pagination={false}
           virtual={virtual}
+          // PID / CPU / 内存 / 运行时长四列全是数字：等宽数字让上下两行的位数对齐，
+          // 采集帧每 3 s 换一批值，比例字宽会让整列左右抖。
+          styles={{ body: { cell: { fontVariantNumeric: "tabular-nums" } } }}
           scroll={virtual ? { x: 1194, y: 560 } : { x: 1194 }}
           rowSelection={{
             selectedRowKeys: selectedPids,
@@ -315,7 +319,18 @@ export const ProcessTab = memo(function ProcessTab({
               desc: picked?.order !== "ascend",
             });
           }}
-          locale={{ emptyText: onlyDetached ? "没有脱离启动者的进程" : "没有匹配的进程" }}
+          locale={{
+            emptyText: (
+              <EmptyState
+                title={onlyDetached ? "没有脱离启动者的进程" : "没有匹配的进程"}
+                description={
+                  onlyDetached
+                    ? "当前筛选只看父进程已是 launchd 的行；关掉「只看脱离」可看全量。"
+                    : "换一个关键字，或点「刷新」重新取数。"
+                }
+              />
+            ),
+          }}
         />
         <Space style={{ marginTop: 12 }} size={8}>
           <Button size="small" disabled={pageNumber <= 1} onClick={() => onPageChange(pageNumber - 1)}>
