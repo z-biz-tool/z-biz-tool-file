@@ -122,7 +122,9 @@ export function AgentPanel({ hint, onUseSql, onClear, onGoReport, onGoPickTables
           <span>Agent 问数</span>
         </Space>
       }
-      style={{ height: '600px', display: 'flex', flexDirection: 'column' }}
+      // 高度交给宿主（DbApp 给的是 <div style={{height: 480}}>）：
+      // 写死 600px 会比宿主高 120px，输入框被挤出可视区，900×600 的窗口下更明显
+      style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
       styles={{ body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } }}
       extra={
         messages.length > 0 ? (

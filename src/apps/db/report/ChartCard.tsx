@@ -25,10 +25,10 @@ import type { ChartData, Scalar } from "./types";
 
 const { Text } = Typography;
 
-// 图表系列色：数据可视化必须多色，但统一取 antd 预设调色板，
-// 首色跟全站主色一致（不再是独立 app 时期那套 #667eea 紫）。
+// 图表系列色：数据可视化必须多色，但统一取 antd 预设调色板；
+// 首色用全站「墨青」主色 #0f766e（src/_shared/designTokens.ts），其余仍取 antd 预设色。
 export const CHART_COLORS = [
-  "#1677ff",
+  "#0f766e",
   "#52c41a",
   "#faad14",
   "#eb2f96",

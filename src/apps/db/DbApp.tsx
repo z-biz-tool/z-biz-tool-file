@@ -29,7 +29,7 @@ import {
   Segmented,
 } from "antd";
 import type { SQLNamespace } from "@codemirror/lang-sql";
-import { buildGrant, isLikelyWriteSql, PendingApproval } from "./ipc/approval";
+import { buildGrant, describeWriteSql, isLikelyWriteSql, PendingApproval } from "./ipc/approval";
 import type { ApprovalGrant } from "./ipc/approval";
 import {
   buildRowUpdates,
@@ -825,7 +825,10 @@ function App() {
         environment,
         issuedAt: Math.floor(Date.now() / 1000),
         ttlSec,
-        display,
+        // 调用方没给说明就按语句本身生成「动哪张表 / 什么后果」——
+        // 以前一律用「此 SQL 包含写入/危险子句」，DROP TABLE 与 UPDATE 是同一句，
+        // 用户看不出自己正要删掉哪张表、会不会波及全表。
+        display: display ?? describeWriteSql(subject),
       };
       setPendingApproval(pending);
       setPendingGrant(null);
@@ -870,9 +873,29 @@ function App() {
   // 执行查询
   // T-009：invoke 前快照 connectionId+activeTabId，响应后比对当前状态
   // T-045：writable + isLikelyWriteSql 时弹审批 Modal 收集 grant
+  //
+  // 「在途」标记：这条路以前是裸 `await invoke("execute_query")` —— 连点按钮或连按 ⌘↵
+  // 就会并发多单，后一单的结果直接盖掉前一单，用户既看不到「正在跑」也没有办法停。
+  // state 给按钮 loading 用；ref 给同一帧内的第二次点击用 —— state 要等重渲染，
+  // 两下连点落在同一帧里时只有 ref 挡得住。
+  const [queryRunning, setQueryRunning] = useState(false);
+  const queryRunningRef = useRef(false);
+  const endQueryRun = () => {
+    queryRunningRef.current = false;
+    setQueryRunning(false);
+  };
+
   const executeQuery = async () => {
+    if (queryRunningRef.current) {
+      // 不静默吞掉：用户点了没反应会以为按钮坏了
+      msgApi.info("上一条还在执行，等它跑完再发；要中途停请用「流式」那条路");
+      return;
+    }
+    queryRunningRef.current = true;
+    setQueryRunning(true);
     if (!selectedConnection) {
       msgApi.warning("请先连接数据库");
+      endQueryRun();
       return;
     }
     const requestConnId = selectedConnection.id;
@@ -886,6 +909,7 @@ function App() {
       if (!grant) {
         // 用户取消
         msgApi.info("写入操作已取消");
+        endQueryRun();
         return;
       }
     }
@@ -999,6 +1023,9 @@ function App() {
         error: err.code,
       };
       setHistory((prev) => [newItem, ...prev].slice(0, 100));
+    } finally {
+      // 成功、失败、丢弃结果 —— 三条出口都必须把「在途」放掉，否则按钮会永远转圈
+      endQueryRun();
     }
   };
 
@@ -1351,12 +1378,16 @@ function App() {
       okText: "清空历史",
       cancelText: "取消",
       okButtonProps: { danger: true },
+      // 破坏性确认框默认焦点落在「取消」：手快按回车不会把历史清掉
+      focusable: { autoFocusButton: "cancel" },
       onOk: async () => {
         try {
           await invoke("clear_query_history");
         } catch (e: any) {
-          msgApi.error(`清空历史失败：${e}`);
-          throw e;
+          // antd v6 的 ActionButton 会把 onOk 的拒绝**重新抛出** ⇒ 这里绝不能 throw，
+          // 否则每次失败都多一条未处理拒绝。代价是弹窗照常关闭，失败靠 toast 说清。
+          msgApi.error(`清空历史失败：${e}（本机历史没有改动）`);
+          return;
         }
         setHistory([]);
         msgApi.success("已清空查询历史");
@@ -2117,13 +2148,15 @@ function App() {
       okText: "删除连接",
       cancelText: "取消",
       okButtonProps: { danger: true },
+      focusable: { autoFocusButton: "cancel" },
       onOk: async () => {
         const next = connections.filter((c) => c.id !== id);
         try {
           await persistConnections(next);
         } catch (e: any) {
+          // 不 throw：见 clearHistory 那处说明（antd v6 会把 onOk 的拒绝重新抛出）
           msgApi.error(`删除连接失败：${e}（本机配置没有改动）`);
-          throw e;
+          return;
         }
         setConnections(next);
         if (isCurrent) {
@@ -2272,6 +2305,7 @@ function App() {
       okText: pending > 0 ? "丢弃并关闭" : "关闭标签",
       cancelText: "取消",
       okButtonProps: { danger: true },
+      focusable: { autoFocusButton: "cancel" },
       onOk: () => applyCloseTab(id),
     });
   };
@@ -2332,12 +2366,14 @@ function App() {
       okText: "删除",
       cancelText: "取消",
       okButtonProps: { danger: true },
+      focusable: { autoFocusButton: "cancel" },
       onOk: async () => {
         try {
           await invoke("delete_saved_query", { id });
         } catch (e: any) {
-          msgApi.error(`删除常用查询失败：${e}`);
-          throw e;
+          // 不 throw：见 clearHistory 那处说明（antd v6 会把 onOk 的拒绝重新抛出）
+          msgApi.error(`删除常用查询失败：${e}（本机那份还在）`);
+          return;
         }
         setSavedQueries(savedQueries.filter((s) => s.id !== id));
         msgApi.success("已删除常用查询");
@@ -2902,6 +2938,10 @@ function App() {
                                 <div>⇧⌘/Ctrl + F 格式化</div>
                                 <div>⌘/Ctrl + S 存为常用查询</div>
                                 <div>⌘/Ctrl + E 导出结果 · ⌘/Ctrl + T 新标签 · ⌘/Ctrl + 1…9 切标签</div>
+                                <div>
+                                  这一条不接取消：要中途停的查询请走「流式」（后端只给流式那条路发了可取消的
+                                  query_id）
+                                </div>
                               </div>
                             }
                           >
@@ -2909,11 +2949,17 @@ function App() {
                               type="primary"
                               size="small"
                               icon={<PlayCircleOutlined />}
+                              loading={queryRunning}
                               onClick={executeQuery}
                             >
                               执行
                             </Button>
                           </Tooltip>
+                          {queryRunning && (
+                            <Text type="secondary" style={{ fontSize: 11 }}>
+                              执行中…（这条不支持中途取消，长查询请用「流式」）
+                            </Text>
+                          )}
                           <Text type="secondary" style={{ fontSize: 11 }}>
                             ⌘↵ 执行 · ⇧⌘F 格式化 · ⌘S 保存
                           </Text>

@@ -1314,7 +1314,9 @@ export function ReportWorkbench({
             block
             icon={<RobotOutlined />}
             loading={drafting}
-            disabled={!aiReady && !question.trim()}
+            // 缺 AI 或没填需求都得挡住：写成 `!aiReady && !question.trim()` 时，
+            // 「AI 没配 + 填了字」会算出 false ⇒ 按钮可点，直冲一条没有 AI 的起草链
+            disabled={!aiReady || !question.trim()}
             // 不能直接 onClick={onDraft}：它现在收一个"照错误改"的参数，
             // 把点击事件递进去就等于凭空开了一个改稿轮
             onClick={() => onDraft()}

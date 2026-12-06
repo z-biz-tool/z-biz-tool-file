@@ -35,6 +35,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { MediaGallery } from "../../components/MediaGallery";
+import { ErrorState } from "../../_shared/States";
 import {
   sizeControlEnabled,
   type MediaGallerySize,
@@ -128,6 +129,8 @@ export default function GalleryApp() {
         okText: "移到回收站",
         okButtonProps: { danger: true },
         cancelText: "取消",
+        // 破坏性确认框默认焦点落在「取消」：手快按回车不会把图删掉
+        focusable: { autoFocusButton: "cancel" },
         onOk: async () => {
           try {
             await invoke("delete_to_trash", { path: item.path });
@@ -142,19 +145,29 @@ export default function GalleryApp() {
     [modal, message],
   );
 
-  /** 目录不存在时给一句人话，而不是让画廊停在空白网格上。 */
+  /**
+   * 这个目录读不了时给一句人话，而不是让画廊停在空白网格上。
+   *
+   * 以前不管后端为什么失败都只写「这个文件夹不存在或读不了」—— 权限被拒（macOS 首次访问
+   * 桌面 / 文稿 / 下载要在系统设置里授权）、目录已被移走、后端 IO 出错，用户看到的都是同一句，
+   * 只能自己猜。这里把后端给的原因带上，并列出常见可能与下一步。
+   */
   const [dirMissing, setDirMissing] = useState(false);
+  const [dirError, setDirError] = useState("");
   useEffect(() => {
     let cancelled = false;
     if (!dir) {
       setDirMissing(true);
+      setDirError("");
       return;
     }
     invoke("get_file_info", { path: dir })
       .then(() => {
-        if (!cancelled) setDirMissing(false);
+        if (cancelled) return;
+        setDirMissing(false);
+        setDirError("");
       })
-      .catch(() => {
+      .catch((e) => {
         if (cancelled) return;
         // 默认的 ~/Pictures 在有些机器上根本不存在（从没存过图的用户）。
         // 这种情况自动退回主目录，而不是一进来就让人看"文件夹不存在" ——
@@ -165,6 +178,7 @@ export default function GalleryApp() {
           return;
         }
         setDirMissing(true);
+        setDirError(String(e ?? "").trim());
       });
     return () => {
       cancelled = true;
@@ -245,19 +259,33 @@ export default function GalleryApp() {
             ]}
             aria-label="切换版式"
           />
-          <Segmented
-            size="small"
-            // 尺寸只作用于网格；列表视图没有列宽可调
-            disabled={!sizeControlEnabled(viewMode, "image")}
-            value={size}
-            onChange={(v) => setSize(v as MediaGallerySize)}
-            options={[
-              { label: "小", value: "small" },
-              { label: "中", value: "medium" },
-              { label: "大", value: "large" },
-            ]}
-            aria-label="缩略图尺寸"
-          />
+          <Tooltip
+            // 禁用要有理由：尺寸只作用于网格，列表视图没有列宽可调 —— 不说的话
+            // 用户只会以为这个控件坏了
+            title={
+              sizeControlEnabled(viewMode, "image")
+                ? "缩略图尺寸"
+                : "列表视图没有缩略图尺寸可调；切回「画廊」后可选"
+            }
+            placement="bottom"
+          >
+            {/* disabled 的控件自身不派发指针事件，包一层 span 才吃得到 hover */}
+            <span style={{ display: "inline-flex" }}>
+              <Segmented
+                size="small"
+                // 尺寸只作用于网格；列表视图没有列宽可调
+                disabled={!sizeControlEnabled(viewMode, "image")}
+                value={size}
+                onChange={(v) => setSize(v as MediaGallerySize)}
+                options={[
+                  { label: "小", value: "small" },
+                  { label: "中", value: "medium" },
+                  { label: "大", value: "large" },
+                ]}
+                aria-label="缩略图尺寸"
+              />
+            </span>
+          </Tooltip>
           <Tooltip title="重新读取这个目录" placement="bottom">
             <Button
               size="small"
@@ -272,30 +300,18 @@ export default function GalleryApp() {
 
       <div style={{ flex: 1, overflow: "hidden", minHeight: 0 }}>
         {dirMissing ? (
-          <div
-            style={{
-              height: "100%",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 12,
-              color: "var(--ant-color-text-tertiary)",
-              fontSize: 13,
-            }}
-          >
-            <div>这个文件夹不存在或读不了：{dir || "(空)"}</div>
-            <Space>
-              <Button size="small" onClick={pickDir}>
-                重新选择
-              </Button>
-              {home && (
-                <Button size="small" type="text" onClick={() => setDir(home)}>
-                  回到主目录
-                </Button>
-              )}
-            </Space>
-          </div>
+          // 复用仓级 ErrorState（家族一致性）：全站错误页一个长相，
+          // 不再是这块自己拼的一段灰字
+          <ErrorState
+            message={
+              `读不到这个文件夹：${dir || "（还没有选目录）"}。` +
+              "可能是路径不存在、已被移动或删除；也可能没有读取权限" +
+              "（macOS 首次访问「桌面 / 文稿 / 下载」需要在系统设置里给本应用授权）。" +
+              (dirError ? `后端给的原因：${dirError}。` : "") +
+              "点「重试」重新选一个文件夹。"
+            }
+            onRetry={pickDir}
+          />
         ) : (
           // key 里带上 reloadKey：同一个目录点「刷新」时，MediaGallery 的
           // useEffect 只依赖 directory，感知不到"还是这个目录但我要重读"。

@@ -112,6 +112,96 @@ export function isLikelyWriteSql(sql: string): boolean {
   return false;
 }
 
+/**
+ * 给审批弹窗生成「人话」标题与正文：说清这条语句动的是**哪个对象**、**后果是什么**。
+ *
+ * 以前不管 `DROP TABLE orders` 还是 `UPDATE users SET a=1`，审批框给的都是同一句
+ * 「此 SQL 包含写入/危险子句」—— 用户看不出自己正要删掉哪张表、会不会波及全表。
+ * 破坏性操作的确认必须点名对象与后果，所以这里按首关键字 + 有没有 WHERE 生成。
+ *
+ * 词法口径与 {@link isLikelyWriteSql} 完全一致（同一套剥字符串/注释），
+ * 这里**只负责展示**，拦不拦仍然由后端分类器说了算。
+ */
+export function describeWriteSql(sql: string): { title: string; detail: string } {
+  const stripped = stripStringsAndComments(sql).trimStart();
+  const first = (stripped.split(/\s|\(|\;/)[0] ?? "").toUpperCase();
+  // 括号里的子查询不参与「有没有 WHERE」的判断：`UPDATE t SET a=(SELECT max(b) FROM u WHERE …)`
+  // 外层并没有 WHERE，不能因为子查询里有就把它当成收口过的语句。
+  let noParens = stripped;
+  for (let i = 0; i < 8; i += 1) {
+    const next = noParens.replace(/\([^()]*\)/g, " ");
+    if (next === noParens) break;
+    noParens = next;
+  }
+  const hasWhere = /\bWHERE\b/i.test(noParens);
+  // 一条语句里塞了多条时，说明只按第一条写 —— 不说清楚用户会以为整批都只是第一条那样
+  const multi = /;\s*\S/.test(stripped) ? "（语句里还有后续语句，本说明只按第一条写）" : "";
+
+  const drop = stripped.match(
+    /^DROP\s+(?:TEMPORARY\s+)?(TABLE|INDEX|VIEW|TRIGGER|DATABASE|SCHEMA|FUNCTION|PROCEDURE|SEQUENCE)\s+(?:IF\s+EXISTS\s+)?([^\s(;,]+)/i
+  );
+  if (first === "DROP" && drop) {
+    const kind = drop[1].toUpperCase();
+    const name = drop[2];
+    if (kind === "TABLE") {
+      return {
+        title: `确认删除表 ${name}`,
+        detail: `将删除表 ${name} 及其全部数据，执行后不可恢复${multi}。`,
+      };
+    }
+    return {
+      title: `确认删除${KIND_CN[kind] ?? kind} ${name}`,
+      detail: `将删除${KIND_CN[kind] ?? kind} ${name}，执行后不可恢复${multi}。`,
+    };
+  }
+
+  const truncate = stripped.match(/^TRUNCATE\s+(?:TABLE\s+)?([^\s(;,]+)/i);
+  if (first === "TRUNCATE" && truncate) {
+    return {
+      title: `确认清空表 ${truncate[1]}`,
+      detail: `将清空表 ${truncate[1]} 的全部数据（表结构保留），执行后不可恢复${multi}。`,
+    };
+  }
+
+  const del = stripped.match(/^DELETE\s+FROM\s+([^\s(;,]+)/i);
+  if (first === "DELETE" && del) {
+    return {
+      title: `确认删除 ${del[1]} 的数据`,
+      detail: hasWhere
+        ? `将删除表 ${del[1]} 中满足 WHERE 条件的那些行，执行后不可撤销${multi}。`
+        : `这条 DELETE 没有 WHERE 条件，将删除表 ${del[1]} 的全部行，执行后不可恢复${multi}。`,
+    };
+  }
+
+  const upd = stripped.match(/^UPDATE\s+([^\s(;,]+)/i);
+  if (first === "UPDATE" && upd) {
+    return {
+      title: `确认更新 ${upd[1]} 的数据`,
+      detail: hasWhere
+        ? `将改写表 ${upd[1]} 中满足 WHERE 条件的那些行，执行后不可撤销${multi}。`
+        : `这条 UPDATE 没有 WHERE 条件，将改写表 ${upd[1]} 的全部行，执行后不可恢复${multi}。`,
+    };
+  }
+
+  // 其余写语句（INSERT / CREATE / ALTER / GRANT / 事务控制 …）：至少点名是哪一族，
+  // 比一句「包含写入/危险子句」多一个可核对的抓手。
+  return {
+    title: `确认执行 ${first || "写入"} 语句`,
+    detail: `这条语句会改动数据库（${first || "写入"}），多数情况下不可撤销；执行前请确认对象无误${multi}。`,
+  };
+}
+
+const KIND_CN: Record<string, string> = {
+  INDEX: "索引",
+  VIEW: "视图",
+  TRIGGER: "触发器",
+  DATABASE: "数据库",
+  SCHEMA: "模式",
+  FUNCTION: "函数",
+  PROCEDURE: "存储过程",
+  SEQUENCE: "序列",
+};
+
 function stripStringsAndComments(sql: string): string {
   let out = "";
   let i = 0;

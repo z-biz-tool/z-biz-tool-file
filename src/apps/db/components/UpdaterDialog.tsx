@@ -131,10 +131,11 @@ export default function UpdaterGate({ delayMs = 5000 }: { delayMs?: number }) {
       open
       onCancel={dismiss}
       closable={phase !== "downloading"}
-      maskClosable={phase !== "downloading"}
+      // antd 6：maskClosable / destroyOnClose 已废弃
+      mask={{ closable: phase !== "downloading" }}
       width={640}
       footer={null}
-      destroyOnClose
+      destroyOnHidden
     >
       <Space direction="vertical" style={{ width: "100%" }} size={16}>
         <Row gutter={12}>
