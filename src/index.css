@@ -29,53 +29,44 @@ body {
 
 /* ============================================
    z-biz-tool-file 特有样式
-   ============================================ */
+   ============================================
 
-/* 文件树样式 - 使用统一样式 */
-.file-tree {
-  height: 100%;
-  overflow: auto;
-  user-select: none;
+   ⚠️ 改这个文件前先读两条实测结论（2026-12-07）：
+
+   1. 原来这里有 13 处 `var(--tool-*)`，而全仓只有
+      `src/apps/terminal/terminal.css` 在 `.terminal-container / .tree-compact`
+      作用域下定义过它们 ⇒ 主壳里这些声明**整条失效**：
+      多选行高亮（`.z-tool-row-selected`，App.tsx 的 rowClassName 手动打 class，
+      没走 antd rowSelection，所以没有任何兜底）、文本预览内边距、分栏滚动条颜色
+      全是空的。表现就是「⌘/Shift 选中了一堆文件，界面一点反馈都没有」。
+
+   2. 就算补定义，也**不能**在 :root 里写 `--tool-bg-hover: var(--ant-color-fill-quaternary)`：
+      antd 的 `--ant-*` 只挂在 ConfigProvider 渲染出的那层 wrapper（`.css-var-*`）上，
+      :root 上取不到 ⇒ 自定义属性在 :root 处被算成空值并一路继承下去，照样失效。
+
+   所以口径是：颜色一律在规则里**直接**写 `var(--ant-color-*)`（这些元素都在 wrapper 内，
+   能取到，且亮暗自动跟随）；只有主题无关的间距常量才在 :root 里给具体值。
+   `tests/cssVarContract.test.ts` 会守住「不许引用未定义的自定义属性」。 */
+
+:root {
+  /* 主题无关的间距常量：给具体值，不做 var() 间接引用（见上面第 2 条） */
+  --tool-padding-xs: 4px;
+  --tool-padding-sm: 8px;
+  --tool-padding-lg: 16px;
 }
 
-.file-tree-node {
-  cursor: pointer;
-  padding: var(--tool-padding-xs) 0;
-  display: flex;
-  align-items: center;
-  gap: var(--tool-padding-xs);
-  white-space: nowrap;
-}
-
-.file-tree-node:hover {
-  background: var(--tool-bg-hover);
-}
-
-.file-tree-node.selected {
-  background: var(--tool-bg-selected);
-}
-
-/* 表格多选行高亮 - 使用统一的选中样式 */
+/* 表格多选行高亮 —— 主壳文件列表的选中反馈全靠这一条 */
 .z-tool-row-selected td {
-  background: var(--tool-bg-selected) !important;
+  background: var(--ant-color-primary-bg) !important;
 }
 .z-tool-row-selected:hover td {
-  background: var(--tool-accent-bg-hover) !important;
-}
-
-/* 预览区 */
-.preview-container {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  background: var(--tool-bg-secondary);
+  background: var(--ant-color-primary-bg-hover) !important;
 }
 
 /* 分栏视图横向滚动条 */
 .column-view-scroll {
   scrollbar-width: thin;
-  scrollbar-color: var(--tool-text-secondary) transparent;
+  scrollbar-color: var(--ant-color-fill-tertiary) transparent;
 }
 .column-view-scroll::-webkit-scrollbar {
   height: 6px;
@@ -84,11 +75,11 @@ body {
   background: transparent;
 }
 .column-view-scroll::-webkit-scrollbar-thumb {
-  background: var(--tool-text-secondary);
+  background: var(--ant-color-fill-tertiary);
   border-radius: 3px;
 }
 .column-view-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--tool-text-primary);
+  background: var(--ant-color-fill-secondary);
 }
 
 .preview-image {
@@ -117,18 +108,8 @@ body {
   word-break: break-all;
 }
 
-/* 搜索结果 */
+/* 搜索结果（SearchBar.tsx 在用） */
 .search-results {
   max-height: 400px;
   overflow: auto;
-}
-
-.search-result-item {
-  padding: var(--tool-padding-xs) var(--tool-padding-sm);
-  cursor: pointer;
-  border-bottom: 1px solid var(--tool-border-color);
-}
-
-.search-result-item:hover {
-  background: var(--tool-bg-hover);
 }

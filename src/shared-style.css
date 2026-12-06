@@ -2,12 +2,25 @@
    z-biz-tool-file 共享样式
    ============================================ */
 
-/* 表格行拖动列宽时的热区指示 */
+/* 表格行拖动列宽时的热区指示（App.tsx 在用）
+   原来写死 rgba(24,144,255,.3) —— antd 默认蓝，跟「墨青」主色不是一套色。 */
 .z-tool-col-resizer:hover {
-  background: rgba(24, 144, 255, 0.3);
+  background: var(--ant-color-primary-bg-hover);
 }
 
-/* 滚动条美化 */
+/* 预览区分隔条（App.tsx 在用）：hover 才亮出热区，颜色跟主题走 */
+.z-tool-splitter {
+  background: transparent;
+  transition: background 0.15s;
+}
+.z-tool-splitter:hover {
+  background: var(--ant-color-primary-bg);
+}
+
+/* 滚动条美化
+   拇指原来写死 rgba(0,0,0,.15)/.25：暗色底上几乎看不见，而主内容区恰恰是暗色用得最多。
+   改读 antd 的 fill token —— 元素都在 ConfigProvider 的 wrapper 内，能取到，亮暗自动跟随。
+   （wrapper 之外只有 body/html，而 body 是 overflow:hidden，用不到滚动条。） */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -16,11 +29,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.15);
+  background: var(--ant-color-fill-tertiary);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--ant-color-fill-secondary);
 }
 
 /* ============================================
@@ -55,28 +68,12 @@ h5.ant-typography {
   letter-spacing: -0.01em;
 }
 
-/* 暗色模式兼容 */
-.ant-layout-sider-dark::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
-}
-
-/* 文件图标颜色 */
-.icon-folder { color: #faad14; }
-.icon-image { color: #1890ff; }
-.icon-video { color: #722ed1; }
-.icon-audio { color: #13c2c2; }
-.icon-text { color: #52c41a; }
-.icon-code { color: #fa541c; }
-.icon-pdf { color: #f5222d; }
-.icon-archive { color: #eb2f96; }
-.icon-ebook { color: #2f54eb; }
-.icon-other { color: #8c8c8c; }
-
-/* 网格视图图片 hover */
-.grid-item:hover img {
-  opacity: 0.85;
-  transform: scale(1.02);
-}
-.grid-item {
-  transition: transform 0.15s ease;
-}
+/* ============================================
+   已删除（2026-12-07）—— 留着只会让人以为还有效：
+   - `.icon-folder / .icon-image / … .icon-other` 十档文件类型色：
+     全仓无任何 TSX 引用，真实生效的是 `src/utils/fileTypeIcon.tsx` 里那一份，
+     两套色板并存本身就是漂移源。
+   - `.grid-item` / `.grid-item:hover img`：同样零引用。
+   - `.ant-layout-sider-dark::-webkit-scrollbar-thumb` 暗色特例：
+     拇指改读 antd token 后自动跟随主题，不再需要按容器打补丁。
+   ============================================ */
