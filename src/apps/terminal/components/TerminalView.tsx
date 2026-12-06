@@ -29,7 +29,7 @@ import {
 import { ensurePtyListening, subscribePtyOutput } from "../services/ptyBus";
 import { approveCommand, guardEnabled, paneTargets } from "../services/commandGate";
 import { registerTerminal } from "../services/terminalFeeds";
-import { hit, isMacPlatform } from "../utils/shortcuts";
+import { hit, isMacPlatform, shellOwnsCombo } from "../utils/shortcuts";
 import ZmodemOverlay, { isZmodemHandshake, type ZmodemState, type ZmodemTransferType } from "./ZmodemOverlay";
 
 // 每个预设都过一遍 ITheme：名字拼错 = 多余属性，编译期就报出来（原先手写的字段清单
@@ -779,6 +779,9 @@ export default function TerminalView({ tabId, paneId }: TerminalViewProps) {
       return !!host && !!el && host.contains(el);
     };
     const onKey = (e: KeyboardEvent) => {
+      // 非 macOS 上的焦点守卫：⌘F/⌘C/⌘⇧K 在那边就是 Ctrl+F（readline 前移字符）、
+      // Ctrl+C（SIGINT）、Ctrl+Shift+K —— 焦点在终端或输入控件里时必须归 shell。
+      if (shellOwnsCombo(e, mac)) return;
       const search = hit(e, "terminal-search", mac);
       const copy = hit(e, "terminal-copy", mac);
       const clear = hit(e, "terminal-clear", mac);

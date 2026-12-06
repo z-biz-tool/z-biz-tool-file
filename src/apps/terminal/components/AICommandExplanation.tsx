@@ -72,7 +72,7 @@ export default function AICommandExplanation({ open, onClose, command }: AIComma
       ) : explanation ? (
         <div>
           <div style={{ display: "flex", alignItems: "center", marginBottom: "24px" }}>
-            <div style={{ width: 40, height: 40, borderRadius: "50%", background: "linear-gradient(135deg, #1677ff 0%, #4096ff 100%)", display: "flex", alignItems: "center", justifyContent: "center", marginRight: "12px" }}>
+            <div style={{ width: 40, height: 40, borderRadius: "50%", background: token.colorPrimary, display: "flex", alignItems: "center", justifyContent: "center", marginRight: "12px" }}>
               <span style={{ color: "#fff", fontWeight: "bold", fontSize: 18 }}>AI</span>
             </div>
             <div>
@@ -82,7 +82,7 @@ export default function AICommandExplanation({ open, onClose, command }: AIComma
           </div>
 
           <div style={{ background: "#1e1e1e", padding: "16px", borderRadius: "8px", marginBottom: "24px" }}>
-            <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: "#1890ff" }}>功能描述</Title>
+            <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: token.colorPrimary }}>功能描述</Title>
             <Paragraph style={{ margin: 0, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
               {explanation.description}
             </Paragraph>
@@ -90,7 +90,7 @@ export default function AICommandExplanation({ open, onClose, command }: AIComma
 
           {explanation.parameters && explanation.parameters.length > 0 && (
             <div style={{ background: "#1e1e1e", padding: "16px", borderRadius: "8px", marginBottom: "24px" }}>
-              <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: "#1890ff" }}>参数说明</Title>
+              <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: token.colorPrimary }}>参数说明</Title>
               <ul style={{ margin: 0, paddingLeft: "20px", lineHeight: 1.8 }}>
                 {explanation.parameters.map((param, idx) => (
                   <li key={idx}>
@@ -102,7 +102,7 @@ export default function AICommandExplanation({ open, onClose, command }: AIComma
           )}
 
           <div style={{ background: "#1e1e1e", padding: "16px", borderRadius: "8px", marginBottom: "24px" }}>
-            <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: "#1890ff" }}>使用示例</Title>
+            <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: token.colorPrimary }}>使用示例</Title>
             <div style={{ background: "#000", padding: "12px", borderRadius: "4px", fontFamily: "monospace", fontSize: 13 }}>
               <Text code style={{ color: "#9cdcfe" }}>{explanation.example}</Text>
             </div>

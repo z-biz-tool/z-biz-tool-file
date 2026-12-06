@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { Modal, Input, Tag, Space, Typography, Empty, message } from "antd";
+import { Modal, Input, Tag, Space, Typography, Empty, message, theme } from "antd";
 import {
   DesktopOutlined,
   FolderOpenOutlined,
@@ -74,6 +74,7 @@ export default function CommandPalette({
   onOpenShortcuts,
   onOpenLogs,
 }: Props) {
+  const { token } = theme.useToken();
   const { servers, snippets, tabs, setActiveTab, toggleSftp, toggleSnippets, splitTab, connectServer, executeSnippet, activeTabId } =
     useServerStore();
   const [query, setQuery] = useState("");
@@ -104,7 +105,7 @@ export default function CommandPalette({
         tabState: tab.state,
         label,
         description: sessionHint({ tabId: tab.id }, activeTabId),
-        icon: <DesktopOutlined style={{ color: "#1677ff" }} />,
+        icon: <DesktopOutlined style={{ color: token.colorPrimary }} />,
         keywords: ["switch", "tab", "切换", "会话", server?.host ?? "", server?.username ?? ""].filter(
           Boolean,
         ),
@@ -262,6 +263,7 @@ export default function CommandPalette({
     onOpenSettings,
     onOpenShortcuts,
     onOpenLogs,
+    token.colorPrimary,
   ]);
 
   /** 打分后的命中顺序（未分块） */

@@ -310,6 +310,33 @@ export function hit(e: KeyLike, id: ShortcutId, mac = isMacPlatform()): boolean 
   return matchesCombo(e, shortcut(id).combo, mac);
 }
 
+/**
+ * 焦点守卫：这一次按键是不是已经归 shell / 输入框所有，全局快捷键必须让路。
+ *
+ * 背景（2026-12-07 审计）：`matchesCombo` 里 `mod = mac ? e.metaKey : e.ctrlKey` ——
+ * 也就是说 ⌘W/⌘K/⌘L/⌘T/⌘F/⌘1-9 这类绑定在 Windows/Linux 上**全部落成 Ctrl 组合**，
+ * 而本仓确有 Windows 构建腿。Ctrl+W 删词、Ctrl+K 清行、Ctrl+L 清屏、Ctrl+T 换位、
+ * Ctrl+F 前移字符、Ctrl+A/Ctrl+E 行首行尾 —— 正是 readline 天天在用的键。
+ * 旧写法在 document 上挂了一条纯 if 链，既不判焦点也不判可编辑元素，于是在
+ * Windows/Linux 上人在终端里敲 Ctrl+W 想删一个词，标签页直接被关了。
+ *
+ * 语义对齐仓级 `src/_shared/useKeyboardShortcuts.ts` 的 `allowInInput`（默认 false）：
+ * 焦点在 input/textarea/select/contenteditable 里时全局快捷键不响应。
+ * mac 上不设这道闸 —— ⌘ 不是 shell 的修饰键，⌘K/⌘F 在终端里必须照常工作。
+ *
+ * 终端持焦由两种方式覆盖：xterm 把输入收在一个隐藏的 `<textarea class="xterm-helper-textarea">`
+ * 里（走 tagName 判定），这里再加一条 `.xterm` 祖先判定兜底，免得 webview 换实现后漏判。
+ */
+export function shellOwnsCombo(e: { target: EventTarget | null }, mac = isMacPlatform()): boolean {
+  if (mac) return false;
+  const t = e.target;
+  if (!(t instanceof HTMLElement)) return false;
+  const tag = t.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (t.isContentEditable) return true;
+  return typeof t.closest === "function" && !!t.closest(".xterm, .terminal-container");
+}
+
 /** 归一化成可比对的键，用于查重：ctrl+shift+p 这种 */
 export function comboKey(combo: Combo): string {
   return `ctrl${combo.shift ? "+shift" : ""}+${combo.key === "digit" ? "digit" : combo.key.toUpperCase()}`;

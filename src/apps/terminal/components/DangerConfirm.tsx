@@ -8,10 +8,11 @@
  */
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Modal, Input, Typography, Alert } from "antd";
+import { App, Modal, Input, Typography, Alert } from "antd";
 import { ConfirmQueue } from "../utils/confirmQueue";
 import { commandGuard, requiresConfirmation, BLOCK_CONFIRM_TEXT } from "../utils/commandGuard";
 import { isProd } from "../utils/environment";
+import { setCloseGuardModal } from "../utils/closeGuard";
 import HostList from "./HostList";
 
 export interface GuardTarget {
@@ -67,18 +68,23 @@ export function pendingConfirmCount(): number {
 }
 
 export default function DangerConfirmHost() {
+  const { modal } = App.useApp();
   const req = useSyncExternalStore(subscribe, headSnapshot, headSnapshot);
   const depth = useSyncExternalStore(subscribe, depthSnapshot, depthSnapshot);
   const [typed, setTyped] = useState("");
 
   useEffect(() => {
     hostMounted = true;
+    // 关闭标签页 / 分屏面板前的确认闸（utils/closeGuard）跑在 store 里、拿不到 hook，
+    // 由这里把带主题与 locale 的 modal 实例注入过去。
+    setCloseGuardModal(modal);
     return () => {
       hostMounted = false;
+      setCloseGuardModal(null);
       // 队列里再没人弹给用户问的，一律 fail-closed，调用方的 await 不能留在那儿过夜
       queue.close();
     };
-  }, []);
+  }, [modal]);
 
   const settle = (approved: boolean) => {
     queue.settleHead(approved);

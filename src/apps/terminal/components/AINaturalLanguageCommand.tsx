@@ -77,7 +77,7 @@ export default function AINaturalLanguageCommand({ open, onClose, onCommandGener
       }}
     >
       <div style={{ textAlign: "center" }}>
-        <div style={{ width: 60, height: 60, borderRadius: "50%", background: "linear-gradient(135deg, #1677ff 0%, #4096ff 100%)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 24px" }}>
+        <div style={{ width: 60, height: 60, borderRadius: "50%", background: token.colorPrimary, display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 24px" }}>
           <RobotOutlined style={{ fontSize: 32, color: "#fff" }} />
         </div>
         <Title level={2} style={{ margin: "0 0 16px" }}>自然语言转命令</Title>
@@ -131,7 +131,7 @@ export default function AINaturalLanguageCommand({ open, onClose, onCommandGener
         ) : null}
 
         <div style={{ background: "#1e1e1e", padding: "16px", borderRadius: "8px" }}>
-          <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: "#1890ff" }}>💡 使用示例</Title>
+          <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: token.colorPrimary }}>💡 使用示例</Title>
           <ul style={{ margin: 0, paddingLeft: "20px", lineHeight: 1.8, fontSize: 13, color: "#ccc" }}>
             <li><Text code>列出当前目录下最大的 10 个文件</Text></li>
             <li><Text code>查看 8080 端口被什么进程占用</Text></li>

@@ -1,4 +1,4 @@
-import { Modal, Form, InputNumber, Select, Switch, Input, Slider, message, Button, Space, Tabs, Empty, Spin, Popconfirm, Typography, Tag, Tooltip, theme } from "antd";
+import { App, Modal, Form, InputNumber, Select, Switch, Input, Slider, Button, Space, Tabs, Empty, Spin, Popconfirm, Typography, Tag, Tooltip, theme } from "antd";
 import { useServerStore } from "../stores/serverStore";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
@@ -46,6 +46,26 @@ interface ConfigBackup {
   size: number;
 }
 
+/**
+ * Tauri v2 的 Err 是对象，`String(e)` / `"" + e` 只会得到 "[object Object]"。
+ * 提示条必须说人话：发生了什么 + 我能做什么。
+ */
+function describeError(e: unknown): string {
+  if (e instanceof Error) return e.message || e.name;
+  if (typeof e === "string") return e;
+  if (e && typeof e === "object") {
+    const rec = e as Record<string, unknown>;
+    if (typeof rec.message === "string") return rec.message;
+    if (typeof rec.error === "string") return rec.error;
+    try {
+      return JSON.stringify(e);
+    } catch {
+      return "未知错误";
+    }
+  }
+  return "未知错误";
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -54,6 +74,8 @@ function formatBytes(bytes: number): string {
 
 export default function SettingsModal({ open, onClose }: Props) {
   const { token } = theme.useToken();
+  // 提示条走 App context：静态 message 读模块级默认配置，深色主题下会弹白底黑字，locale 也读不到。
+  const { message } = App.useApp();
   const { settings, updateSettings } = useServerStore();
   const [bgPreview, setBgPreview] = useState<string | null>(settings.background_image);
 
@@ -76,7 +98,7 @@ export default function SettingsModal({ open, onClose }: Props) {
         setBgPreview(filePath);
       }
     } catch (e) {
-      message.error(String(e));
+      message.error(`选择背景图片失败：${describeError(e)}`);
     }
   };
 
@@ -464,6 +486,7 @@ function auditOutcome(record: AuditRecord): string {
 
 function AuditTab() {
   const { token } = theme.useToken();
+  const { message } = App.useApp();
   const [records, setRecords] = useState<AuditRecord[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -472,7 +495,7 @@ function AuditTab() {
     try {
       setRecords(await fetchAuditRecords(100));
     } catch (e) {
-      message.error("读取审计日志失败: " + e);
+      message.error(`读取审计日志失败：${describeError(e)}；可稍后重试`);
     } finally {
       setLoading(false);
     }
@@ -492,7 +515,7 @@ function AuditTab() {
       if (!path) return;
       message.success(await exportAuditLog(path, format));
     } catch (e) {
-      message.error("导出失败: " + e);
+      message.error(`导出审计日志失败：${describeError(e)}；请换一个可写的位置`);
     }
   };
 
@@ -575,6 +598,7 @@ function AuditTab() {
  */
 function HostKeysTab() {
   const { token } = theme.useToken();
+  const { message } = App.useApp();
   const servers = useServerStore((s) => s.servers);
   const [entries, setEntries] = useState<HostKeyView[]>([]);
   const [loading, setLoading] = useState(false);
@@ -617,7 +641,7 @@ function HostKeysTab() {
       message.success(`已撤销 ${group.hostSpec} 的 ${removed} 条信任记录`);
       await load();
     } catch (e) {
-      message.error("撤销失败: " + e);
+      message.error(`撤销信任记录失败：${describeError(e)}；记录未变动`);
     } finally {
       setRevoking(null);
     }
@@ -773,6 +797,7 @@ function HostKeysTab() {
 
 function BackupTab() {
   const { token } = theme.useToken();
+  const { message, modal } = App.useApp();
   const [backups, setBackups] = useState<ConfigBackup[]>([]);
   const [loading, setLoading] = useState(false);
   const [restoring, setRestoring] = useState<string | null>(null);
@@ -783,7 +808,7 @@ function BackupTab() {
       const list = await invoke<ConfigBackup[]>("list_config_backups");
       setBackups(list);
     } catch (e) {
-      message.error("加载备份列表失败: " + e);
+      message.error(`加载备份列表失败：${describeError(e)}；可稍后重试`);
     } finally {
       setLoading(false);
     }
@@ -800,7 +825,7 @@ function BackupTab() {
       message.success(msg);
       // 恢复后需要刷新, 提示用户重启
       setTimeout(() => {
-        Modal.confirm({
+        modal.confirm({
           title: "配置已恢复",
           content: "请关闭并重新打开应用以使新配置生效。",
           okText: "我知道了",
@@ -808,7 +833,7 @@ function BackupTab() {
         });
       }, 100);
     } catch (e) {
-      message.error("恢复失败: " + e);
+      message.error(`从备份恢复失败：${describeError(e)}；当前配置未被改动`);
     } finally {
       setRestoring(null);
     }
@@ -821,7 +846,7 @@ function BackupTab() {
       // shell 插件的 open 只放行 mailto/tel/http(s)，目录要走后端的白名单打开口
       await invoke("open_file_with_default_app", { path: `${home}/.z-terminal` });
     } catch (e) {
-      message.error("打开目录失败: " + e);
+      message.error(`打开配置目录失败：${describeError(e)}`);
     }
   };
 

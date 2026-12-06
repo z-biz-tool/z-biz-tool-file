@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Modal, Button, Typography, message, Tabs, Tag } from "antd";
+import { Modal, Button, Typography, message, Tabs, Tag, theme } from "antd";
 import { CodeOutlined, BulbOutlined } from "@ant-design/icons";
 import type { AIMessage } from "../types/ai";
 import { isAIConfigured, useAIStore } from '../stores/aiStore';
@@ -24,6 +24,7 @@ interface CodeSuggestion {
 }
 
 export default function AICodeEditor({ open, onClose, code, language, onCodeUpdated }: AICodeEditorProps) {
+  const { token } = theme.useToken();
   const { config, presets } = useAIStore();
   const [editCode, setEditCode] = useState(code);
   const [suggestions, setSuggestions] = useState<CodeSuggestion[]>([]);
@@ -94,7 +95,7 @@ export default function AICodeEditor({ open, onClose, code, language, onCodeUpda
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "24px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-          <div style={{ width: 40, height: 40, borderRadius: "50%", background: "linear-gradient(135deg, #1890ff 0%, #0050b3 100%)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ width: 40, height: 40, borderRadius: "50%", background: token.colorPrimary, display: "flex", alignItems: "center", justifyContent: "center" }}>
             <CodeOutlined style={{ fontSize: 24, color: "#fff" }} />
           </div>
           <div>
@@ -112,7 +113,7 @@ export default function AICodeEditor({ open, onClose, code, language, onCodeUpda
           children: (
             <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
               <div style={{ background: "#1e1e1e", padding: "16px", borderRadius: "8px" }}>
-                <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: "#1890ff" }}>
+                <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: token.colorPrimary }}>
                   编辑代码
                 </Title>
                 <textarea

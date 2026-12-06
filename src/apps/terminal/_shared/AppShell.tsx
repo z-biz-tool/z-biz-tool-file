@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { Layout, Button, Space, Tooltip, Typography, theme } from "antd";
 import { BulbOutlined, BulbFilled } from "@ant-design/icons";
-import { useTheme } from "./ThemeContext";
+// 主题只读仓级那一份：板块自带的 ThemeProvider 已被删除（它只在挂载时读一次
+// localStorage，用户在主壳切主题时已打开的终端不跟着变；还与仓级争写 <html data-theme>）。
+import { useTheme } from "../../../_shared";
+import { useShortcutHint } from "../../../_shared/ShortcutHints";
 
 const { Header, Sider, Content } = Layout;
 
@@ -33,6 +36,9 @@ export function AppShell({
 }: AppShellProps) {
   const { mode, toggle } = useTheme();
   const { token } = theme.useToken();
+  // 键位提示与全站共用一份注册表（仓级 ShortcutHintsProvider）；没有对应注册项时返回空串，
+  // 也就是"少一句提示"，不会撒谎说一个不存在的键。
+  const hint = useShortcutHint();
   const [siderWidth, setSiderWidth] = useState<number>(() => {
     // 优先 localStorage, 兜底用 props 传入的初始值
     if (typeof window === "undefined") return initialWidth;
@@ -101,8 +107,11 @@ export function AppShell({
   }, [dragging]);
 
   return (
-    <Layout style={{ height: "100vh" }}>
+    // 100% 而不是 100vh：这个壳嵌在主壳的主区里，100vh 会比可用高度多出主壳顶栏那一截，
+    // 把整个窗口顶出滚动条（aigen 已改，这里是漏网的一条）。
+    <Layout style={{ height: "100%" }}>
       <Header
+        role="banner"
         style={{
           display: "flex",
           alignItems: "center",
@@ -126,7 +135,7 @@ export function AppShell({
         <Space>
           {headerStats}
           {headerExtra}
-          <Tooltip title={mode === "dark" ? "切换到亮色" : "切换到暗色"}>
+          <Tooltip title={`${mode === "dark" ? "切换到亮色" : "切换到暗色"}${hint("切换主题")}`}>
             <Button
               type="text"
               aria-label={mode === "dark" ? "切换到亮色主题" : "切换到暗色主题"}
@@ -139,6 +148,8 @@ export function AppShell({
       <Layout>
         <Sider
           width={siderWidth}
+          role="navigation"
+          aria-label="侧栏导航"
           style={{
             background: token.colorBgContainer,
             borderRight: "none",
@@ -169,7 +180,7 @@ export function AppShell({
           onMouseEnter={() => setHoverHandle(true)}
           onMouseLeave={() => setHoverHandle(false)}
         />
-        <Content style={{ overflow: "auto", background: token.colorBgLayout }}>{children}</Content>
+        <Content role="main" style={{ overflow: "auto", background: token.colorBgLayout }}>{children}</Content>
       </Layout>
     </Layout>
   );

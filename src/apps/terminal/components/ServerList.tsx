@@ -3,6 +3,7 @@ import { envMeta, ENV_OPTIONS } from "../utils/environment";
 import EnvBadge from "./EnvBadge";
 import {
   Alert,
+  App,
   Button,
   Modal,
   Form,
@@ -11,7 +12,6 @@ import {
   Select,
   Tree,
   Space,
-  message,
   Dropdown,
   Tooltip,
   Input as AntInput,
@@ -46,15 +46,13 @@ import { EmptyState } from "../_shared";
 import { lazyPanel } from "../_shared/lazyPanel";
 const ImportModal = lazyPanel(() => import("./ImportModal"));
 
-// 渐变色主题常量
-const brandGradient = "linear-gradient(135deg, #1677ff 0%, #4096ff 100%)";
-const cardBgGradient = "linear-gradient(135deg, rgba(22,119,255,0.04) 0%, rgba(64,150,255,0.04) 100%)";
-
 const DEFAULT_GROUP = "默认分组";
 const PINNED_GROUP = "⭐ 收藏";
 
+// 预设色板首项原来是 antd 默认蓝 #1677ff —— 与全站「墨青」主色不是一套色。
+// 其余几项是用户自选的标签色（绿/琥珀/红/紫/青/品红/灰），保持不动。
 const PRESET_COLORS = [
-  "#1677ff",
+  "#0f766e",
   "#52c41a",
   "#faad14",
   "#f5222d",
@@ -64,11 +62,37 @@ const PRESET_COLORS = [
   "#666666",
 ];
 
+/** 新建表单里颜色字段的默认值，跟预设首项保持一致 */
+const DEFAULT_COLOR = PRESET_COLORS[0];
+
+/**
+ * Tauri v2 的 Err 是对象，`String(e)` 只会得到 "[object Object]"。
+ * 这里把后端抛回来的东西翻成人话，拼进「发生了什么 + 我能做什么」的句式里。
+ */
+function describeError(e: unknown): string {
+  if (e instanceof Error) return e.message || e.name;
+  if (typeof e === "string") return e;
+  if (e && typeof e === "object") {
+    const rec = e as Record<string, unknown>;
+    if (typeof rec.message === "string") return rec.message;
+    if (typeof rec.error === "string") return rec.error;
+    try {
+      return JSON.stringify(e);
+    } catch {
+      return "未知错误";
+    }
+  }
+  return "未知错误";
+}
+
 function isValidationError(e: unknown): boolean {
   return !!e && typeof e === "object" && "errorFields" in e;
 }
 
 export default function ServerList() {
+  // 提示条与确认框必须走 App context：静态 message / Modal.confirm 读的是模块级默认配置，
+  // 深色主题下会弹出白底黑字，locale 也读不到。
+  const { message, modal } = App.useApp();
   const {
     servers,
     customGroups,
@@ -217,16 +241,25 @@ export default function ServerList() {
                 label: "删除",
                 danger: true,
                 onClick: () => {
-                  Modal.confirm({
+                  modal.confirm({
                     title: `删除服务器「${s.name}」?`,
                     content: "该操作不可撤销, 已有的连接会自动关闭。",
                     okText: "删除",
                     okButtonProps: { danger: true },
                     cancelText: "取消",
                     focusable: { autoFocusButton: "cancel" },
-                    onOk: () => {
-                      removeServer(s.id);
-                      message.success("已删除");
+                    onOk: async () => {
+                      try {
+                        // removeServer 现在会 await 落盘并把失败 reject 出来 ——
+                        // 只弹「已删除」而落盘失败，就是重启后服务器原样回来的假成功。
+                        await removeServer(s.id);
+                        message.success(`已删除服务器「${s.name}」`);
+                      } catch (e) {
+                        console.warn("[serverList] 删除服务器落盘失败:", e);
+                        message.error(
+                          `「${s.name}」没能从配置文件里删掉（${describeError(e)}），重启后它会重新出现；请检查 ~/.z-terminal 的写入权限后重试`
+                        );
+                      }
                     },
                   });
                 },
@@ -257,7 +290,7 @@ export default function ServerList() {
                   }}
                 />
               ) : (
-                <DesktopOutlined style={{ color: "#1677ff", flexShrink: 0 }} />
+                <DesktopOutlined style={{ color: "var(--ant-color-primary)", flexShrink: 0 }} />
               )}
               <span
                 style={{
@@ -270,12 +303,12 @@ export default function ServerList() {
                 {s.name}
               </span>
               <EnvBadge raw={s.environment} />
-              <span style={{ color: "#bbb", fontSize: 11, flexShrink: 0 }}>
+              <span style={{ color: "var(--ant-color-text-tertiary)", fontSize: 12, flexShrink: 0 }}>
                 {s.host}:{s.port}
               </span>
               {s.tags && (
                 <Tooltip title={`标签: ${s.tags}`}>
-                  <TagsOutlined style={{ color: "#bbb", fontSize: 11, flexShrink: 0 }} />
+                  <TagsOutlined style={{ color: "var(--ant-color-text-tertiary)", fontSize: 12, flexShrink: 0 }} />
                 </Tooltip>
               )}
             </Space>
@@ -354,7 +387,7 @@ export default function ServerList() {
                       const usedBy = servers.filter(
                         (s) => (s.group || DEFAULT_GROUP) === groupName
                       ).length;
-                      Modal.confirm({
+                      modal.confirm({
                         title: `删除分组「${groupName}」?`,
                         content:
                           usedBy > 0
@@ -366,7 +399,7 @@ export default function ServerList() {
                         focusable: { autoFocusButton: "cancel" },
                         onOk: () => {
                           removeGroup(groupName);
-                          message.success("已删除分组");
+                          message.success(`已删除分组「${groupName}」`);
                         },
                       });
                     },
@@ -379,7 +412,7 @@ export default function ServerList() {
           style={{
             fontWeight: 600,
             fontSize: 12,
-            color: isPinned ? "#faad14" : "#888",
+            color: isPinned ? "#faad14" : "var(--ant-color-text-tertiary)",
             textTransform: "uppercase",
             letterSpacing: 0.5,
           }}
@@ -446,7 +479,7 @@ export default function ServerList() {
     setEditingId(null);
     setInitialGroup("");
     form.resetFields();
-    form.setFieldsValue({ port: 22, authType: "password", group: DEFAULT_GROUP, color: "#1677ff" });
+    form.setFieldsValue({ port: 22, authType: "password", group: DEFAULT_GROUP, color: DEFAULT_COLOR });
     setModalVisible(true);
   };
 
@@ -458,7 +491,7 @@ export default function ServerList() {
       port: 22,
       authType: "password",
       group: groupName === DEFAULT_GROUP ? "" : groupName,
-      color: "#1677ff",
+      color: DEFAULT_COLOR,
     });
     setModalVisible(true);
   };
@@ -469,7 +502,7 @@ export default function ServerList() {
     form.setFieldsValue({
       ...server,
       group: server.group || "",
-      color: server.color || "#1677ff",
+      color: server.color || DEFAULT_COLOR,
     });
     setModalVisible(true);
   };
@@ -483,7 +516,7 @@ export default function ServerList() {
       ...rest,
       name: `${source.name} (副本)`,
       group: source.group || "",
-      color: source.color || "#1677ff",
+      color: source.color || DEFAULT_COLOR,
     });
     setModalVisible(true);
   };
@@ -570,7 +603,7 @@ export default function ServerList() {
         message.success(msg);
       }
     } catch (e) {
-      message.error(String(e));
+      message.error(`导出配置失败：${describeError(e)}`);
     }
   };
 
@@ -585,7 +618,7 @@ export default function ServerList() {
       // 旧写法选完文件直接就写了，一句"导入成功"才让人意识到列表被换了。
       const { servers, snippets } = useServerStore.getState();
       const confirmed = await new Promise<boolean>((resolve) => {
-        Modal.confirm({
+        modal.confirm({
           title: "导入会替换当前全部配置",
           content: `当前 ${servers.length} 台服务器、${snippets.length} 条片段会被文件里的内容整份替换（设置与 AI 配置同样会被覆盖）。旧配置会自动备份到 ~/.z-terminal/backups/。`,
           okText: "替换并导入",
@@ -611,7 +644,7 @@ export default function ServerList() {
         );
       }
     } catch (e) {
-      message.error(String(e));
+      message.error(`导入配置失败：${describeError(e)}；原配置未被改动`);
     }
   };
 
@@ -696,8 +729,8 @@ export default function ServerList() {
         style={{ 
           padding: "12px 16px 8px", 
           borderBottom: `1px solid var(--ant-color-border-secondary)`,
-          background: cardBgGradient,
-          borderRadius: 16,
+          background: "var(--ant-color-fill-quaternary)",
+          borderRadius: 12,
           marginBottom: 12,
         }}
       >
@@ -714,10 +747,7 @@ export default function ServerList() {
               fontWeight: 700, 
               fontSize: 15, 
               letterSpacing: 0.5,
-              background: brandGradient,
-              WebkitBackgroundClip: "text",
-              WebkitTextFillColor: "transparent",
-              backgroundImage: brandGradient,
+              color: "var(--ant-color-primary)",
             }}
           >终端</span>
           <Space size={4}>
@@ -741,11 +771,6 @@ export default function ServerList() {
                 aria-label="添加服务器"
                 icon={<PlusOutlined />}
                 onClick={handleAdd}
-                style={{ 
-                  borderRadius: 8,
-                  background: brandGradient,
-                  boxShadow: "0 4px 12px rgba(22,119,255,0.3)",
-                }}
               />
             </Tooltip>
             <Dropdown
@@ -793,12 +818,12 @@ export default function ServerList() {
           onChange={(e) => setSearchText(e.target.value)}
           allowClear
           style={{
-            borderRadius: 10,
+            borderRadius: 8,
             // 焦点光晕仍要（antd 的 :focus-visible 在鼠标点进来时不触发），但改成状态驱动：
             // 原来在 onFocus/onBlur 里直接改节点 style，React 之后不会写回同一个值
             transition: "box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s",
-            boxShadow: searchFocused ? "0 2px 8px rgba(22,119,255,0.15)" : "none",
-            borderColor: searchFocused ? "rgba(22,119,255,0.3)" : undefined,
+            boxShadow: searchFocused ? "0 0 0 2px var(--ant-color-primary-bg-hover)" : "none",
+            borderColor: searchFocused ? "var(--ant-color-primary)" : undefined,
           }}
           onFocus={() => setSearchFocused(true)}
           onBlur={() => setSearchFocused(false)}
@@ -848,12 +873,12 @@ export default function ServerList() {
           color: "var(--ant-color-text-secondary)",
           display: "flex",
           justifyContent: "space-between",
-          background: cardBgGradient,
-          borderRadius: 16,
+          background: "var(--ant-color-fill-quaternary)",
+          borderRadius: 12,
           marginTop: 12,
         }}
       >
-        <span>
+        <span style={{ fontVariantNumeric: "tabular-nums" }}>
           {servers.length} 台服务器 · {customGroups.length} 个自定义分组
         </span>
         <span>~/.z-terminal</span>
@@ -939,7 +964,7 @@ export default function ServerList() {
                 ]}
                 allowClear
                 format="hex"
-                defaultValue="#1677ff"
+                defaultValue={DEFAULT_COLOR}
               />
             </Form.Item>
           </Space.Compact>

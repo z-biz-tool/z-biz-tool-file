@@ -183,7 +183,7 @@ export default function AIMultiAgents({ open, onClose }: AIMultiAgentsProps) {
                       borderRadius: "50%",
                       background: taskItem.status === "completed" ? "linear-gradient(135deg, #52c41a 0%, #389e0d 100%)" :
                                    taskItem.status === "failed" ? "linear-gradient(135deg, #ff4d4f 0%, #cf1322 100%)" :
-                                   taskItem.status === "working" ? "linear-gradient(135deg, #1890ff 0%, #0050b3 100%)" :
+                                   taskItem.status === "working" ? token.colorPrimary :
                                    "linear-gradient(135deg, #d9d9d9 0%, #bfbfbf 100%)",
                       display: "flex",
                       alignItems: "center",

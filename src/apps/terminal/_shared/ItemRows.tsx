@@ -66,6 +66,9 @@ export function ItemRow({
   style,
 }: ItemRowProps) {
   const { token } = theme.useToken();
+  // 只有可点击的行才进 Tab 序、才需要 Enter/Space 激活：
+  // 纯展示行（CloudAgent 那种带右侧按钮的）不该多出两个焦点停靠点。
+  const clickable = typeof onClick === "function";
   return (
     <li
       ref={rowRef}
@@ -74,6 +77,18 @@ export function ItemRow({
       onClick={onClick}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
+      tabIndex={clickable ? 0 : undefined}
+      onKeyDown={
+        clickable
+          ? (e) => {
+              // 行本身没有 button 语义，键盘激活得自己接：Enter / Space 等价于点它。
+              // 旧写法只有 onClick，键盘用户整个列表都点不动。
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault();
+              onClick(e as unknown as React.MouseEvent<HTMLLIElement>);
+            }
+          : undefined
+      }
       style={{
         display: "flex",
         alignItems: "flex-start",
@@ -84,10 +99,13 @@ export function ItemRow({
         background: active
           ? token.colorPrimaryBg
           : hovered
-            ? token.colorFillTertiary
+            ? // hover 与仓级列表行同口径（library/BookList、ActivityBar 用的都是 fillQuaternary），
+              // fillTertiary 太重，鼠标划过时整列都在闪
+              token.colorFillQuaternary
             : "transparent",
         borderRadius: 6,
         transition: "background .15s",
+        cursor: clickable ? "pointer" : undefined,
         ...style,
       }}
     >

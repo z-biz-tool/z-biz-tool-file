@@ -13,12 +13,28 @@
  *    删除服务器→断该服务器会话）一律带 force，不再重复问第二遍。
  */
 
-import { Alert, Modal, Typography } from "antd";
+import { Alert, App, Modal, Typography } from "antd";
 import HostList from "../components/HostList";
 import type { GuardTarget } from "../components/DangerConfirm";
 import type { ServerConfig, SplitPane, TerminalTab } from "../types";
 import { isProd } from "./environment";
 import { targetsByServerIds } from "./guardTargets";
+
+/** `App.useApp()` 里那个 modal 实例的类型；非组件文件拿不到 hook，只能由组件注入 */
+type ModalApi = ReturnType<typeof App.useApp>["modal"];
+
+let injectedModal: ModalApi | null = null;
+
+/**
+ * 把带主题与 locale 的 modal 实例交给本模块。
+ *
+ * 这个文件是纯逻辑（被 zustand store 直接调用），里面不能用 hook，而静态
+ * `Modal.confirm` 读的是模块级默认配置 —— 深色主题下弹出来是白底黑字，locale 也读不到。
+ * 所以由常驻挂载的 `DangerConfirmHost` 在挂载时把 `App.useApp()` 的实例注入进来。
+ */
+export function setCloseGuardModal(api: ModalApi | null) {
+  injectedModal = api;
+}
 
 export interface CloseScope {
   tabId: string;
@@ -92,7 +108,13 @@ export function describeClose(plan: ClosePlan): string {
 
 const modalAsk: AskClose = (plan) =>
   new Promise((resolve) => {
-    Modal.confirm({
+    const api = injectedModal;
+    if (!api) {
+      // 注入还没到位（理论上不会发生：DangerConfirmHost 与本板块同时挂载）。
+      // 宁可退化成静态确认框，也不能悄悄放行 —— 那等于不问就断会话。
+      console.warn("[closeGuard] 未注入带主题的 modal 实例，退回静态确认框");
+    }
+    (api ?? Modal).confirm({
       title: describeClose(plan),
       content: (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

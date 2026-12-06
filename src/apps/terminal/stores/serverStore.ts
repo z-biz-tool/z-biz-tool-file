@@ -181,7 +181,7 @@ interface ServerStore {
 
   addServer: (server: Omit<ServerConfig, "id">) => void;
   updateServer: (id: string, server: Partial<ServerConfig>) => void;
-  removeServer: (id: string) => void;
+  removeServer: (id: string) => Promise<void>;
 
   /** 连接到服务器: 若已存在同服务器 tab 则聚焦第一个, 否则新建一个 tab */
   connectServer: (server: ServerConfig) => Promise<ConnectResult>;
@@ -464,11 +464,10 @@ export const useServerStore = create<ServerStore>((set, get) => ({
   },
 
   persistServers: async () => {
-    try {
-      await invoke("save_servers", { servers: get().servers });
-    } catch (e) {
-      console.error("持久化服务器列表失败:", e);
-    }
+    // 故意不吞异常：调用方要能凭"落盘失败"给用户一句实话。
+    // 旧写法只 console.error，于是删除服务器时 UI 弹「已删除」、重启后服务器又回来了。
+    // 三个 fire-and-forget 的调用点（addServer / updateServer / renameGroup）各自 .catch。
+    await invoke("save_servers", { servers: get().servers });
   },
 
   persistSettings: async () => {
@@ -545,17 +544,26 @@ export const useServerStore = create<ServerStore>((set, get) => ({
   addServer: (server) => {
     const newServer: ServerConfig = { ...server, id: genId() };
     set((state) => ({ servers: [...state.servers, newServer] }));
-    get().persistServers();
+    get()
+      .persistServers()
+      .catch((e) => console.error("持久化服务器列表失败:", e));
   },
 
   updateServer: (id, updates) => {
     set((state) => ({
       servers: state.servers.map((s) => (s.id === id ? { ...s, ...updates } : s)),
     }));
-    get().persistServers();
+    get()
+      .persistServers()
+      .catch((e) => console.error("持久化服务器列表失败:", e));
   },
 
-  removeServer: (id) => {
+  /**
+   * 删除服务器。**落盘失败会 reject** —— 调用方必须接住并如实告知用户，
+   * 因为内存里的列表已经删掉了，磁盘上却还在：只弹「已删除」就是假成功
+   * （重启后这台服务器会原样回来）。
+   */
+  removeServer: async (id) => {
     get()
       .disconnectServer(id)
       .catch((e) => {
@@ -569,8 +577,8 @@ export const useServerStore = create<ServerStore>((set, get) => ({
         ? null
         : state.activeTabId,
     }));
-    get().persistServers();
-    get().persistTabs();
+    await get().persistServers();
+    await get().persistTabs();
   },
 
   addGroup: (name) => {
@@ -593,8 +601,12 @@ export const useServerStore = create<ServerStore>((set, get) => ({
       customGroups: customGroups.map((g) => (g === oldName ? trimmed : g)),
       servers: servers.map((s) => (s.group || "") === oldName ? { ...s, group: trimmed } : s),
     });
-    get().persistCustomGroups();
-    get().persistServers();
+    get()
+      .persistCustomGroups()
+      .catch((e) => console.error("持久化自定义分组失败:", e));
+    get()
+      .persistServers()
+      .catch((e) => console.error("持久化服务器列表失败:", e));
   },
 
   removeGroup: (name) => {

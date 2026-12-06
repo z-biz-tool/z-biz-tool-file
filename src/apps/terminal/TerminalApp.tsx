@@ -45,7 +45,7 @@ import DangerConfirmHost from "./components/DangerConfirm";
 import HostKeyPrompt from "./components/HostKeyPrompt";
 import { activeRecentOutput, activeSelection, feedActiveTerminal } from "./services/terminalFeeds";
 import { useServerStore } from "./stores/serverStore";
-import { AppShell, ThemeProvider, EmptyState, LoadingState, AppErrorBoundary, PanelErrorBoundary } from "./_shared";
+import { AppShell, EmptyState, LoadingState, AppErrorBoundary, PanelErrorBoundary } from "./_shared";
 import { auditEvent } from "./services/auditLog";
 // 深链由 host（file 的 App.tsx）统一接收后转投到这里，本板块不再自己注册接收器
 import { takePendingTerminalHandoff, subscribeTerminalHandoff } from "./handoff";
@@ -63,7 +63,7 @@ import {
   tagReconnectState,
 } from "./utils/reconnectProgress";
 import { useNow } from "./utils/useNow";
-import { comboLabel, hit, isMacPlatform } from "./utils/shortcuts";
+import { comboLabel, hit, isMacPlatform, shellOwnsCombo } from "./utils/shortcuts";
 import { envMeta, isProd } from "./utils/environment";
 import { FONT_SIZE_DEFAULT, FONT_SIZE_STEP, stepFontSize } from "./utils/fontZoom";
 import { lazyPanel } from "./_shared/lazyPanel";
@@ -298,6 +298,11 @@ function AppInner() {
   useEffect(() => {
     const mac = isMacPlatform();
     const handler = (e: KeyboardEvent) => {
+      // 非 macOS 上的焦点守卫：mod 在那边就是 Ctrl，而 Ctrl+W/K/L/T/F/1-9 全是
+      // readline 的编辑键。焦点在终端或任何输入控件里时，这次按键归 shell 所有，
+      // 全局快捷键必须整个让路（mac 上 ⌘ 不与 shell 冲突，照常工作）。
+      if (shellOwnsCombo(e, mac)) return;
+
       // Cmd/Ctrl + T - 新建连接
       if (hit(e, "add-server", mac)) {
         e.preventDefault();
@@ -1352,19 +1357,21 @@ function AppInner() {
  * 相对原仓只改了导出的名字：`App` → `TerminalApp`，因为 file 这里它是
  * 「活动栏里的第二个 app」，不是一个独立进程的根组件。
  *
- * 保留了自己的 AppShell / ThemeProvider：
+ * 保留了自己的 AppShell：
  * file 的文件管理板块和终端板块是两个自成一体的界面，各自带壳反而更简单 ——
  * 塞进 file 的 AppShell 里会出现「file 的标签条 + 终端的侧栏」这种混搭。
  * 活动栏切换时整块替换，视觉上就是两个并列的 app。
+ *
+ * 主题**没有**再自带一层：板块自己的 ThemeProvider 已删（它与仓级争写
+ * `<html data-theme>`，且只在挂载时读一次 localStorage —— 用户在主壳切主题时
+ * 已经打开的终端纹丝不动）。现在整棵子树直接吃仓级 ConfigProvider 的 token 与 locale。
  */
 export default function TerminalApp() {
   // 顶层兜底：React 的 render 抛错默认把整棵树卸掉，用户只剩"重启应用"一条路。
   // 面板级边界（终端/文件传输）已经把爆炸半径收小，这里接住的是壳子自己。
   return (
     <AppErrorBoundary>
-      <ThemeProvider>
-        <AppInner />
-      </ThemeProvider>
+      <AppInner />
     </AppErrorBoundary>
   );
 }

@@ -6,19 +6,19 @@
    变量本身没跟过来（file 的 index.css 不含这套变量）。漏了的表现是静默的：
    padding/background 这类声明整条失效，终端贴边、服务器树 hover 与选中没有底色。
    变量只被下面两个节点及其后代用到，就地声明即可，不往 :root 挂以免污染 file。
-   暗色一套跟随 ThemeContext 写在 <html data-theme> 上的值。 */
+
+   颜色一律写成 `var(--ant-color-*)`（这两个节点都在 ConfigProvider 的 wrapper 内，
+   取得到，亮暗自动跟随），**不再**保留 `[data-theme="dark"]` 分支 ——
+   `<html data-theme>` 现在只有仓级 ThemeContext 一个写入者，板块的 CSS 只读不写，
+   而 token 变量本身已经带着暗色算法推导出的值，再叠一层手写暗色只会让两套真相打架。
+
+   圆角走「墨青」三档里的小件档（6 = token.borderRadiusSM），4px 是 antd 默认值，已退役。 */
 .terminal-container,
 .tree-compact {
   --tool-padding-xs: 4px;
-  --tool-radius-sm: 4px;
-  --tool-bg-hover: rgba(0, 0, 0, 0.04);
-  --tool-bg-selected: #e6f4ff;
-}
-
-[data-theme="dark"] .terminal-container,
-[data-theme="dark"] .tree-compact {
-  --tool-bg-hover: rgba(255, 255, 255, 0.08);
-  --tool-bg-selected: #111a2c;
+  --tool-radius-sm: 6px;
+  --tool-bg-hover: var(--ant-color-fill-quaternary);
+  --tool-bg-selected: var(--ant-color-primary-bg);
 }
 
 /* xterm.js 终端样式 */

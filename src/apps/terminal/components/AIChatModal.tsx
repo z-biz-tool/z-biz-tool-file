@@ -107,6 +107,7 @@ function ToolCallTrace({ calls }: { calls: AIToolCall[] }) {
 }
 
 export default function AIChatModal({ open, onClose }: AIChatModalProps) {
+  const { token } = theme.useToken();
   const { config, presets } = useAIStore();
   const [messages, setMessages] = useState<AIMessage[]>([]);
   const [input, setInput] = useState("");
@@ -342,7 +343,9 @@ export default function AIChatModal({ open, onClose }: AIChatModalProps) {
                       width: "32px",
                       height: "32px",
                       borderRadius: "50%",
-                      background: msg.role === "user" ? "#1890ff" : "#52c41a",
+                      // 用户气泡 vs AI 气泡的语义保留（一眼分得出谁说的），但两侧都走主题 token：
+                      // 写死的 #1890ff / #52c41a 在「墨青」主题里会冒出两颗不相干的蓝点绿点
+                      background: msg.role === "user" ? token.colorPrimary : token.colorSuccess,
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
@@ -474,7 +477,7 @@ export default function AIChatModal({ open, onClose }: AIChatModalProps) {
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 24px", background: "#1e1e1e", borderBottom: "1px solid #333" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <div style={{ width: 32, height: 32, borderRadius: "50%", background: "linear-gradient(135deg, #1677ff 0%, #4096ff 100%)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ width: 32, height: 32, borderRadius: "50%", background: token.colorPrimary, display: "flex", alignItems: "center", justifyContent: "center" }}>
             <span style={{ color: "#fff", fontWeight: "bold", fontSize: 18 }}>AI</span>
           </div>
           <h2 style={{ margin: 0 }}>AI 聊天助手</h2>

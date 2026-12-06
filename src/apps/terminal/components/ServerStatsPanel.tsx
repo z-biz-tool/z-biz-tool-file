@@ -211,7 +211,9 @@ function ServerInfoContent({ info }: { info: ServerSystemInfo }) {
       <SectionTitle>CPU</SectionTitle>
       <Descriptions column={1} size="small" colon={false} labelStyle={{ color: token.colorTextTertiary, width: 88 }}>
         <Descriptions.Item label="型号">{info.cpu_model || "—"}</Descriptions.Item>
-        <Descriptions.Item label="核心数">{info.cpu_cores || "—"}</Descriptions.Item>
+        <Descriptions.Item label="核心数">
+          <span style={{ fontVariantNumeric: "tabular-nums" }}>{info.cpu_cores || "—"}</span>
+        </Descriptions.Item>
       </Descriptions>
       <ProgressMetric label="使用率" percent={cpu} color={usageColor(cpu)} />
 
@@ -220,7 +222,9 @@ function ServerInfoContent({ info }: { info: ServerSystemInfo }) {
       <SectionTitle>内存</SectionTitle>
       <Descriptions column={1} size="small" colon={false} labelStyle={{ color: token.colorTextTertiary, width: 88 }}>
         <Descriptions.Item label="已用 / 共">
-          {formatBytes(info.mem_used)} / {formatBytes(info.mem_total)}
+          <span style={{ fontVariantNumeric: "tabular-nums" }}>
+            {formatBytes(info.mem_used)} / {formatBytes(info.mem_total)}
+          </span>
         </Descriptions.Item>
       </Descriptions>
       <ProgressMetric label="使用率" percent={mem} color={usageColor(mem)} />
@@ -231,7 +235,9 @@ function ServerInfoContent({ info }: { info: ServerSystemInfo }) {
           <SectionTitle>磁盘 (根分区)</SectionTitle>
           <Descriptions column={1} size="small" colon={false} labelStyle={{ color: token.colorTextTertiary, width: 88 }}>
             <Descriptions.Item label="已用 / 共">
-              {formatBytes(info.disk_used)} / {formatBytes(info.disk_total)}
+              <span style={{ fontVariantNumeric: "tabular-nums" }}>
+                {formatBytes(info.disk_used)} / {formatBytes(info.disk_total)}
+              </span>
             </Descriptions.Item>
           </Descriptions>
           <ProgressMetric label="使用率" percent={disk} color={usageColor(disk)} />
@@ -245,8 +251,10 @@ function ServerInfoContent({ info }: { info: ServerSystemInfo }) {
           <Descriptions column={1} size="small" colon={false} labelStyle={{ color: token.colorTextTertiary, width: 88 }}>
             {info.load_avg && (
               <Descriptions.Item label="负载 (1/5/15)">
-                {info.load_avg}
-                {info.cpu_cores ? `  · ${info.cpu_cores} 核` : ""}
+                <span style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {info.load_avg}
+                  {info.cpu_cores ? `  · ${info.cpu_cores} 核` : ""}
+                </span>
               </Descriptions.Item>
             )}
             {info.uptime && <Descriptions.Item label="运行时长">{info.uptime}</Descriptions.Item>}
@@ -288,7 +296,9 @@ function ProgressMetric({ label, percent, color }: { label: string; percent: num
     <div style={{ marginTop: 6 }}>
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 2 }}>
         <span style={{ fontSize: 12, color: token.colorTextTertiary }}>{label}</span>
-        <span style={{ fontSize: 12, color, fontWeight: 500 }}>{percent.toFixed(1)}%</span>
+        <span style={{ fontSize: 12, color, fontWeight: 500, fontVariantNumeric: "tabular-nums" }}>
+          {percent.toFixed(1)}%
+        </span>
       </div>
       <Progress
         percent={percent}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Popover, Button, Empty, theme, Typography, message } from "antd";
+import { App, Popover, Button, Empty, theme, Typography, Popconfirm } from "antd";
 import { ItemList, ItemRow } from "../_shared/ItemRows";
 import { HistoryOutlined, DeleteOutlined, LinkOutlined } from "@ant-design/icons";
 import { useServerStore } from "../stores/serverStore";
@@ -64,6 +64,8 @@ interface RecentConnectionsProps {
 
 const RecentConnections: React.FC<RecentConnectionsProps> = ({ open, onClose, children }) => {
   const { token } = theme.useToken();
+  // 提示条走 App context：静态 message 读模块级默认配置，深色主题下会弹白底黑字。
+  const { message } = App.useApp();
   const { servers } = useServerStore();
   const [entries, setEntries] = useState<RecentEntry[]>([]);
 
@@ -107,8 +109,11 @@ const RecentConnections: React.FC<RecentConnectionsProps> = ({ open, onClose, ch
   };
 
   const handleClear = () => {
+    // 破坏性操作必须先问：这里清的是「最近连接记录」这一整份，删了没有任何 undo。
+    // 旧写法是 danger 按钮直接执行 localStorage.removeItem，用户手滑一次就没了。
     localStorage.removeItem("z-terminal-recent");
     setEntries([]);
+    message.success(`已清空最近连接记录（${entries.length} 条）`);
   };
 
   const content = (
@@ -137,14 +142,23 @@ const RecentConnections: React.FC<RecentConnectionsProps> = ({ open, onClose, ch
                   </Typography.Text>
                 }
                 onClick={() => handleConnect(item)}
-                style={{ cursor: "pointer", padding: "6px 8px", borderRadius: 4 }}
+                style={{ cursor: "pointer", padding: "6px 8px", borderRadius: 6 }}
               />
             ))}
           </ItemList>
           <div style={{ textAlign: "center", padding: "8px 0 4px" }}>
-            <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={handleClear}>
-              清空记录
-            </Button>
+            <Popconfirm
+              title="清空最近连接记录？"
+              description={`将删除全部 ${entries.length} 条最近连接记录，删除后无法恢复。服务器列表与已保存的密码不受影响。`}
+              okText="清空"
+              okButtonProps={{ danger: true }}
+              cancelText="取消"
+              onConfirm={handleClear}
+            >
+              <Button size="small" type="text" danger icon={<DeleteOutlined />}>
+                清空记录
+              </Button>
+            </Popconfirm>
           </div>
         </>
       )}

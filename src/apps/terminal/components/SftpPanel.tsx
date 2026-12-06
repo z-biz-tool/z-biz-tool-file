@@ -1,14 +1,13 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import {
   Table,
+  App,
   Button,
   Space,
   Input,
   Breadcrumb,
-  message,
   Dropdown,
   Progress,
-  Modal,
   theme,
   Tag,
   Tooltip,
@@ -28,10 +27,8 @@ import {
   ExportOutlined,
   SelectOutlined,
   DragOutlined,
-  CaretUpOutlined,
-  CaretDownOutlined,
 } from "@ant-design/icons";
-import type { MenuProps } from "antd";
+import type { MenuProps, TableColumnsType } from "antd";
 import { useServerStore } from "../stores/serverStore";
 import type { SftpEntry } from "../types";
 import { EmptyState, ListSkeleton } from "../_shared";
@@ -207,6 +204,26 @@ function dirnameOf(remotePath: string): string {
 }
 
 /**
+ * Tauri v2 的 Err 是对象，`String(e)` 只会得到 "[object Object]"。
+ * 提示条必须说人话：发生了什么 + 我能做什么。
+ */
+function describeError(e: unknown): string {
+  if (e instanceof Error) return e.message || e.name;
+  if (typeof e === "string") return e;
+  if (e && typeof e === "object") {
+    const rec = e as Record<string, unknown>;
+    if (typeof rec.message === "string") return rec.message;
+    if (typeof rec.error === "string") return rec.error;
+    try {
+      return JSON.stringify(e);
+    } catch {
+      return "未知错误";
+    }
+  }
+  return "未知错误";
+}
+
+/**
  * 该会话是否还挂在某个标签页/面板上。编辑监听器用它判断"我这份内容还能不能回传"——
  * 不能按"面板当前有没有会话"判断：副本属于开它时的那台主机，跟人后来切到哪没关系。
  */
@@ -219,6 +236,9 @@ function isSessionAlive(sessionId: string): boolean {
 
 export default function SftpPanel({ tabId }: SftpPanelProps) {
   const { token } = theme.useToken();
+  // 提示条与确认框必须走 App context：静态 message / Modal.confirm 读的是模块级默认配置，
+  // 深色主题下会弹白底黑字，locale 也读不到。
+  const { message, modal } = App.useApp();
   const {
     sftpEntries: listedEntries,
     sftpPath: listedPath,
@@ -402,7 +422,7 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
       try {
         error = transferFailure(await call(id));
       } catch (e) {
-        error = String(e);
+        error = describeError(e);
       }
       setTransfer((prev) =>
         settleTransfer(prev, id, error === null, error ?? undefined, Date.now())
@@ -446,17 +466,8 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
     return sorted;
   }, [sftpEntries, sortField, sortOrder]);
 
-  const handleSort = useCallback(
-    (field: SortField) => {
-      if (sortField === field) {
-        setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
-      } else {
-        setSortField(field);
-        setSortOrder("asc");
-      }
-    },
-    [sortField]
-  );
+  // 排序方向的切换现在由表头的 antd sorter 驱动（见 handleTableChange），
+  // 不再有"点列头直接改 state"的裸回调。
 
   // ---- Navigation ----
 
@@ -478,7 +489,7 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
       } catch (e) {
         // 路径没列成，输入框不能停在列不上去的那一级（否则显示的是没生效的地址）
         setPathInput(sftpPath);
-        const reason = String(e);
+        const reason = describeError(e);
         setListError(reason);
         message.error(`获取文件列表失败: ${reason}`);
         return false;
@@ -950,7 +961,7 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
       contentText += `（包含 ${dirCount} 个目录，将递归删除）`;
     }
 
-    Modal.confirm({
+    modal.confirm({
       title: "批量删除确认",
       content: (
         <div>
@@ -988,7 +999,7 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
             successCount++;
           } catch (e) {
             failCount++;
-            message.error(`删除失败: ${entry.name}: ${String(e)}`);
+            message.error(`删除 ${entry.name} 失败：${describeError(e)}；请刷新后重试`);
           }
         }
         if (successCount > 0) {
@@ -1138,7 +1149,7 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
               const shown = useServerStore.getState();
               if (shown.sftpSessionId === sessionId && shown.sftpPath === dirnameOf(remotePath)) {
                 await listSftp(sessionId, shown.sftpPath).catch((e) => {
-                  message.error(`刷新列表失败: ${String(e)}`);
+                  message.error(`刷新列表失败：${describeError(e)}；可点工具栏的刷新重试`);
                 });
               }
             } finally {
@@ -1160,7 +1171,7 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
         watchersRef.current.push(watcherId);
         setEditingFiles((prev) => [...prev, editEntry]);
       } catch (e) {
-        message.error(`编辑文件失败: ${String(e)}`);
+        message.error(`打开 ${entry.name} 编辑失败：${describeError(e)}`);
       }
     },
     [sftpPath, getSessionId, editingFiles, listSftp, stopWatching, runTransfer]
@@ -1190,7 +1201,7 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
     }
 
     let folderName = "";
-    Modal.confirm({
+    modal.confirm({
       title: "新建文件夹",
       content: (
         <Input
@@ -1214,7 +1225,7 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
           message.success(`创建文件夹成功: ${folderName.trim()}`);
           navigateTo(sftpPath);
         } catch (e) {
-          message.error(`创建文件夹失败: ${String(e)}`);
+          message.error(`创建文件夹失败：${describeError(e)}；请检查是否重名或有无写入权限`);
         }
       },
     });
@@ -1229,7 +1240,7 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
       }
 
       let newName = entry.name;
-      Modal.confirm({
+      modal.confirm({
         title: "重命名",
         content: (
           <Input
@@ -1259,7 +1270,7 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
             message.success(`重命名成功: ${entry.name} → ${newName.trim()}`);
             navigateTo(sftpPath);
           } catch (e) {
-            message.error(`重命名失败: ${String(e)}`);
+            message.error(`重命名失败：${describeError(e)}；原文件名未改动`);
           }
         },
       });
@@ -1275,7 +1286,7 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
         return;
       }
 
-      Modal.confirm({
+      modal.confirm({
         title: "确认删除",
         content: `确定要删除 "${entry.name}" 吗？${entry.is_dir ? "该操作将递归删除文件夹内所有内容。" : ""}`,
         okText: "删除",
@@ -1296,7 +1307,7 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
             });
             navigateTo(sftpPath);
           } catch (e) {
-            message.error(`删除失败: ${String(e)}`);
+            message.error(`删除 ${entry.name} 失败：${describeError(e)}；请刷新后重试`);
           }
         },
       });
@@ -1477,7 +1488,7 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
     // Add a drag image
     const dragEl = document.createElement("div");
     dragEl.style.cssText =
-      "position:absolute;top:-9999px;left:-9999px;padding:4px 12px;background:#1677ff;color:#fff;border-radius:4px;font-size:12px;white-space:nowrap;";
+      "position:absolute;top:-9999px;left:-9999px;padding:4px 12px;background:var(--ant-color-primary);color:#fff;border-radius:6px;font-size:12px;white-space:nowrap;";
     dragEl.textContent = entry.is_dir ? `📁 ${entry.name}` : `📄 ${entry.name}`;
     document.body.appendChild(dragEl);
     e.dataTransfer.setDragImage(dragEl, 0, 0);
@@ -1606,27 +1617,21 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
 
   // ---- Table columns ----
 
-  const renderSortIcon = useCallback(
-    (field: SortField) => {
-      if (sortField !== field) return null;
-      return sortOrder === "asc" ? (
-        <CaretUpOutlined style={{ fontSize: 10, marginLeft: 4 }} />
-      ) : (
-        <CaretDownOutlined style={{ fontSize: 10, marginLeft: 4 }} />
-      );
-    },
-    [sortField, sortOrder]
-  );
+  // 排序是「受控」的：数据源已经由 sortedEntries 排好，这里只借 antd 的表头语义 ——
+  // `sorter: true` + `sortOrder` 让 antd 自己渲染排序图标、给 `<th>` 打上 `tabindex=0`、
+  // `aria-sort` 与 Enter 激活；旧写法把标题写成一个裸 `<span onClick>`，键盘完全够不着，
+  // 读屏也听不出这一列能不能排。真正的排序动作在下面的 onChange 里接回 sortField/sortOrder。
+  /** 本面板的排序状态 → antd 表头认的那三态 */
+  const antdOrder = (field: SortField): "ascend" | "descend" | null =>
+    sortField === field ? (sortOrder === "asc" ? "ascend" : "descend") : null;
 
-  const columns = [
+  const columns: TableColumnsType<SftpEntry> = [
     {
-      title: (
-        <span style={{ cursor: "pointer", userSelect: "none" }} onClick={() => handleSort("name")}>
-          名称 {renderSortIcon("name")}
-        </span>
-      ),
+      title: "名称",
       dataIndex: "name",
       key: "name",
+      sorter: true,
+      sortOrder: antdOrder("name"),
       render: (name: string, record: SftpEntry) => (
         <Space
           size="small"
@@ -1644,43 +1649,55 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
       ),
     },
     {
-      title: (
-        <span style={{ cursor: "pointer", userSelect: "none" }} onClick={() => handleSort("size")}>
-          大小 {renderSortIcon("size")}
-        </span>
-      ),
+      title: "大小",
       dataIndex: "size",
       key: "size",
       width: 100,
-      render: (size: number, record: SftpEntry) => (record.is_dir ? "-" : formatBytes(size)),
-    },
-    {
-      title: (
-        <span
-          style={{ cursor: "pointer", userSelect: "none" }}
-          onClick={() => handleSort("permissions")}
-        >
-          权限 {renderSortIcon("permissions")}
+      sorter: true,
+      sortOrder: antdOrder("size"),
+      render: (size: number, record: SftpEntry) => (
+        <span style={{ fontVariantNumeric: "tabular-nums" }}>
+          {record.is_dir ? "-" : formatBytes(size)}
         </span>
       ),
+    },
+    {
+      title: "权限",
       dataIndex: "permissions",
       key: "permissions",
       width: 120,
+      sorter: true,
+      sortOrder: antdOrder("permissions"),
     },
     {
-      title: (
-        <span
-          style={{ cursor: "pointer", userSelect: "none" }}
-          onClick={() => handleSort("modified")}
-        >
-          修改时间 {renderSortIcon("modified")}
-        </span>
-      ),
+      title: "修改时间",
       dataIndex: "modified",
       key: "modified",
       width: 160,
+      sorter: true,
+      sortOrder: antdOrder("modified"),
     },
   ];
+
+  /**
+   * 表头排序点击的唯一落点。antd 的取消排序（第三次点）会给出 `order: undefined`：
+   * 本面板没有"未排序"这个状态（数据源永远按某个字段排着），所以那里什么都不做，
+   * 保持当前方向 —— 界面不闪、顺序不变，也不会把用户刚排好的列表打回原形。
+   */
+  const handleTableChange = useCallback(
+    (
+      _pagination: unknown,
+      _filters: unknown,
+      sorter: { field?: unknown; order?: string | null } | Array<{ field?: unknown; order?: string | null }>
+    ) => {
+      const one = Array.isArray(sorter) ? sorter[0] : sorter;
+      const field = one?.field as SortField | undefined;
+      if (!field || !one?.order) return;
+      setSortField(field);
+      setSortOrder(one.order === "ascend" ? "asc" : "desc");
+    },
+    []
+  );
 
   // Determine which context menu to show
   const isContextMenuForEmptyArea = contextMenuEntry?.name === "__empty__";
@@ -2021,6 +2038,7 @@ export default function SftpPanel({ tabId }: SftpPanelProps) {
             rowKey="name"
             size="small"
             pagination={false}
+            onChange={handleTableChange}
             // 家目录动辄上千项：全量渲染时每次勾选/排序都要把上千行重画一遍。
             // `virtual` 是 antd v6 Table 自带的，按 scroll 的可视区只画看得见的那几行。
             virtual

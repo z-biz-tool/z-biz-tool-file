@@ -89,7 +89,7 @@ export default function AIErrorAnalysis({ open, onClose, error }: AIErrorAnalysi
           </div>
 
           <div style={{ background: "#1e1e1e", padding: "16px", borderRadius: "8px", marginBottom: "24px" }}>
-            <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: "#1890ff" }}>根本原因</Title>
+            <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: token.colorPrimary }}>根本原因</Title>
             <Paragraph style={{ margin: 0, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
               {analysis.rootCause}
             </Paragraph>
