@@ -64,7 +64,7 @@ export default function VideoGenPanel() {
     // 与「任务已提交」自相矛盾 —— 用户会以为任务没发出去而重复提交（每次都计额度）。
     if (loading && progress)
       return (
-        <Space direction="vertical" align="center" style={{ width: "100%" }} size="middle">
+        <Space orientation="vertical" align="center" style={{ width: "100%" }} size="middle">
           <Text strong>任务已提交，正在等待上游出片</Text>
           <Progress percent={progress.percent ?? 0} status="active" style={{ width: 320 }} />
           <Text type="secondary" style={{ fontSize: 12 }}>
@@ -108,7 +108,7 @@ export default function VideoGenPanel() {
   return (
     <div>
       <Card title="视频制造">
-        <Space direction="vertical" style={{ width: "100%" }} size="middle">
+        <Space orientation="vertical" style={{ width: "100%" }} size="middle">
           <div>
             <Text strong>视频脚本</Text>
             <TextArea

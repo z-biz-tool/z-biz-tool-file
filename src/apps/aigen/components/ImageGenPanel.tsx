@@ -149,7 +149,7 @@ export default function ImageGenPanel() {
     // 长任务必须看得见进度：上游推回 polling 状态时显示百分比与阶段，而不是一个空转圈
     if (loading && progress)
       return (
-        <Space direction="vertical" align="center" style={{ width: "100%" }} size="middle">
+        <Space orientation="vertical" align="center" style={{ width: "100%" }} size="middle">
           <Text strong>任务已提交，正在等上游出图</Text>
           <Progress percent={progress.percent ?? 0} status="active" style={{ width: 320 }} />
           <Text type="secondary" style={{ fontSize: 12 }}>
@@ -195,7 +195,7 @@ export default function ImageGenPanel() {
             >
               <Card.Meta
                 description={
-                  <Space direction="vertical" style={{ width: "100%" }} size={4}>
+                  <Space orientation="vertical" style={{ width: "100%" }} size={4}>
                     <Tag color="purple" icon={<PictureOutlined />}>
                       {modelOptions.find((m) => m.value === model)?.label ?? model}
                     </Tag>
@@ -221,7 +221,7 @@ export default function ImageGenPanel() {
         }
         style={{ borderRadius: token.borderRadiusLG }}
       >
-        <Space direction="vertical" style={{ width: "100%" }} size="large">
+        <Space orientation="vertical" style={{ width: "100%" }} size="large">
           <div style={{ padding: "4px" }}>
             <Text strong style={{ display: "block", marginBottom: 10 }}>
               提示词

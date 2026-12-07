@@ -6,6 +6,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 
+import { App as AntdApp } from "antd";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
@@ -16,6 +17,12 @@ import { useTemplateStore, type PromptTemplate } from "../stores/templateStore";
 import { useReferenceStore } from "../stores/referenceStore";
 import type { GenerationState } from "../_shared/jobClient";
 
+/**
+ * 提示条要真的渲染出来，所以这里把面板包在 <AntdApp> 里 ——
+ * 这正是生产路径（file 的 src/App.tsx 就是这么包的）。
+ * 面板走 App.useApp() 拿到的实例，没有这层包裹就拿不到实例，
+ * "缺变量时弹提示"这类行为就无从断言。
+ */
 const mockInvoke = invoke as unknown as ReturnType<typeof vi.fn>;
 const mockListen = listen as unknown as ReturnType<typeof vi.fn>;
 const mockOpen = open as unknown as ReturnType<typeof vi.fn>;
@@ -134,7 +141,7 @@ describe("ImageGenPanel 的风格预设与负面提示词（02 §1.2）", () => 
   it("参考图走 Rust 受控入口，并作为参数下发", async () => {
     useReferenceStore.getState().clear();
     mockOpen.mockResolvedValue("/Users/me/Pictures/猫.png");
-    render(<ImageGenPanel />);
+    render(<AntdApp><ImageGenPanel /></AntdApp>);
     fireEvent.click(screen.getByRole("button", { name: /选本地图片/ }));
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith(
@@ -153,7 +160,7 @@ describe("ImageGenPanel 的风格预设与负面提示词（02 §1.2）", () => 
 
   it("用户取消选择就不该调用后端", async () => {
     mockOpen.mockResolvedValue(false);
-    render(<ImageGenPanel />);
+    render(<AntdApp><ImageGenPanel /></AntdApp>);
     fireEvent.click(screen.getByRole("button", { name: /选本地图片/ }));
     await new Promise((r) => setTimeout(r, 50));
     expect(
@@ -162,7 +169,7 @@ describe("ImageGenPanel 的风格预设与负面提示词（02 §1.2）", () => 
   });
 
   it("负面提示词只在填了时进请求", async () => {
-    render(<ImageGenPanel />);
+    render(<AntdApp><ImageGenPanel /></AntdApp>);
     set(document.querySelector("textarea")!, "一只橘猫");
     fireEvent.click(screen.getByRole("button", { name: /生成图片/ }));
     await finish({ preview: ["data:image/png;base64,AA"] });
@@ -179,7 +186,7 @@ describe("ImageGenPanel 的风格预设与负面提示词（02 §1.2）", () => 
   });
 
   it("选风格预设后走模板渲染，变量自动接上主输入框", async () => {
-    render(<ImageGenPanel />);
+    render(<AntdApp><ImageGenPanel /></AntdApp>);
     await waitFor(() => expect(useTemplateStore.getState().items.length).toBe(1));
     // 选中模板
     const tplSelect = Array.from(document.querySelectorAll(".ant-select")).find((el) =>
@@ -217,7 +224,7 @@ describe("ImageGenPanel 的风格预设与负面提示词（02 §1.2）", () => 
   });
 
   it("错误终态仍按 code 走同一套降级界面", async () => {
-    render(<ImageGenPanel />);
+    render(<AntdApp><ImageGenPanel /></AntdApp>);
     set(document.querySelector("textarea")!, "橘猫");
     fireEvent.click(screen.getByRole("button", { name: /生成图片/ }));
     await finish({

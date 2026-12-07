@@ -135,7 +135,7 @@ export default function TemplateManager({
       footer={null}
       width={760}
     >
-      <Space direction="vertical" style={{ width: "100%" }} size="middle">
+      <Space orientation="vertical" style={{ width: "100%" }} size="middle">
         {corrupted > 0 && (
           <Alert type="warning" showIcon message="模板文件曾损坏，已回落到内置模板并备份为 templates.json.bak" />
         )}
@@ -244,7 +244,7 @@ export default function TemplateManager({
               padding: 16,
             }}
           >
-            <Space direction="vertical" style={{ width: "100%" }}>
+            <Space orientation="vertical" style={{ width: "100%" }}>
               {draft.builtin && (
                 <Alert type="info" showIcon message="内置模板不可直接修改，保存会另存为你自己的模板" />
               )}

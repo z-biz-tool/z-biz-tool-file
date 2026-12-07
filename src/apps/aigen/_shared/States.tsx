@@ -70,7 +70,7 @@ export function LoadingState({ tip = "加载中...", minHeight = 240, onCancel }
         width: "100%",
       }}
     >
-      <Space direction="vertical" align="center" size={16}>
+      <Space orientation="vertical" align="center" size={16}>
         {/* antd 6：tip 已废弃，改 description */}
         <Spin description={tip} size="large" />
         {onCancel && (
@@ -117,7 +117,7 @@ export function ErrorState({ error, onRetry, onOpenConfig }: ErrorStateProps) {
       status="error"
       title="生成失败"
       subTitle={
-        <Space direction="vertical" size={4} style={{ width: "100%" }}>
+        <Space orientation="vertical" size={4} style={{ width: "100%" }}>
           <span>{payload.message}</span>
           <span style={{ color: "var(--ant-color-text-tertiary)", fontSize: 13 }}>{hint}</span>
         </Space>

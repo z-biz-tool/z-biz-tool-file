@@ -312,7 +312,7 @@ export default function App() {
         onCancel={() => setHelpOpen(false)}
         width={460}
       >
-        <Space direction="vertical" size={6} style={{ width: "100%" }}>
+        <Space orientation="vertical" size={6} style={{ width: "100%" }}>
           {shortcutRows.map(([keys, desc]) => (
             <div key={keys} style={{ display: "flex", gap: 12 }}>
               <Text code style={{ minWidth: 92 }}>

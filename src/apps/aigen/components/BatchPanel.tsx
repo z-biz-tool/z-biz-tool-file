@@ -91,7 +91,7 @@ export default function BatchPanel() {
     modal.confirm({
       title: `将发起 ${prompts.length} 次请求`,
       content: (
-        <Space direction="vertical" size={4}>
+        <Space orientation="vertical" size={4}>
           <Text>类型：{spec.label}</Text>
           <Text>模型：{model ?? (providerModels?.length ? providerModels[0].value : "服务商默认")}</Text>
           <Text type="secondary" style={{ fontSize: 12 }}>
@@ -151,7 +151,7 @@ export default function BatchPanel() {
           </Space>
         }
       >
-        <Space direction="vertical" style={{ width: "100%" }} size="middle">
+        <Space orientation="vertical" style={{ width: "100%" }} size="middle">
           <Space wrap size="middle">
             <Select
               value={kind}

@@ -16,18 +16,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
-vi.mock("antd", async () => {
-  const actual = await vi.importActual<typeof import("antd")>("antd");
-  return {
-    ...actual,
-    message: { warning: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn() },
-    Modal: { ...actual.Modal, confirm: vi.fn() },
-  };
-});
-
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { message } from "antd";
+import { bindFeedback } from "../_shared/feedback";
 import PptGenPanel from "./PptGenPanel";
 import { useAIGenStore } from "../stores/aiStore";
 import { EMPTY_TASK, stopAllInflight, useGenerationStore } from "../stores/generationStore";
@@ -36,7 +27,22 @@ import type { GenerationState } from "../_shared/jobClient";
 
 const mockInvoke = invoke as unknown as ReturnType<typeof vi.fn>;
 const mockListen = listen as unknown as ReturnType<typeof vi.fn>;
-const mockWarning = message.warning as unknown as ReturnType<typeof vi.fn>;
+/**
+ * 提示通道的替身。
+ *
+ * 面板不再用 antd 的静态 `message`（那条路读不到 ConfigProvider 的主题），
+ * 走的是 `_shared/feedback` 这条注入通道。裸 render 没有 <AntdApp> 包裹，
+ * 所以这里自己 bind 一份替身 —— 断言打的也是这份替身。
+ */
+const mockWarning = vi.fn();
+const mockSuccess = vi.fn();
+const mockError = vi.fn();
+const mockInfo = vi.fn();
+const mockConfirm = vi.fn();
+bindFeedback({
+  message: { warning: mockWarning, success: mockSuccess, error: mockError, info: mockInfo },
+  modal: { confirm: mockConfirm },
+} as unknown as Parameters<typeof bindFeedback>[0]);
 
 const jobState = (over: Partial<GenerationState> = {}): GenerationState => ({
   requestId: "job-1",
@@ -72,6 +78,10 @@ beforeEach(() => {
   mockInvoke.mockReset();
   mockListen.mockReset();
   mockWarning.mockReset();
+  mockSuccess.mockReset();
+  mockError.mockReset();
+  mockInfo.mockReset();
+  mockConfirm.mockReset();
   localStorage.clear();
   useGenerationStore.setState({
     tasks: { image: EMPTY_TASK, video: EMPTY_TASK, ppt: EMPTY_TASK, text: EMPTY_TASK },

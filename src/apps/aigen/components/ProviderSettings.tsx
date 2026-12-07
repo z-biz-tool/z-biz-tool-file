@@ -168,7 +168,7 @@ export default function ProviderSettings() {
       footer={null}
       width={720}
     >
-      <Space direction="vertical" style={{ width: "100%" }} size="middle">
+      <Space orientation="vertical" style={{ width: "100%" }} size="middle">
         {providers.length === 0 && !draft && (
           <Alert
             type="warning"
@@ -221,7 +221,7 @@ export default function ProviderSettings() {
               </Space>
             }
           >
-            <Space direction="vertical" size={4} style={{ width: "100%" }}>
+            <Space orientation="vertical" size={4} style={{ width: "100%" }}>
               <Text type="secondary" style={{ fontSize: 12 }} copyable={{ text: p.base_url }}>
                 {p.base_url}
               </Text>
@@ -247,7 +247,7 @@ export default function ProviderSettings() {
 
         <div>
           <Text strong>各类生成的默认服务商</Text>
-          <Space direction="vertical" style={{ width: "100%", marginTop: 8 }}>
+          <Space orientation="vertical" style={{ width: "100%", marginTop: 8 }}>
             {KINDS.map(({ kind, label }) => {
               const options = providers
                 .filter((p) => p.capabilities.length === 0 || p.capabilities.includes(kind))
@@ -280,7 +280,7 @@ export default function ProviderSettings() {
             size="small"
             title={draft.providerId ? `编辑：${draft.name || draft.providerId}` : "新增服务商"}
           >
-            <Space direction="vertical" style={{ width: "100%" }}>
+            <Space orientation="vertical" style={{ width: "100%" }}>
               <Input
                 placeholder="名称，例如 OpenAI / MiniMax"
                 value={draft.name}

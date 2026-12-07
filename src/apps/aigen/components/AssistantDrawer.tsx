@@ -87,7 +87,7 @@ export default function AssistantDrawer() {
       }
     >
       {loading && (
-        <Space direction="vertical" align="center" style={{ width: "100%", padding: 32 }}>
+        <Space orientation="vertical" align="center" style={{ width: "100%", padding: 32 }}>
           <Spin />
           <Text type="secondary" style={{ fontSize: 12 }}>
             正在向上游要建议（这一次会计入 1 次模型调用）
@@ -114,7 +114,7 @@ export default function AssistantDrawer() {
       )}
 
       {reply && !loading && (
-        <Space direction="vertical" style={{ width: "100%" }} size="middle">
+        <Space orientation="vertical" style={{ width: "100%" }} size="middle">
           {reply.heuristic_only && (
             <Alert
               type="info"
@@ -158,7 +158,7 @@ export default function AssistantDrawer() {
               const group = SUGGESTION_GROUP[item.kind] ?? { label: item.kind, color: "default" };
               return (
                 <List.Item>
-                  <Space direction="vertical" size={2} style={{ width: "100%" }}>
+                  <Space orientation="vertical" size={2} style={{ width: "100%" }}>
                     <Space size={4}>
                       <Tag color={group.color}>{group.label}</Tag>
                       <Text strong>{item.title}</Text>

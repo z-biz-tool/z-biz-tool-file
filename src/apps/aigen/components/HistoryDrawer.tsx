@@ -265,7 +265,7 @@ export default function HistoryDrawer({ open, onClose, onBackfill }: HistoryDraw
         </Tooltip>
       }
     >
-      <Space direction="vertical" style={{ width: "100%" }} size="middle">
+      <Space orientation="vertical" style={{ width: "100%" }} size="middle">
         {dropped > 0 && (
           <Alert
             type="warning"
@@ -409,7 +409,7 @@ export default function HistoryDrawer({ open, onClose, onBackfill }: HistoryDraw
                       </Space>
                     }
                     description={
-                      <Space direction="vertical" size={2} style={{ width: "100%" }}>
+                      <Space orientation="vertical" size={2} style={{ width: "100%" }}>
                         <Paragraph
                           ellipsis={{ rows: 2, tooltip: item.prompt }}
                           style={{ marginBottom: 0 }}

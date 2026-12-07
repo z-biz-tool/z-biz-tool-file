@@ -67,7 +67,7 @@ export default function PptGenPanel() {
     // 长任务必须看得见进度：上游推回阶段/百分比时显示出来，而不是一个空转圈
     if (loading && progress)
       return (
-        <Space direction="vertical" align="center" style={{ width: "100%" }} size="middle">
+        <Space orientation="vertical" align="center" style={{ width: "100%" }} size="middle">
           <Text strong>任务已提交，正在生成 PPT</Text>
           <Progress percent={progress.percent ?? 0} status="active" style={{ width: 320 }} />
           <Text type="secondary" style={{ fontSize: 12 }}>
@@ -92,7 +92,7 @@ export default function PptGenPanel() {
     // 产物是本地 HTML 文件；webview 内无法用 <a href> 打开本地绝对路径，
     // 先如实展示路径（统一导出入口见阶段四 T-Export）
     return (
-      <Space direction="vertical" style={{ width: "100%" }} align="center">
+      <Space orientation="vertical" style={{ width: "100%" }} align="center">
         <Text type="secondary">已生成到本地文件：</Text>
         <Paragraph copyable={{ text: path }} style={{ marginBottom: 0, wordBreak: "break-all" }}>
           {path}
@@ -115,7 +115,7 @@ export default function PptGenPanel() {
   return (
     <div>
       <Card title="PPT生成">
-        <Space direction="vertical" style={{ width: "100%" }} size="middle">
+        <Space orientation="vertical" style={{ width: "100%" }} size="middle">
           <div>
             <Text strong>PPT主题</Text>
             <Input
@@ -170,7 +170,7 @@ export default function PptGenPanel() {
                 renderItem={(item, index) => (
                   <List.Item>
                     <div style={{ width: "100%" }}>
-                      <Space direction="vertical" style={{ width: "100%" }} size="small">
+                      <Space orientation="vertical" style={{ width: "100%" }} size="small">
                         <Space style={{ width: "100%", justifyContent: "space-between" }}>
                           <Text type="secondary">第 {index + 1} 页</Text>
                           {outline.length > 1 && (

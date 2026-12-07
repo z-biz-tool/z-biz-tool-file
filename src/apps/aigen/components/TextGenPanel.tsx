@@ -200,7 +200,7 @@ export default function TextGenPanel() {
         }
         style={{ borderRadius: token.borderRadiusLG }}
       >
-        <Space direction="vertical" style={{ width: "100%" }} size="large">
+        <Space orientation="vertical" style={{ width: "100%" }} size="large">
           <div>
             <Space style={{ width: "100%", justifyContent: "space-between" }}>
               <Text strong>📝 提示词模板</Text>

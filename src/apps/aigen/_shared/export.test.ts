@@ -15,21 +15,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
-vi.mock("antd", () => ({
-  Modal: { confirm: vi.fn() },
-  message: { success: vi.fn(), error: vi.fn() },
-}));
 
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { Modal, message } from "antd";
+import { bindFeedback } from "./feedback";
 import { EXPORT_FILTERS, exportResult, stamp } from "./export";
 
 const mockInvoke = invoke as unknown as ReturnType<typeof vi.fn>;
 const mockSave = save as unknown as ReturnType<typeof vi.fn>;
-const mockConfirm = Modal.confirm as unknown as ReturnType<typeof vi.fn>;
-const mockSuccess = message.success as unknown as ReturnType<typeof vi.fn>;
-const mockError = message.error as unknown as ReturnType<typeof vi.fn>;
+
+/**
+ * 提示通道的替身。
+ *
+ * export.ts 走的是 `_shared/feedback` 这条注入通道（静态 antd message 读不到
+ * ConfigProvider 的主题与 locale）；这里 bind 一份替身，断言打的也是这份替身。
+ */
+const mockConfirm = vi.fn();
+const mockSuccess = vi.fn();
+const mockError = vi.fn();
+const mockWarning = vi.fn();
+const mockInfo = vi.fn();
+bindFeedback({
+  message: { success: mockSuccess, error: mockError, warning: mockWarning, info: mockInfo },
+  modal: { confirm: mockConfirm },
+} as unknown as Parameters<typeof bindFeedback>[0]);
 
 /** 后端返回的导出结果 */
 const OUT = { path: "/tmp/out.png", bytes: 2048, source: "record" };
@@ -48,6 +57,8 @@ beforeEach(() => {
   mockConfirm.mockReset();
   mockSuccess.mockReset();
   mockError.mockReset();
+  mockWarning.mockReset();
+  mockInfo.mockReset();
   mockSave.mockResolvedValue("/tmp/out.png");
   mockInvoke.mockResolvedValue(OUT);
 });
