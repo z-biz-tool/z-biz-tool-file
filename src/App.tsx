@@ -3458,7 +3458,7 @@ function AppShellInner() {
         mask={{ closable: false }}
       >
         {ocrBatch && (
-          <Space direction="vertical" style={{ width: "100%" }} size="middle">
+          <Space orientation="vertical" style={{ width: "100%" }} size="middle">
             <Progress
               percent={Math.round((ocrBatch.done / Math.max(ocrBatch.total, 1)) * 100)}
               status="active"

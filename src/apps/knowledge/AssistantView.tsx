@@ -80,7 +80,7 @@ export default function AssistantView({
             }
           />
         ) : (
-          <Space direction="vertical" size={14} style={{ width: "100%" }}>
+          <Space orientation="vertical" size={14} style={{ width: "100%" }}>
             {turns.map((turn, i) =>
               turn.role === "user" ? (
                 <div key={i} style={{ display: "flex", justifyContent: "flex-end" }}>

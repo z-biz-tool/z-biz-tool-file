@@ -206,7 +206,7 @@ export default function TrashModal({ open, onClose, onRestored }: Props) {
           marginBottom: 12,
           padding: "8px 12px",
           background: "var(--ant-color-bg-layout)",
-          borderRadius: 4,
+          borderRadius: 8,
           fontSize: 12,
           color: "var(--ant-color-text-secondary)",
           display: "flex",

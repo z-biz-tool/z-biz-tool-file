@@ -175,7 +175,7 @@ export default function BatchRename({ open, onClose, onRefresh, files }: Props) 
     switch (mode) {
       case "find_replace":
         return (
-          <Space direction="vertical" style={{ width: "100%" }} size="middle">
+          <Space orientation="vertical" style={{ width: "100%" }} size="middle">
             <div>
               <div style={{ marginBottom: 4, fontWeight: 500 }}>查找</div>
               <Input
@@ -202,7 +202,7 @@ export default function BatchRename({ open, onClose, onRefresh, files }: Props) 
         );
       case "prefix_suffix":
         return (
-          <Space direction="vertical" style={{ width: "100%" }} size="middle">
+          <Space orientation="vertical" style={{ width: "100%" }} size="middle">
             <div>
               <div style={{ marginBottom: 4, fontWeight: 500 }}>前缀</div>
               <Input
@@ -223,7 +223,7 @@ export default function BatchRename({ open, onClose, onRefresh, files }: Props) 
         );
       case "auto_number":
         return (
-          <Space direction="vertical" style={{ width: "100%" }} size="middle">
+          <Space orientation="vertical" style={{ width: "100%" }} size="middle">
             <div style={{ display: "flex", gap: 16 }}>
               <div style={{ flex: 1 }}>
                 <div style={{ marginBottom: 4, fontWeight: 500 }}>起始编号</div>
@@ -274,7 +274,7 @@ export default function BatchRename({ open, onClose, onRefresh, files }: Props) 
       okButtonProps={{ disabled: !hasChanges || operation.running }}
       width={700}
     >
-      <Space direction="vertical" style={{ width: "100%" }} size="middle">
+      <Space orientation="vertical" style={{ width: "100%" }} size="middle">
         <Segmented
           options={MODE_OPTIONS}
           value={mode}

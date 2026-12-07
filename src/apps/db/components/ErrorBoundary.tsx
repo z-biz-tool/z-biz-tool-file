@@ -76,7 +76,7 @@ class ErrorBoundaryInner extends React.Component<
             : `${this.props.label} 出了问题，其余功能仍可正常使用`
         }
         description={
-          <Space direction="vertical" style={{ width: "100%" }}>
+          <Space orientation="vertical" style={{ width: "100%" }}>
             <span>{error.message || "未知错误"}</span>
             <Space>
               <Button size="small" onClick={this.reset}>

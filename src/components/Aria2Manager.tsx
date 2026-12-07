@@ -203,7 +203,7 @@ export default function Aria2Manager({ open, onClose }: Aria2ManagerProps) {
         />
       )}
 
-      <Space direction="vertical" style={{ width: "100%" }} size={12}>
+      <Space orientation="vertical" style={{ width: "100%" }} size={12}>
         {/* 添加任务 */}
         <Card size="small" title="添加下载任务">
           <Space.Compact style={{ width: "100%" }}>
@@ -292,7 +292,7 @@ export default function Aria2Manager({ open, onClose }: Aria2ManagerProps) {
                       ? Math.round((r.completed_length / r.total_length) * 100)
                       : 0;
                     return (
-                      <Space direction="vertical" size={2} style={{ width: "100%" }}>
+                      <Space orientation="vertical" size={2} style={{ width: "100%" }}>
                         <Progress percent={pct} size="small" showInfo={false} />
                         <Text type="secondary" style={{ fontSize: 11 }}>
                           {formatBytes(r.completed_length)} / {formatBytes(r.total_length)}

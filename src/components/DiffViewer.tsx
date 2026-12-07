@@ -330,7 +330,7 @@ export default function DiffViewer({ open, onClose, initialLeft, initialRight }:
             key: "file",
             label: <span><FileTextOutlined />文件对比</span>,
             children: (
-              <Space direction="vertical" style={{ width: "100%" }} size={12}>
+              <Space orientation="vertical" style={{ width: "100%" }} size={12}>
                 {/* 左右文件选择 */}
                 <Row gutter={12}>
                   <Col span={12}>
@@ -510,7 +510,7 @@ export default function DiffViewer({ open, onClose, initialLeft, initialRight }:
             key: "dir",
             label: <span><FolderOutlined />目录对比</span>,
             children: (
-              <Space direction="vertical" style={{ width: "100%" }} size={12}>
+              <Space orientation="vertical" style={{ width: "100%" }} size={12}>
                 <Row gutter={12}>
                   <Col span={12}>
                     <Text>左侧目录</Text>
@@ -538,7 +538,7 @@ export default function DiffViewer({ open, onClose, initialLeft, initialRight }:
                 </Button>
 
                 {dirDiff && (
-                  <Space direction="vertical" style={{ width: "100%" }}>
+                  <Space orientation="vertical" style={{ width: "100%" }}>
                     <Text type="secondary">
                       点文件名可直接下钻到该文件的行内对比。
                     </Text>

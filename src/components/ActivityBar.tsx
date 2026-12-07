@@ -162,7 +162,7 @@ export default function ActivityBar({
                     alignItems: "center",
                     justifyContent: "center",
                     border: "none",
-                    borderRadius: 7,
+                    borderRadius: 6,
                     cursor: app.disabled ? "not-allowed" : "pointer",
                     // 应用不像功能项那样"能关掉"，所以不用左侧竖条，
                     // 用整块底色表达"我在这个板块里"。

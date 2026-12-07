@@ -176,7 +176,7 @@
   font-size: 12px;
   line-height: 1.45;
   padding: 5px 8px;
-  border-radius: 5px;
+  border-radius: 6px;
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -315,7 +315,7 @@
 .epub-flow pre {
   background: var(--r-hover);
   padding: 0.7em 0.9em;
-  border-radius: 5px;
+  border-radius: 8px;
   overflow-x: auto;
   font-size: 0.85em;
 }

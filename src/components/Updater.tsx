@@ -147,7 +147,7 @@ export default function Updater({ open, onClose }: UpdaterProps) {
       footer={null}
       destroyOnHidden
     >
-      <Space direction="vertical" style={{ width: "100%" }} size={16}>
+      <Space orientation="vertical" style={{ width: "100%" }} size={16}>
         {/* 当前版本 vs 最新版本 */}
         {status && (
           <Row gutter={12}>
@@ -219,7 +219,7 @@ export default function Updater({ open, onClose }: UpdaterProps) {
         {/* 下载进度 */}
         {downloading && (
           <Card size="small">
-            <Space direction="vertical" style={{ width: "100%" }}>
+            <Space orientation="vertical" style={{ width: "100%" }}>
               <Text>正在下载...</Text>
               <Progress percent={downloadProgress} />
             </Space>
@@ -233,7 +233,7 @@ export default function Updater({ open, onClose }: UpdaterProps) {
             showIcon
             message="下载完成"
             description={
-              <Space direction="vertical">
+              <Space orientation="vertical">
                 <Text code style={{ fontSize: 11 }}>{downloadedPath}</Text>
                 <Text type="secondary">点击"打开安装包"按钮查看下载目录</Text>
               </Space>

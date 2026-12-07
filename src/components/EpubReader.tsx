@@ -440,7 +440,7 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
             <span
               data-swatch={t.key}
               className="epub-swatch"
-              style={{ width: 44, height: 26, borderRadius: 4, display: "block" }}
+              style={{ width: 44, height: 26, borderRadius: 6, display: "block" }}
             />
             <span style={{ fontSize: 11, color: token.colorTextSecondary }}>{t.label}</span>
           </button>

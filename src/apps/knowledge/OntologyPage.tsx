@@ -493,7 +493,7 @@ export default function OntologyPage() {
           </div>
         ))}
       </div>
-      <Space style={{ width: "100%", marginBottom: 8 }} direction="vertical" size={8}>
+      <Space style={{ width: "100%", marginBottom: 8 }} orientation="vertical" size={8}>
         <Input.Search
           size="small"
           placeholder="搜索类型 / 关系"
@@ -546,7 +546,7 @@ export default function OntologyPage() {
       destroyOnHidden
     >
       {selectedType ? (
-        <Space direction="vertical" style={{ width: "100%" }} size={16}>
+        <Space orientation="vertical" style={{ width: "100%" }} size={16}>
           <Space size={8} wrap>
             {selectedType.category ? <Tag>{selectedType.category}</Tag> : null}
             <Text type="secondary" style={{ fontSize: 12 }}>

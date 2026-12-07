@@ -348,7 +348,7 @@ const barStyle: React.CSSProperties = {
   gap: 8,
   padding: "6px 10px",
   background: "var(--ant-color-bg-layout)",
-  borderRadius: 10,
+  borderRadius: 12,
   border: "1px solid var(--ant-color-border-secondary)",
   transition: "border-color 0.15s",
 };

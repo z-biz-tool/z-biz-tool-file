@@ -250,7 +250,7 @@ export default function MarkdownPreview({ content, showCopyButton = true }: Mark
 .md-p { margin: 0.6em 0; }
 .md-code-block { background: ${bgCode}; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 1em 0; font-size: 13px; line-height: 1.6; border: 1px solid ${isDark ? "rgba(110,118,129,0.2)" : "#e1e4e8"}; }
 .md-code-block code { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; }
-.md-inline-code { background: ${bgInlineCode}; padding: 0.2em 0.4em; border-radius: 3px; font-size: 0.9em; font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; }
+.md-inline-code { background: ${bgInlineCode}; padding: 0.2em 0.4em; border-radius: 6px; font-size: 0.9em; font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; }
 .md-link { color: ${linkColor}; text-decoration: none; }
 .md-link:hover { text-decoration: underline; }
 .md-ul, .md-ol { padding-left: 2em; margin: 0.5em 0; }
@@ -263,7 +263,7 @@ export default function MarkdownPreview({ content, showCopyButton = true }: Mark
 .md-table th, .md-table td { border: 1px solid ${borderTable}; padding: 8px 12px; text-align: left; }
 .md-table th { background: ${isDark ? "rgba(110,118,129,0.12)" : "#f6f8fa"}; font-weight: 600; }
 .md-table tr:nth-child(even) { background: ${isDark ? "rgba(110,118,129,0.06)" : "rgba(0,0,0,0.02)"}; }
-.md-image { max-width: 100%; height: auto; border-radius: 4px; margin: 0.5em 0; }
+.md-image { max-width: 100%; height: auto; border-radius: 8px; margin: 0.5em 0; }
 /* 语法高亮 CSS 类名占位（可配合外部高亮主题） */
 .language-javascript, .language-js, .language-typescript, .language-ts,
 .language-python, .language-py, .language-java, .language-c, .language-cpp,

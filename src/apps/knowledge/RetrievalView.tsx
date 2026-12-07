@@ -76,7 +76,7 @@ export default function RetrievalView({
         ) : hits.length === 0 ? (
           <Empty style={{ paddingTop: 80 }} description="没有命中 —— 语料只覆盖「已解析」的资料" />
         ) : (
-          <Space direction="vertical" size={8} style={{ width: "100%" }}>
+          <Space orientation="vertical" size={8} style={{ width: "100%" }}>
             {hits.map((hit, i) => (
               <div
                 key={`${hit.material_id}-${i}`}

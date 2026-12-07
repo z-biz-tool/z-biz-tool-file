@@ -2448,7 +2448,7 @@ function App() {
                     ? {
                         backgroundColor: "var(--ant-color-success-bg)",
                         padding: "1px 4px",
-                        borderRadius: 2,
+                        borderRadius: 6,
                       }
                     : {}
                 }

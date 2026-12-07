@@ -289,7 +289,7 @@ export default function QuickActionsModal({ open, onClose, suggestedPath = "" }:
           {actions.filter((a) => a.enabled !== false).length === 0 ? (
             <Empty description="没有启用的操作" />
           ) : (
-            <Space direction="vertical" style={{ width: "100%" }}>
+            <Space orientation="vertical" style={{ width: "100%" }}>
               {actions
                 .filter((a) => a.enabled !== false)
                 .map((a) => (

@@ -732,7 +732,7 @@ export default function ImageEditor({ filePath, onBack }: ImageEditorProps) {
       <Layout>
         {/* 左侧工具栏 */}
         <Sider width={56} theme="dark" style={{ background: "#1f1f1f" }}>
-          <Space direction="vertical" size={4} style={{ padding: 8, width: "100%" }}>
+          <Space orientation="vertical" size={4} style={{ padding: 8, width: "100%" }}>
             <ToolButton icon={<SwapOutlined />} active={tool === "move"} onClick={() => setTool("move")} tooltip="选择 / 移动" />
             <ToolButton icon={<ScissorOutlined />} active={cropMode} onClick={() => { setCropMode(!cropMode); setTool("move"); }} tooltip="裁剪" />
             <ToolButton icon={<FontSizeOutlined />} active={tool === "text"} onClick={() => setTool("text")} tooltip="文字" />
@@ -845,7 +845,7 @@ export default function ImageEditor({ filePath, onBack }: ImageEditorProps) {
                 key: "adjust",
                 label: <span><FormatPainterOutlined />调整</span>,
                 children: (
-                  <Space direction="vertical" style={{ width: "100%", padding: 8 }} size={12}>
+                  <Space orientation="vertical" style={{ width: "100%", padding: 8 }} size={12}>
                     <PanelSection title="基本">
                       <SliderRow label="亮度" value={brightness} min={0} max={200} onChange={setBrightness} suffix="%" />
                       <SliderRow label="对比度" value={contrast} min={0} max={200} onChange={setContrast} suffix="%" />
@@ -907,7 +907,7 @@ export default function ImageEditor({ filePath, onBack }: ImageEditorProps) {
                 key: "transform",
                 label: <span><CompressOutlined />变换</span>,
                 children: (
-                  <Space direction="vertical" style={{ width: "100%", padding: 8 }} size={12}>
+                  <Space orientation="vertical" style={{ width: "100%", padding: 8 }} size={12}>
                     <PanelSection title="旋转">
                       <Space>
                         <Button icon={<RotateLeftOutlined />} onClick={() => setRotate((r) => r - 90)}>左旋 90°</Button>
@@ -931,7 +931,7 @@ export default function ImageEditor({ filePath, onBack }: ImageEditorProps) {
                 key: "annotate",
                 label: <span><HighlightOutlined />标注</span>,
                 children: (
-                  <Space direction="vertical" style={{ width: "100%", padding: 8 }} size={12}>
+                  <Space orientation="vertical" style={{ width: "100%", padding: 8 }} size={12}>
                     <PanelSection title="当前工具">
                       <Text type="secondary" style={{ fontSize: 12 }}>
                         {tool === "move" && "选择/移动"}
@@ -961,7 +961,7 @@ export default function ImageEditor({ filePath, onBack }: ImageEditorProps) {
                 key: "info",
                 label: <span><InfoCircleOutlined />信息</span>,
                 children: info ? (
-                  <Space direction="vertical" style={{ padding: 8 }} size={4}>
+                  <Space orientation="vertical" style={{ padding: 8 }} size={4}>
                     <Info label="尺寸" value={`${info.width} × ${info.height}`} />
                     <Info label="格式" value={info.format} />
                     <Info label="文件大小" value={`${(info.size / 1024).toFixed(2)} KB`} />
@@ -994,7 +994,7 @@ export default function ImageEditor({ filePath, onBack }: ImageEditorProps) {
         confirmLoading={processing}
         okText="导出"
       >
-        <Space direction="vertical" style={{ width: "100%" }}>
+        <Space orientation="vertical" style={{ width: "100%" }}>
           <div>
             <Text>格式:</Text>
             <Select

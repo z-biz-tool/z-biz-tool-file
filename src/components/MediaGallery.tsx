@@ -221,7 +221,7 @@ const VideoItem: React.FC<MediaItemCardProps> = ({ item, onSelect, onOpen, selec
           right: 8,
           background: "rgba(0,0,0,0.7)",
           padding: "2px 8px",
-          borderRadius: 4,
+          borderRadius: 6,
         }}
       >
         <VideoCameraOutlined style={{ color: "white", fontSize: 14 }} />

@@ -363,7 +363,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
             key: "merge",
             label: <span><MergeCellsOutlined />合并</span>,
             children: (
-              <Space direction="vertical" style={{ width: "100%" }}>
+              <Space orientation="vertical" style={{ width: "100%" }}>
                 <Text>选择要合并的 PDF 文件（按顺序）</Text>
                 <Space>
                   <Button icon={<PlusOutlined />} onClick={pickPdfFiles}>添加文件</Button>
@@ -411,7 +411,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
             key: "split",
             label: <span><ScissorOutlined />拆分</span>,
             children: (
-              <Space direction="vertical" style={{ width: "100%" }}>
+              <Space orientation="vertical" style={{ width: "100%" }}>
                 <Text>选择要拆分的 PDF</Text>
                 <Space.Compact style={{ width: "100%" }}>
                   <Input value={splitPath || ""} readOnly placeholder="选择 PDF..." />
@@ -423,7 +423,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
 
                 {splitPages.length > 0 && (
                   <Card size="small" title={`共 ${splitPages.length} 页`}>
-                    <Space direction="vertical" style={{ width: "100%" }}>
+                    <Space orientation="vertical" style={{ width: "100%" }}>
                       <Radio.Group
                         value={splitMode}
                         onChange={(e) => setSplitMode(e.target.value)}
@@ -458,7 +458,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
             key: "watermark",
             label: <span><HighlightOutlined />水印</span>,
             children: (
-              <Space direction="vertical" style={{ width: "100%" }}>
+              <Space orientation="vertical" style={{ width: "100%" }}>
                 <Text>选择 PDF</Text>
                 <Space.Compact style={{ width: "100%" }}>
                   <Input value={wmPath || ""} readOnly placeholder="选择 PDF..." />
@@ -495,7 +495,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
                 </Button>
 
                 {wmOut && (
-                  <Space style={{ width: "100%" }} direction="vertical" size={4}>
+                  <Space style={{ width: "100%" }} orientation="vertical" size={4}>
                     <Text type="secondary" style={{ fontSize: 12 }}>
                       输出：{wmOut}（原文件未改动）
                     </Text>
@@ -515,7 +515,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
             key: "extract",
             label: <span><PictureOutlined />提取图片</span>,
             children: (
-              <Space direction="vertical" style={{ width: "100%" }}>
+              <Space orientation="vertical" style={{ width: "100%" }}>
                 <Text>选择 PDF 和输出目录</Text>
                 <Space.Compact style={{ width: "100%" }}>
                   <Input value={extPath || ""} readOnly placeholder="选择 PDF..." />
@@ -593,7 +593,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
             key: "compress",
             label: <span><CompressOutlined />压缩</span>,
             children: (
-              <Space direction="vertical" style={{ width: "100%" }}>
+              <Space orientation="vertical" style={{ width: "100%" }}>
                 <Text>选择要压缩的 PDF</Text>
                 <Space.Compact style={{ width: "100%" }}>
                   <Input value={compPath || ""} readOnly placeholder="选择 PDF..." />

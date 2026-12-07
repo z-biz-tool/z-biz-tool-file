@@ -373,7 +373,7 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
             key: "media",
             label: <span><PictureOutlined />媒体库</span>,
             children: (
-              <Space direction="vertical" style={{ width: "100%" }} size={12}>
+              <Space orientation="vertical" style={{ width: "100%" }} size={12}>
                 <Space wrap>
                   <Select
                     placeholder="选择类型" allowClear style={{ width: 140 }}
@@ -434,7 +434,7 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
                         >
                           <div
                             style={{
-                              height: 100, background: "var(--ant-color-bg-layout)", borderRadius: 4,
+                              height: 100, background: "var(--ant-color-bg-layout)", borderRadius: 8,
                               display: "flex", alignItems: "center", justifyContent: "center",
                               fontSize: 36, color: "var(--ant-color-text-tertiary)", marginBottom: 8,
                             }}
@@ -443,7 +443,7 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
                               <img
                                 src={`asset://localhost/${encodeURIComponent(item.path)}`}
                                 alt={item.title}
-                                style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 4 }}
+                                style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 8 }}
                                 onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
                               />
                             ) : (
@@ -539,7 +539,7 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
             key: "library",
             label: <span><BookOutlined />图书馆</span>,
             children: (
-              <Space direction="vertical" style={{ width: "100%" }} size={12}>
+              <Space orientation="vertical" style={{ width: "100%" }} size={12}>
                 <Space wrap>
                   <Select
                     placeholder="选择类型" allowClear style={{ width: 140 }}
@@ -581,14 +581,14 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
                               style={{
                                 width: 48, height: 64,
                                 background: "var(--ant-color-bg-layout)", border: "1px solid var(--ant-color-border-secondary)",
-                                borderRadius: 4,
+                                borderRadius: 6,
                                 display: "flex", alignItems: "center", justifyContent: "center",
                                 fontSize: 20,
                               }}
                             >
                               {KIND_ICONS["ebook"]}
                             </div>
-                            <Space direction="vertical" size={2} style={{ flex: 1, minWidth: 0 }}>
+                            <Space orientation="vertical" size={2} style={{ flex: 1, minWidth: 0 }}>
                               <Text ellipsis style={{ fontWeight: 500 }} title={book.title}>
                                 {book.title}
                               </Text>

@@ -137,7 +137,7 @@ export default function UpdaterGate({ delayMs = 5000 }: { delayMs?: number }) {
       footer={null}
       destroyOnHidden
     >
-      <Space direction="vertical" style={{ width: "100%" }} size={16}>
+      <Space orientation="vertical" style={{ width: "100%" }} size={16}>
         <Row gutter={12}>
           <Col span={12}>
             <Card size="small">
@@ -198,7 +198,7 @@ export default function UpdaterGate({ delayMs = 5000 }: { delayMs?: number }) {
 
         {phase === "downloading" && (
           <Card size="small">
-            <Space direction="vertical" style={{ width: "100%" }}>
+            <Space orientation="vertical" style={{ width: "100%" }}>
               <Text>
                 正在下载… {formatSize(received)}
                 {total > 0 ? ` / ${formatSize(total)}` : ""}

@@ -255,7 +255,7 @@ export default function SftpModal({ open, onClose }: Props) {
                     background: "#1e1e1e",
                     color: "#d4d4d4",
                     padding: 12,
-                    borderRadius: 4,
+                    borderRadius: 8,
                     fontSize: 12,
                     fontFamily: "ui-monospace, Menlo, Consolas, monospace",
                     whiteSpace: "pre-wrap",

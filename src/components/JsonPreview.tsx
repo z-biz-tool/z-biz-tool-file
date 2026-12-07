@@ -221,7 +221,7 @@ export default function JsonPreview({ content, fileName }: JsonPreviewProps) {
             color: colors.string,
             background: colors.bg,
             padding: 12,
-            borderRadius: 4,
+            borderRadius: 8,
             fontSize: 12,
             maxHeight: 400,
             overflow: "auto",

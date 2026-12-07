@@ -303,7 +303,7 @@ export default function AddMaterialModal({
       width={640}
       destroyOnHidden
     >
-      <Space direction="vertical" style={{ width: "100%" }} size={4}>
+      <Space orientation="vertical" style={{ width: "100%" }} size={4}>
         {folderSelect}
       </Space>
       <Tabs
@@ -314,7 +314,7 @@ export default function AddMaterialModal({
             key: "local",
             label: "本地文件",
             children: (
-              <Space direction="vertical" style={{ width: "100%" }} size={12}>
+              <Space orientation="vertical" style={{ width: "100%" }} size={12}>
                 <Space wrap>
                   <Button icon={<FileAddOutlined />} onClick={() => void pickFiles()}>
                     选择文件（可多选）
@@ -373,7 +373,7 @@ export default function AddMaterialModal({
                   description="请先到工作台右上角「设置」里填写语雀个人访问令牌（语雀 → 个人设置 → Token），再回来导入。"
                 />
               ) : (
-                <Space direction="vertical" style={{ width: "100%" }} size={12}>
+                <Space orientation="vertical" style={{ width: "100%" }} size={12}>
                   <Space wrap>
                     <Select
                       style={{ minWidth: 260 }}
@@ -455,7 +455,7 @@ export default function AddMaterialModal({
             key: "text",
             label: "纯文本",
             children: (
-              <Space direction="vertical" style={{ width: "100%" }} size={12}>
+              <Space orientation="vertical" style={{ width: "100%" }} size={12}>
                 <Input
                   placeholder="标题"
                   value={textTitle}

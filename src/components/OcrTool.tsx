@@ -149,7 +149,7 @@ export default function OcrTool({ open, onClose, initialPath }: OcrToolProps) {
       footer={null}
       destroyOnHidden
     >
-      <Space direction="vertical" style={{ width: "100%" }} size={12}>
+      <Space orientation="vertical" style={{ width: "100%" }} size={12}>
         {tesseractOk === false && (
           <Alert
             type="warning"

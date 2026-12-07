@@ -27,7 +27,7 @@ export function CpuCores({ perCore }: { perCore: number[] }) {
                   display: "flex",
                   alignItems: "flex-end",
                   background: "rgba(128,128,128,0.14)",
-                  borderRadius: 4,
+                  borderRadius: 6,
                   overflow: "hidden",
                 }}
               >

@@ -106,7 +106,7 @@ export default function TabsBar({ onOpenNewTab, onSwitchTo, actions }: Props) {
           style={{ 
             fontSize: 11, 
             padding: "0 2px",
-            borderRadius: 4,
+            borderRadius: 6,
             width: 16,
             height: 16,
             display: "flex",

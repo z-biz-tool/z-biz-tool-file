@@ -152,7 +152,7 @@ const EntryRow = React.memo(function EntryRow({
     justifyContent: "center",
     flexShrink: 0,
     overflow: "hidden",
-    borderRadius: 4,
+    borderRadius: 6,
     background: colorFillTertiary,
   };
 

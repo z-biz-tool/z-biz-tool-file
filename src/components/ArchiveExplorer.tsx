@@ -744,7 +744,7 @@ export default function ArchiveExplorer({
             marginBottom: 8,
           }}
         >
-          <Space direction="vertical" size={8} style={{ width: "100%" }}>
+          <Space orientation="vertical" size={8} style={{ width: "100%" }}>
             <Text strong>
               <LockOutlined style={{ marginRight: 6 }} />
               需要密码

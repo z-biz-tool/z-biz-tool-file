@@ -171,7 +171,7 @@ export default function AudioPlayer({ filePath, fileName }: Props) {
           style={{
             width: 160,
             height: 160,
-            borderRadius: 16,
+            borderRadius: 12,
             background: `linear-gradient(135deg, ${token.colorPrimaryBg}, ${token.colorPrimary})`,
             display: "flex",
             alignItems: "center",
