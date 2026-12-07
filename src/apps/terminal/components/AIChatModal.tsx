@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from "react";
 import {
+  App,
   Modal,
   Button,
   Space,
   Tooltip,
-  message,
   Input,
   Tabs,
   Collapse,
@@ -108,6 +108,8 @@ function ToolCallTrace({ calls }: { calls: AIToolCall[] }) {
 
 export default function AIChatModal({ open, onClose }: AIChatModalProps) {
   const { token } = theme.useToken();
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const { config, presets } = useAIStore();
   const [messages, setMessages] = useState<AIMessage[]>([]);
   const [input, setInput] = useState("");

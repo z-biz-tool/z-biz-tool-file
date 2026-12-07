@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Modal, Button, Typography, message, Divider, Input } from "antd";
+import { App, Modal, Button, Typography, Divider, Input } from "antd";
 import { GitlabOutlined } from "@ant-design/icons";
 import type { AIMessage } from "../types/ai";
 import { isAIConfigured, useAIStore } from '../stores/aiStore';
@@ -15,6 +15,8 @@ interface AIGitCommitProps {
 }
 
 export default function AIGitCommit({ open, onClose, diff }: AIGitCommitProps) {
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const { config, presets } = useAIStore();
   const [loading, setLoading] = useState(false);
   const [diffText, setDiffText] = useState(diff);
@@ -152,13 +154,13 @@ export default function AIGitCommit({ open, onClose, diff }: AIGitCommitProps) {
               <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: "#52c41a" }}>
                 📝 提交信息
               </Title>
-              <div style={{ background: "#000", padding: "12px", borderRadius: "4px", fontFamily: "monospace", fontSize: 14, marginBottom: "12px" }}>
+              <div style={{ background: "#000", padding: "12px", borderRadius: "6px", fontFamily: "monospace", fontSize: 14, marginBottom: "12px" }}>
                 <Text code style={{ color: "#9cdcfe", fontSize: 14 }}>
                   {commitMessage}
                 </Text>
               </div>
               {commitBody && (
-                <div style={{ background: "#000", padding: "12px", borderRadius: "4px", fontFamily: "monospace", fontSize: 13 }}>
+                <div style={{ background: "#000", padding: "12px", borderRadius: "6px", fontFamily: "monospace", fontSize: 13 }}>
                   <Text code style={{ color: "#ccc", fontSize: 13 }}>{commitBody}</Text>
                 </div>
               )}

@@ -138,7 +138,9 @@ function TransferBanner({
           style={{
             flex: 1,
             height: 4,
-            borderRadius: 2,
+            /* 4px 高的进度条轨道：圆角超过一半高度会被 CSS 压回成药丸，
+               所以这里直接写 50%（等效于 2px），既不越档也保形状 */
+            borderRadius: "50%",
             background: token.colorFillSecondary,
           }}
         />

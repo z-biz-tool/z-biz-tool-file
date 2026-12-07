@@ -918,7 +918,9 @@ export default function ServerList() {
                           display: "inline-block",
                           width: 8,
                           height: 8,
-                          borderRadius: 2,
+                          /* 环境色点是小圆点：50% 才是正圆，
+                             6px 圆角会把它变成一颗方角糖 */
+                          borderRadius: "50%",
                           background: meta?.color,
                         }}
                       />

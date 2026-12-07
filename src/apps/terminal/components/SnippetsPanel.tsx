@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import {
+  App,
   Button,
   Space,
   Input,
@@ -8,7 +9,6 @@ import {
   Tag,
   Collapse,
   Popconfirm,
-  message,
   Tooltip,
 } from "antd";
 import {
@@ -25,6 +25,8 @@ import { describeSnippetRun } from "../utils/snippetRun";
 import type { Snippet } from "../types";
 
 export default function SnippetsPanel() {
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const { snippets, addSnippet, updateSnippet, removeSnippet, executeSnippet, toggleSnippets } =
     useServerStore();
   const [searchText, setSearchText] = useState("");
@@ -114,7 +116,8 @@ export default function SnippetsPanel() {
         alignItems: "center",
         justifyContent: "space-between",
         padding: "4px 8px",
-        borderRadius: 4,
+        // 列表行是小控件：走小控件档圆角 6（4px 是 antd 默认值，已退役）
+        borderRadius: 6,
         cursor: "pointer",
         gap: 8,
         // 悬停色改由状态驱动：列表一过滤/重排，旧那行的 inline 背景会留在新行上

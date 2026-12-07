@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { Modal, Input, Tag, Space, Typography, Empty, message, theme } from "antd";
+import { App, Modal, Input, Tag, Space, Typography, Empty, theme } from "antd";
 import {
   DesktopOutlined,
   FolderOpenOutlined,
@@ -75,6 +75,8 @@ export default function CommandPalette({
   onOpenLogs,
 }: Props) {
   const { token } = theme.useToken();
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const { servers, snippets, tabs, setActiveTab, toggleSftp, toggleSnippets, splitTab, connectServer, executeSnippet, activeTabId } =
     useServerStore();
   const [query, setQuery] = useState("");
@@ -264,6 +266,7 @@ export default function CommandPalette({
     onOpenShortcuts,
     onOpenLogs,
     token.colorPrimary,
+    message,
   ]);
 
   /** 打分后的命中顺序（未分块） */

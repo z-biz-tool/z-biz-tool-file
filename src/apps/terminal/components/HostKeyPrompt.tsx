@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Modal, Alert, Typography, Descriptions, message } from "antd";
+import { App, Modal, Alert, Typography, Descriptions } from "antd";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -28,6 +28,8 @@ interface ChangedPayload {
 }
 
 export default function HostKeyPrompt() {
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const [pending, setPending] = useState<VerifyPayload[]>([]);
   const [changed, setChanged] = useState<ChangedPayload[]>([]);
 

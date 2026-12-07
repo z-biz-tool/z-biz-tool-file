@@ -1,5 +1,5 @@
 import { useCallback, useRef } from "react";
-import { Button, Progress, Typography, theme } from "antd";
+import { App, Button, Progress, Typography, theme } from "antd";
 import {
   UploadOutlined,
   DownloadOutlined,
@@ -9,7 +9,6 @@ import {
 } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { message } from "antd";
 
 const { Text } = Typography;
 
@@ -52,6 +51,8 @@ export default function ZmodemOverlay({
   onWriteToPty,
 }: ZmodemOverlayProps) {
   const { token } = theme.useToken();
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const abortRef = useRef(false);
 
   // Handle file upload via rz
@@ -92,7 +93,7 @@ export default function ZmodemOverlay({
     } catch {
       // User cancelled file picker
     }
-  }, [sessionId, onWriteToPty, onComplete]);
+  }, [sessionId, onWriteToPty, onComplete, message]);
 
   // Handle file download via sz
   const handleDownload = useCallback(async () => {
@@ -110,7 +111,7 @@ export default function ZmodemOverlay({
     } catch {
       // User cancelled
     }
-  }, [state.filename, onComplete]);
+  }, [state.filename, onComplete, message]);
 
   // Cancel transfer
   const handleCancel = useCallback(() => {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Modal, Select, Input, Button, Space, message, theme, Typography } from "antd";
+import { App, Modal, Select, Input, Button, Space, theme, Typography } from "antd";
 import { KeyOutlined, CopyOutlined, SaveOutlined, FolderOpenOutlined } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -22,6 +22,8 @@ interface Props {
 
 export default function KeyGenModal({ open, onClose }: Props) {
   const { token } = theme.useToken();
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const [keyType, setKeyType] = useState<string>("ed25519");
   const [keySize, setKeySize] = useState<number>(4096);
   const [passphrase, setPassphrase] = useState("");

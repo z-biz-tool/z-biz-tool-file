@@ -6,7 +6,7 @@
  */
 
 import { useMemo, useState } from "react";
-import { Alert, Button, Empty, Input, Modal, Popconfirm, Select, Space, Tag, Tooltip, Typography, message } from "antd";
+import { App, Alert, Button, Empty, Input, Modal, Popconfirm, Select, Space, Tag, Tooltip, Typography } from "antd";
 import { ClearOutlined, CopyOutlined, SearchOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import {
   HISTORY_LIMIT,
@@ -51,6 +51,8 @@ function hostLine(entry: HistoryEntry): { text: string; prod: boolean } {
 }
 
 export default function CommandHistoryModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const [query, setQuery] = useState("");
   const [host, setHost] = useState<string | undefined>();
   // 清空历史时查询条件可能一个都没变，靠 tick 让列表重算

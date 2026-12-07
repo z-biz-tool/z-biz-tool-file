@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Modal, Table, Button, Space, message, Typography } from "antd";
+import { App, Modal, Table, Button, Space, Typography } from "antd";
 import { DeleteOutlined, EyeOutlined, FileTextOutlined } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -24,6 +24,8 @@ function formatSize(bytes: number): string {
 }
 
 export default function SessionLogModal({ open, onClose }: Props) {
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const [logs, setLogs] = useState<SessionLogEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [viewLog, setViewLog] = useState<string | null>(null);
@@ -40,7 +42,7 @@ export default function SessionLogModal({ open, onClose }: Props) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     if (open) fetchLogs();

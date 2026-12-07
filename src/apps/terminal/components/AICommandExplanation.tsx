@@ -103,7 +103,7 @@ export default function AICommandExplanation({ open, onClose, command }: AIComma
 
           <div style={{ background: "#1e1e1e", padding: "16px", borderRadius: "8px", marginBottom: "24px" }}>
             <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: token.colorPrimary }}>使用示例</Title>
-            <div style={{ background: "#000", padding: "12px", borderRadius: "4px", fontFamily: "monospace", fontSize: 13 }}>
+            <div style={{ background: "#000", padding: "12px", borderRadius: "6px", fontFamily: "monospace", fontSize: 13 }}>
               <Text code style={{ color: "#9cdcfe" }}>{explanation.example}</Text>
             </div>
           </div>

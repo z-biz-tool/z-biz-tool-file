@@ -80,7 +80,8 @@ export function renderMarkdown(content: string, keyPrefix = "md"): React.ReactNo
               padding: "10px 12px",
               background: "#0d0d0d",
               border: "1px solid #333",
-              borderRadius: 4,
+              // 代码块是小件：走小控件档圆角 6（4px 是 antd 默认值，已退役）
+              borderRadius: 6,
               overflowX: "auto",
             }}
           >

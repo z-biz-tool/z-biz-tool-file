@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from "react";
-import { Modal, Tabs, Input, InputNumber, Button, Space, message, theme } from "antd";
+import { App, Modal, Tabs, Input, InputNumber, Button, Space, theme } from "antd";
 import { BugOutlined, CopyOutlined, PlayCircleOutlined } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 import { useServerStore } from "../stores/serverStore";
@@ -12,6 +12,8 @@ interface Props {
 
 export default function DiagnosticModal({ open, onClose }: Props) {
   const { token } = theme.useToken();
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const [activeTab, setActiveTab] = useState("ping");
 
   // Ping state

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Modal, Tabs, Form, Input, InputNumber, Button, Table, Tag, Space, message, theme } from "antd";
+import { App, Modal, Tabs, Form, Input, InputNumber, Button, Table, Tag, Space, theme } from "antd";
 import { SwapOutlined, StopOutlined, PlayCircleOutlined } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 import { useServerStore } from "../stores/serverStore";
@@ -19,6 +19,8 @@ const FORWARD_TYPE_MAP: Record<string, { label: string; color: string }> = {
 
 export default function PortForwardModal({ open, onClose }: Props) {
   const { token } = theme.useToken();
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const [activeForwards, setActiveForwards] = useState<ForwardRow[]>([]);
   const [activeTab, setActiveTab] = useState("local");
   const [starting, setStarting] = useState(false);

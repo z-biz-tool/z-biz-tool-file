@@ -4,7 +4,7 @@
 import "./terminal.css";
 import React, { Suspense, lazy, useEffect, useRef, useState, useCallback } from "react";
 import { useAIStore } from "./stores/aiStore";
-import { Tabs, theme, Button, Space, Tag, Tooltip, Dropdown, message, Divider } from "antd";
+import { App, Tabs, theme, Button, Space, Tag, Tooltip, Dropdown, Divider } from "antd";
 import type { MenuProps } from "antd";
 import {
   SettingOutlined,
@@ -115,6 +115,9 @@ function auditAiFill(command: string, kind: string, filled: boolean) {
 
 function AppInner() {
   const { token } = theme.useToken();
+  // 提示条走 App context：静态 message 读的是 antd 的模块级默认配置，
+  // 深色主题下弹出来是白底黑字，locale 也读不到。
+  const { message } = App.useApp();
   const {
     tabs,
     activeTabId,
@@ -1181,7 +1184,8 @@ function AppInner() {
                                           color: token.colorTextSecondary,
                                           background: token.colorBgContainer,
                                           opacity: isActive ? 0.8 : 0.3,
-                                          borderRadius: 2,
+                                          // 分屏面板上的关闭键是小控件：走小控件档圆角 6
+                                          borderRadius: 6,
                                         }}
                                         onClick={(e) => {
                                           e.stopPropagation();

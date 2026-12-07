@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Modal, Button, Typography, message, Tabs, Tag, theme } from "antd";
+import { App, Modal, Button, Typography, Tabs, Tag, theme } from "antd";
 import { CodeOutlined, BulbOutlined } from "@ant-design/icons";
 import type { AIMessage } from "../types/ai";
 import { isAIConfigured, useAIStore } from '../stores/aiStore';
@@ -25,6 +25,8 @@ interface CodeSuggestion {
 
 export default function AICodeEditor({ open, onClose, code, language, onCodeUpdated }: AICodeEditorProps) {
   const { token } = theme.useToken();
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const { config, presets } = useAIStore();
   const [editCode, setEditCode] = useState(code);
   const [suggestions, setSuggestions] = useState<CodeSuggestion[]>([]);
@@ -125,7 +127,7 @@ export default function AICodeEditor({ open, onClose, code, language, onCodeUpda
                     background: "#0d0d0d",
                     color: "#d4d4d4",
                     border: "1px solid #333",
-                    borderRadius: "4px",
+                    borderRadius: "6px",
                     padding: "12px",
                     fontFamily: "Consolas, Monaco, 'Courier New', monospace",
                     fontSize: 14,
@@ -179,7 +181,7 @@ export default function AICodeEditor({ open, onClose, code, language, onCodeUpda
                       <Paragraph style={{ margin: "0 0 12px 0", lineHeight: 1.6, color: "#ccc" }}>
                         {suggestion.description}
                       </Paragraph>
-                      <div style={{ background: "#0d0d0d", padding: "12px", borderRadius: "4px", fontFamily: "monospace", fontSize: 13 }}>
+                      <div style={{ background: "#0d0d0d", padding: "12px", borderRadius: "6px", fontFamily: "monospace", fontSize: 13 }}>
                         <pre style={{ margin: 0, whiteSpace: "pre-wrap", color: "#9cdcfe" }}>{suggestion.code}</pre>
                       </div>
                       <div style={{ marginTop: "12px", display: "flex", gap: "8px" }}>

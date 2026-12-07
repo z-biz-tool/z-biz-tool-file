@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Modal, Button, Spin, Typography, Input, message, theme } from "antd";
+import { App, Modal, Button, Spin, Typography, Input, theme } from "antd";
 import { RobotOutlined } from "@ant-design/icons";
 import { isAIConfigured, useAIStore } from '../stores/aiStore';
 import { createAIClient } from "../services/aiClient";
@@ -14,6 +14,8 @@ interface AINaturalLanguageCommandProps {
 
 export default function AINaturalLanguageCommand({ open, onClose, onCommandGenerated }: AINaturalLanguageCommandProps) {
   const { token } = theme.useToken();
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const { config, presets } = useAIStore();
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -105,7 +107,7 @@ export default function AINaturalLanguageCommand({ open, onClose, onCommandGener
             <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: "#52c41a" }}>
               ✅ 生成的命令
             </Title>
-            <div style={{ background: "#000", padding: "12px", borderRadius: "4px", fontFamily: "monospace", fontSize: 14, wordBreak: "break-all" }}>
+            <div style={{ background: "#000", padding: "12px", borderRadius: "6px", fontFamily: "monospace", fontSize: 14, wordBreak: "break-all" }}>
               <Text code style={{ color: "#9cdcfe", fontSize: 14 }}>{generatedCommand}</Text>
             </div>
             <div style={{ marginTop: "12px", display: "flex", gap: "8px", justifyContent: "center" }}>

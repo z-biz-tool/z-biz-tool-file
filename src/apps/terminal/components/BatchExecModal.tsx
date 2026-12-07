@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Modal, Input, Checkbox, Button, Collapse, Space, Tag, message, theme } from "antd";
+import { App, Modal, Input, Checkbox, Button, Collapse, Space, Tag, theme } from "antd";
 import { PlayCircleOutlined, StopOutlined, CopyOutlined, TeamOutlined } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 import { subscribeAllPtyOutput } from "../services/ptyBus";
@@ -20,6 +20,8 @@ interface ServerOutput {
 
 export default function BatchExecModal({ open, onClose }: Props) {
   const { token } = theme.useToken();
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const { tabs, servers, activeTabId } = useServerStore();
   const [command, setCommand] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -171,7 +173,7 @@ export default function BatchExecModal({ open, onClose }: Props) {
         }
       }
     }
-  }, [command, selectedIds, connectedServers, tabs, activeTabId]);
+  }, [command, selectedIds, connectedServers, tabs, activeTabId, message]);
 
   const handleStop = useCallback(() => {
     // 向每个运行中的服务器发送 Ctrl+C
@@ -211,7 +213,7 @@ export default function BatchExecModal({ open, onClose }: Props) {
         message.error("复制失败，请手动选中结果复制");
       },
     );
-  }, [outputs]);
+  }, [outputs, message]);
 
   const allSelected = connectedServers.length > 0 && selectedIds.size === connectedServers.length;
 

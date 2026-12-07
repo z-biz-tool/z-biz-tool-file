@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Modal, Button, Typography, message, Progress, Card, Input, theme } from "antd";
+import { App, Modal, Button, Typography, Progress, Card, Input, theme } from "antd";
 import { TeamOutlined } from "@ant-design/icons";
 import type { AIMessage } from "../types/ai";
 import { isAIConfigured, useAIStore } from '../stores/aiStore';
@@ -24,6 +24,8 @@ interface AIMultiAgentsProps {
 
 export default function AIMultiAgents({ open, onClose }: AIMultiAgentsProps) {
   const { token } = theme.useToken();
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const { config, presets } = useAIStore();
   const [loading, setLoading] = useState(false);
   // 任务描述由面板自己收：以前从 App 传进来的是硬编码空串，"开始协作"永远点不动
@@ -220,7 +222,7 @@ export default function AIMultiAgents({ open, onClose }: AIMultiAgentsProps) {
                 </Paragraph>
                 
                 {taskItem.status === "completed" && taskItem.result && (
-                  <div style={{ background: "#000", padding: "12px", borderRadius: "4px", fontFamily: "monospace", fontSize: 12, color: "#9cdcfe" }}>
+                  <div style={{ background: "#000", padding: "12px", borderRadius: "6px", fontFamily: "monospace", fontSize: 12, color: "#9cdcfe" }}>
                     <pre style={{ margin: 0, whiteSpace: "pre-wrap", maxHeight: "200px", overflow: "auto" }}>{taskItem.result}</pre>
                   </div>
                 )}

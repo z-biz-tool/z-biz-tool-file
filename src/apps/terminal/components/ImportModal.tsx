@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { Modal, Select, Input, Button, Table, Checkbox, message } from "antd";
+import { App, Modal, Select, Input, Button, Table, Checkbox } from "antd";
 import { UploadOutlined, FileTextOutlined } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -255,6 +255,8 @@ interface ImportModalProps {
 }
 
 export default function ImportModal({ open, onClose }: ImportModalProps) {
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const [source, setSource] = useState<ImportSource>("mobaxterm");
   const [content, setContent] = useState("");
   const [parsedServers, setParsedServers] = useState<ParsedServer[]>([]);
@@ -284,7 +286,7 @@ export default function ImportModal({ open, onClose }: ImportModalProps) {
       message.warning("未检测到有效的服务器配置");
     }
     setParsedServers(results);
-  }, [content, source]);
+  }, [content, source, message]);
 
   const handleLoadSshConfig = useCallback(async () => {
     try {
@@ -297,7 +299,7 @@ export default function ImportModal({ open, onClose }: ImportModalProps) {
     } catch (e) {
       message.error(`读取失败: ${String(e)}`);
     }
-  }, []);
+  }, [message]);
 
   const handleLoadFile = useCallback(async () => {
     try {
@@ -317,7 +319,7 @@ export default function ImportModal({ open, onClose }: ImportModalProps) {
     } catch {
       message.info("请将文件内容复制粘贴到文本框中");
     }
-  }, []);
+  }, [message]);
 
   const handleSelectAll = useCallback((checked: boolean) => {
     setParsedServers((prev) => prev.map((s) => ({ ...s, selected: checked })));
@@ -352,7 +354,7 @@ export default function ImportModal({ open, onClose }: ImportModalProps) {
     // Reset state
     setContent("");
     setParsedServers([]);
-  }, [parsedServers, addServer, onClose]);
+  }, [parsedServers, addServer, onClose, message]);
 
   const handleReset = useCallback(() => {
     setContent("");

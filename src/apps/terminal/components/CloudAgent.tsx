@@ -7,7 +7,7 @@
  */
 
 import { useState, useEffect } from "react";
-import { Modal, Alert, Typography, Button, message, Popconfirm, theme } from "antd";
+import { App, Modal, Alert, Typography, Button, Popconfirm, theme } from "antd";
 import { ItemList, ItemRow } from "../_shared/ItemRows";
 import { DatabaseOutlined, DeleteOutlined } from "@ant-design/icons";
 
@@ -43,6 +43,8 @@ function readDatasets(): LocalDataset[] {
 
 export default function CloudAgent({ open, onClose }: Props) {
   const { token } = theme.useToken();
+  // 提示条走 App context（带主题与 locale），不用 antd 的模块级静态 message
+  const { message } = App.useApp();
   const [datasets, setDatasets] = useState<LocalDataset[]>([]);
 
   useEffect(() => {

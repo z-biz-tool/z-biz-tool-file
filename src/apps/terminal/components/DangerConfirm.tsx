@@ -138,7 +138,8 @@ export default function DangerConfirmHost() {
               style={{
                 background: "rgba(127,127,127,0.12)",
                 padding: 8,
-                borderRadius: 4,
+                // 命令原文是「小件」：走小控件档圆角 6（4px 是 antd 默认值，已退役）
+                borderRadius: 6,
                 whiteSpace: "pre-wrap",
                 wordBreak: "break-all",
                 margin: "4px 0 0",

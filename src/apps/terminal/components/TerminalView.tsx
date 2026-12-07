@@ -574,7 +574,8 @@ export default function TerminalView({ tabId, paneId }: TerminalViewProps) {
         background: #1e1e1e;
         color: #d4d4d4;
         border: 1px solid #444;
-        border-radius: 4px;
+        /* 悬停提示是小控件：走小控件档圆角 6（4px 是 antd 默认值，已退役） */
+        border-radius: 6px;
         padding: 4px 8px;
         font-size: 12px;
         font-family: SF Mono, Monaco, Menlo, monospace;

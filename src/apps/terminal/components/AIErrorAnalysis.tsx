@@ -83,7 +83,7 @@ export default function AIErrorAnalysis({ open, onClose, error }: AIErrorAnalysi
 
           <div style={{ background: "#1e1e1e", padding: "16px", borderRadius: "8px", marginBottom: "24px" }}>
             <Title level={4} style={{ margin: "0 0 12px 0", fontSize: 14, color: "#ff4d4f" }}>错误信息</Title>
-            <div style={{ background: "#000", padding: "12px", borderRadius: "4px", fontFamily: "monospace", fontSize: 13, wordBreak: "break-all" }}>
+            <div style={{ background: "#000", padding: "12px", borderRadius: "6px", fontFamily: "monospace", fontSize: 13, wordBreak: "break-all" }}>
               <Text code style={{ color: "#f50" }}>{error}</Text>
             </div>
           </div>
