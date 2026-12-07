@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
+  App as AntdApp,
   Button,
   Card,
   Col,
@@ -10,7 +11,6 @@ import {
   Space,
   Statistic,
   Typography,
-  message,
 } from "antd";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -38,6 +38,9 @@ const formatSize = (b: number) => {
  * z-biz-tool-lead/doc/分发/updater-官方化指南.md。
  */
 export default function UpdaterGate({ delayMs = 5000 }: { delayMs?: number }) {
+  // 提示条走外层 <AntdApp> 的 context 实例：静态 message 读的是模块级默认配置，
+  // 深色主题下会弹成白底黑字，locale 也读不到。
+  const { message } = AntdApp.useApp();
   const [update, setUpdate] = useState<Update | null>(null);
   const [phase, setPhase] = useState<"idle" | "downloading" | "done">("idle");
   const [received, setReceived] = useState(0);
@@ -92,7 +95,7 @@ export default function UpdaterGate({ delayMs = 5000 }: { delayMs?: number }) {
       message.error("更新下载失败: " + msg);
       setPhase("idle");
     }
-  }, [update]);
+  }, [update, message]);
 
   const restart = useCallback(async () => {
     setRestarting(true);
@@ -103,7 +106,7 @@ export default function UpdaterGate({ delayMs = 5000 }: { delayMs?: number }) {
       message.error("重启失败，请手动重启应用: " + msg);
       setRestarting(false);
     }
-  }, []);
+  }, [message]);
 
   if (!update) return null;
 

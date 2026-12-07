@@ -136,7 +136,7 @@ export default function GanttView({ tasks: allTasks }: GanttViewProps) {
                     height: 20,
                     width: bar.width,
                     background: bar.background,
-                    borderRadius: 4,
+                    borderRadius: 6,
                     opacity: 0.85,
                   }}
                   title={`${t.title} (${t.start_date || "无"} → ${t.due_date || "无"})`}

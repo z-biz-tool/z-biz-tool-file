@@ -679,7 +679,7 @@ export default function WorkerApp() {
           label: <Space><ThunderboltOutlined /><Text type="secondary">高级模式:手填 Agent</Text></Space>,
           children: (
             <div style={{ padding: "0 12px 12px", maxWidth: 600 }}>
-              <Space direction="vertical" size={8} style={{ width: "100%" }}>
+              <Space orientation="vertical" size={8} style={{ width: "100%" }}>
                 <Input placeholder="Agent 名称" value={manualAgentForm.name} onChange={(e) => setManualAgentForm({ ...manualAgentForm, name: e.target.value })} />
                 <TextArea placeholder="系统提示词" rows={3} value={manualAgentForm.prompt} onChange={(e) => setManualAgentForm({ ...manualAgentForm, prompt: e.target.value })} />
                 <Input placeholder="模型(如 gpt-4, claude-3)" value={manualAgentForm.model} onChange={(e) => setManualAgentForm({ ...manualAgentForm, model: e.target.value })} />
@@ -785,7 +785,7 @@ export default function WorkerApp() {
         width={480}
       >
         {cliPicker && (
-          <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          <Space orientation="vertical" size={12} style={{ width: "100%" }}>
             <Alert
               type="info"
               showIcon
@@ -969,7 +969,7 @@ function ImportLocalAgentModal(props: {
           showIcon
           message="无法探测本地 CLI"
           description={
-            <Space direction="vertical" size={8}>
+            <Space orientation="vertical" size={8}>
               <Text style={{ fontSize: 12 }}>{error}</Text>
               <Button size="small" onClick={refresh}>重试</Button>
             </Space>
@@ -978,7 +978,7 @@ function ImportLocalAgentModal(props: {
       ) : list.length === 0 ? (
         <Alert type="warning" showIcon message="未发现本地 CLI" description="确保 agent-proxy 在 127.0.0.1:9099 在线" />
       ) : (
-        <Space direction="vertical" size={8} style={{ width: "100%" }}>
+        <Space orientation="vertical" size={8} style={{ width: "100%" }}>
           {list.map((cli) => {
             const meta = CLI_LABELS[cli.type] || { label: cli.type, color: "#666" };
             const imported = alreadyImported.has(cli.type);
