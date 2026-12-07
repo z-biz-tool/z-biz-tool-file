@@ -4,6 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>z-biz-tool-file</title>
+    <!-- 桌面壳的窗口图标由 tauri.conf 的 bundle.icon 提供；浏览器里若不声明，
+         每次启动都会去请求 /favicon.ico 并拿到 404（dev 控制台常驻一条错误，
+         也正好是 boot-guard.js 要接的那类「资源 404」）。这里给一个内联空图标把请求消掉。 -->
+    <link rel="icon" href="data:," />
   </head>
   <body>
     <div id="root"></div>
