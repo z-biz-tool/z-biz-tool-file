@@ -148,6 +148,21 @@ const cmdConstants = collectCmdConstants(sourceFiles);
 
 const rustSrc = readFileSync(RUST_COMMANDS, "utf8");
 const rustCommands = parseRustCommands(rustSrc);
+
+/**
+ * 家族级命令：实现与注册都在 `src-tauri/src/lib.rs`（file 主入口），不在 `aigen_app/commands.rs` 里，
+ * 所以上面那个只读 commands.rs 的解析器扫不到它们 —— 但它们确实存在（aigen 并入 file 时，
+ * 深链改成 file 单点接收，见 `src-tauri/src/aigen_app/commands.rs:83` 的注释）。
+ *
+ * 为什么不干脆把 lib.rs 也喂给解析器：那份文件里有两百多个 file 自己的命令，
+ * 会把「实现了却没人调用」那道门禁整片刷红，而它们本来就不归 aigen 管。
+ *
+ * 登记不是免检通行证：下面有一条断言要求每个登记的命令真的出现在 lib.rs 里。
+ */
+const FAMILY_LEVEL_COMMANDS = ["zbiz_take_pending"];
+const FAMILY_RUST = join(REPO, "src-tauri", "src", "lib.rs");
+// 参数表留空：家族级命令由 file 主入口实现，本测试只关心「命令名存在」
+for (const cmd of FAMILY_LEVEL_COMMANDS) rustCommands.set(cmd, []);
 const invokeCalls = parseInvokeCalls(sourceFiles, cmdConstants);
 
 /** 扫出所有 invoke("cmd", { ... }) 调用点及其顶层键 */
@@ -305,6 +320,16 @@ describe("Tauri 命令契约（前端 invoke ⇄ Rust #[tauri::command]）", () 
     for (const cmd of RESERVED_NOT_WIRED.keys()) {
       expect(called.has(cmd), `${cmd} 已经被前端调用了 ⇒ 应从预留清单移除`).toBe(false);
       expect(rustCommands.has(cmd), `${cmd} 在 Rust 侧不存在 ⇒ 预留清单该删了`).toBe(true);
+    }
+  });
+
+  it("登记为家族级的命令真的在 src-tauri/src/lib.rs 里（登记不能变成免检通行证）", () => {
+    const lib = readFileSync(FAMILY_RUST, "utf8");
+    for (const cmd of FAMILY_LEVEL_COMMANDS) {
+      expect(
+        new RegExp(`fn\\s+${cmd}\\s*\\(`).test(lib) || new RegExp(`\\b${cmd}\\b`).test(lib),
+        `${cmd} 在 lib.rs 里找不到了 ⇒ 它要么搬走了，要么被删了，登记该更新`
+      ).toBe(true);
     }
   });
 

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * 面板组件级测试（06 §3「单元(前端)：useGeneration、store、面板」那一行）。
  * 覆盖：错误 code → 具体降级界面（03 §7）、取消入口、服务商模型清单驱动下拉（B4 的 UI 半边）。

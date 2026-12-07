@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CAPS, DRAFT_VERSION, capStr, createSafeStorage, isQuotaError } from "../_shared/safeStorage";
 import { DEFAULT_CRAFT, MODE_ORDER, normalizeCraft, useUiStore } from "./uiStore";

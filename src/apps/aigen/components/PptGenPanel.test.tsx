@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // PptGenPanel 的参数组装与空输入保护。
 // 跑法：npm test（vitest）
 //

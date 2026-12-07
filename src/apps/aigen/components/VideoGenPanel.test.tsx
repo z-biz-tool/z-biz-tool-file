@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // VideoGenPanel 的参数组装、进度呈现与空输入保护。
 // 跑法：npm test（vitest）
 //
