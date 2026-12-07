@@ -9,7 +9,7 @@
  * 「密钥失效」这类错误用户是要照着改的 —— 同一条理由见 AiTopicDialog。
  */
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Input, Modal, message } from "antd";
+import { Alert, App as AntdApp, Button, Input, Modal } from "antd";
 import { runAiDiagram } from "../services/ai.ts";
 import type { AiFailure } from "../services/aiFailure.ts";
 import { useSettings } from "../stores/settingsStore.ts";
@@ -27,6 +27,9 @@ const EXAMPLES = [
 ];
 
 export function AiDiagramDialog({ open, onClose }: AiDiagramDialogProps) {
+  // 提示走全站唯一的那条通道：App.useApp() 的实例跟着 ConfigProvider 的主题与 locale 走
+  // （静态 message 走模块级默认配置，暗色下弹出来是白底黑字）。
+  const { message } = AntdApp.useApp();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<AiFailure | null>(null);

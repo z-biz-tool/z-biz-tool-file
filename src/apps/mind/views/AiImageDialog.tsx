@@ -9,7 +9,7 @@
  * 完成后图像作为一个新主题落进画布（mutate 一步提交，与生成期间的编辑不冲突）。
  */
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Input, Modal, Segmented, message } from "antd";
+import { Alert, App as AntdApp, Button, Input, Modal, Segmented } from "antd";
 import { runAiImageDraw, IMAGE_SIZES, type ImageSize } from "../services/ai.ts";
 import type { AiFailure } from "../services/aiFailure.ts";
 import { useSettings } from "../stores/settingsStore.ts";
@@ -27,6 +27,9 @@ interface AiImageDialogProps {
 }
 
 export function AiImageDialog({ open, onClose }: AiImageDialogProps) {
+  // 提示走全站唯一的那条通道：App.useApp() 的实例跟着 ConfigProvider 的主题与 locale 走
+  // （静态 message 走模块级默认配置，暗色下弹出来是白底黑字）。
+  const { message } = AntdApp.useApp();
   const [text, setText] = useState("");
   const [size, setSize] = useState<ImageSize>("1024x1024");
   const [busy, setBusy] = useState(false);

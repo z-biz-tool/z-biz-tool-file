@@ -372,6 +372,14 @@ export function KanbanView({ page }: KanbanViewProps) {
             options={allTags.map((t) => ({ value: t, label: t }))}
           />
         ) : null}
+        {/* 筛选把卡片全滤空时，看板上是一片空白 —— 那不是"看板本来就是空的"。
+            把命中数摆出来，0 命中才看得出是筛选的问题，不是数据没了。 */}
+        {filterText || filterTag ? (
+          <span style={{ color: "var(--zm-text-2)", fontSize: 12 }}>
+            筛选命中 {columns.reduce((n, c) => n + c.cards.length, 0)} / 共{" "}
+            {allColumns.reduce((n, c) => n + c.cards.length, 0)} 张卡片
+          </span>
+        ) : null}
         <span style={{ color: "var(--zm-text-2)", fontSize: 12 }}>拖卡片换列；右键卡片改任务字段</span>
         {lane === "branch" ? (
           <Button

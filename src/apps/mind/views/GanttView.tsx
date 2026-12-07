@@ -368,7 +368,16 @@ export function GanttView({ page }: GanttViewProps) {
       </div>
 
       {rows.length === 0 ? (
-        <Empty description="没有可排期的任务：给主题填开始时间，或按顺序自动推导" style={{ marginTop: 60 }} />
+        <Empty
+          description={
+            // 「只看展开」下空 ≠ 没有任务：全被折叠的祖先藏起来了。这时候说"没有可排期的任务"
+            // 会把用户引去填开始时间，而真正该做的是切到「显示全部任务」。
+            bars.length > 0
+              ? `${bars.length} 个任务都藏在折叠的分支里：切到「显示全部任务」能看到`
+              : "没有可排期的任务：给主题填开始时间，或按顺序自动推导"
+          }
+          style={{ marginTop: 60 }}
+        />
       ) : (
         <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <div style={{ width: LEFT_W + ticks.total, position: "relative", minWidth: "100%" }}>

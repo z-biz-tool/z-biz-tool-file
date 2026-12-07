@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Alert,
+  App as AntdApp,
   Button,
   InputNumber,
   Modal,
@@ -21,7 +22,6 @@ import {
   Select,
   Switch,
   Tooltip,
-  message,
 } from "antd";
 import { EmptyState } from "../_shared/index.ts";
 import { DISPLAY_LEVELS } from "../model/constants.ts";
@@ -78,6 +78,9 @@ interface PrintDialogProps {
 }
 
 export function PrintDialog({ open, onClose }: PrintDialogProps) {
+  // 提示走全站唯一的那条通道：App.useApp() 的实例跟着 ConfigProvider 的主题与 locale 走
+  // （自挂 holder 或静态 message 都不吃主题，暗色下会浮出一块浅色底）。
+  const { message } = AntdApp.useApp();
   const page = useDoc((s) => activePage(s));
   const selection = useDoc((s) => s.selection);
   // 关系线"打开时自动展开"：打印与画布、导出同一份揭示表（reveal 由 paintPage 落笔）。
@@ -98,7 +101,6 @@ export function PrintDialog({ open, onClose }: PrintDialogProps) {
   const [bounded, setBounded] = useState(false);
   const [bounds, setBounds] = useState<Rect | null>(null);
   const [busy, setBusy] = useState(false);
-  const [msgApi, msgHolder] = message.useMessage();
 
   // 只在打开这一下把视图的显示层级取过来，之后两个入口各管各的（与导出对话框同一条规则）。
   useEffect(() => {
@@ -157,7 +159,7 @@ export function PrintDialog({ open, onClose }: PrintDialogProps) {
     if (!job || !page) return;
     const picked = job.paint.boxes.filter((b) => selection.includes(b.id));
     if (!picked.length) {
-      msgApi.warning("先在画布上选中主题，再按「用选区范围」。");
+      message.warning("先在画布上选中主题，再按「用选区范围」。");
       return;
     }
     const x = Math.min(...picked.map((b) => b.x));
@@ -172,9 +174,9 @@ export function PrintDialog({ open, onClose }: PrintDialogProps) {
     setBusy(true);
     try {
       await printHtmlDocument(printDocumentHtml(printTitleOf(page), job.paint, job.plan));
-      msgApi.success(`已送出 ${job.plan.sheets} 页到系统打印框`);
+      message.success(`已送出「${printTitleOf(page)}」${job.plan.sheets} 页到系统打印框`);
     } catch (e) {
-      msgApi.error(e instanceof Error ? e.message : String(e));
+      message.error(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -194,9 +196,9 @@ export function PrintDialog({ open, onClose }: PrintDialogProps) {
       });
       if (!target) return;
       await native.fileWriteBytes(target, bytes, true);
-      msgApi.success(`已打印到文件：${target}`);
+      message.success(`已打印到文件：${target}`);
     } catch (e) {
-      msgApi.error(e instanceof Error ? e.message : String(e));
+      message.error(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -232,7 +234,6 @@ export function PrintDialog({ open, onClose }: PrintDialogProps) {
         </div>
       }
     >
-      {msgHolder}
       {!page ? (
         <EmptyState
           title="没有打开的文档"

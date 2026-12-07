@@ -8,7 +8,7 @@
  * UI 不灰不崩不静默。视觉推理 5~30 秒，比生图短得多，按钮上显示已等待秒数即可。
  */
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Input, Modal, Segmented, message } from "antd";
+import { Alert, App as AntdApp, Button, Input, Modal, Segmented } from "antd";
 import { runAiVision, VISION_VERB_LABEL, type VisionVerb } from "../services/ai.ts";
 import type { AiFailure } from "../services/aiFailure.ts";
 import { useUi } from "../stores/uiStore.ts";
@@ -31,6 +31,9 @@ export function AiVisionDialog({
   topicText,
   hasImage,
 }: AiVisionDialogProps) {
+  // 提示走全站唯一的那条通道：App.useApp() 的实例跟着 ConfigProvider 的主题与 locale 走
+  // （静态 message 走模块级默认配置，暗色下弹出来是白底黑字）。
+  const { message } = AntdApp.useApp();
   const [verb, setVerb] = useState<VisionVerb>("toOutline");
   const [extra, setExtra] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,7 +55,8 @@ export function AiVisionDialog({
       const r = await runAiVision(shapeId, verb, extra, ac.signal);
       if (r.aborted) return;
       if (r.ok) {
-        message.success(r.message);
+        // 成功提示要带对象名：对话框立刻关掉，只剩一条 toast，不说是哪张图改的说不清。
+        message.success(`「${topicText || "（无标题）"}」${r.message}`);
         onClose();
       } else if (r.failure) {
         setFailure(r.failure);

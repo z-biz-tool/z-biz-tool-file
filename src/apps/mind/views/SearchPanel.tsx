@@ -10,7 +10,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { Button, Checkbox, Input, Segmented, message } from "antd";
+import { App as AntdApp, Button, Checkbox, Input, Segmented } from "antd";
 import { EmptyState, SectionTitle } from "../_shared/index.ts";
 import {
   findMatches,
@@ -36,6 +36,9 @@ interface SearchPanelProps {
 }
 
 export function SearchPanel({ page }: SearchPanelProps) {
+  // 提示走全站唯一的那条通道：App.useApp() 的实例跟着 ConfigProvider 的主题与 locale 走
+  // （自挂 holder 或静态 message 都不吃主题，暗色下会浮出一块浅色底）。
+  const { message } = AntdApp.useApp();
   const query = useUi((s) => s.searchQuery);
   const inText = useUi((s) => s.inText);
   const inNote = useUi((s) => s.inNote);
@@ -56,7 +59,6 @@ export function SearchPanel({ page }: SearchPanelProps) {
   const switchPage = useDoc((s) => s.switchPage);
 
   const [replacement, setReplacement] = useState("");
-  const [msgApi, msgHolder] = message.useMessage();
   /**
    * 命中列表是分页渲染的，不是一次性 `grouped.map` 全铺出来：
    * 全文检索"所有页"时命中可以上千条，侧栏只有 320px 宽，一次性铺开既慢又读不完。
@@ -149,7 +151,7 @@ export function SearchPanel({ page }: SearchPanelProps) {
   function replaceOne(m: DocMatch) {
     // 标签和评论的命中只用来定位：它们是结构化字段，改一个字符就可能把角标颜色、作者、时间一起改坏。
     if (m.field === "label" || m.field === "comment") {
-      msgApi.info("标签和评论的命中只做定位，要改请用主题信息面板里的对应入口。");
+      message.info("标签和评论的命中只做定位，要改请用主题信息面板里的对应入口。");
       return;
     }
     if (m.pageId !== page.id) switchPage(m.pageId);
@@ -178,7 +180,7 @@ export function SearchPanel({ page }: SearchPanelProps) {
     if (!all) {
       const m = matches[activeMatch];
       if (!m) {
-        msgApi.info("先按 Enter 定位一个命中，再替换当前这一处。");
+        message.info("先按 Enter 定位一个命中，再替换当前这一处。");
         return;
       }
       replaceOne(m);
@@ -203,15 +205,14 @@ export function SearchPanel({ page }: SearchPanelProps) {
     setActiveMatch(-1);
     // 0 处命中不是"成功"：什么都没改，别用 success 的绿勾让用户以为替换发生过。
     if (!count) {
-      msgApi.warning("没有匹配到的内容，什么也没改。");
+      message.warning("没有匹配到的内容，什么也没改。");
       return;
     }
-    msgApi.success(`已替换 ${count} 处`);
+    message.success(`已替换 ${count} 处「${query}」`);
   }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
-      {msgHolder}
       <div
         style={{
           padding: 10,

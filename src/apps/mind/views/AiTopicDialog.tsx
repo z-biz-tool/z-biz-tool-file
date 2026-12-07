@@ -6,7 +6,7 @@
  * 精简/再生成是替换语义（会摘掉原子主题），按钮说明里写明，撤销一步可回。
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, Modal, message } from "antd";
+import { Alert, App as AntdApp, Button, Modal } from "antd";
 import { AI_VERB_LABEL, runAiOnTopic, type AiVerb } from "../services/ai.ts";
 import type { AiFailure } from "../services/aiFailure.ts";
 import { activePage, useDoc } from "../stores/docStore.ts";
@@ -27,6 +27,9 @@ interface AiTopicDialogProps {
 }
 
 export function AiTopicDialog({ open, onClose }: AiTopicDialogProps) {
+  // 提示走全站唯一的那条通道：App.useApp() 的实例跟着 ConfigProvider 的主题与 locale 走
+  // （静态 message 走模块级默认配置，暗色下弹出来是白底黑字）。
+  const { message } = AntdApp.useApp();
   const page = useDoc((s) => activePage(s));
   const selection = useDoc((s) => s.selection);
   const focusId = useDoc((s) => s.focusId);
@@ -65,7 +68,9 @@ export function AiTopicDialog({ open, onClose }: AiTopicDialogProps) {
       const r = await runAiOnTopic(anchor.id, verb, ac.signal);
       if (r.aborted) return;
       if (r.ok) {
-        message.success(r.message);
+        // 成功提示要带对象名：这个对话框会立刻关掉，只剩一条 toast —— 不说改的是哪个主题，
+        // 用户回头在画布上找的是哪一个就说不清了。
+        message.success(`「${plainText(anchor.text) || "（无标题）"}」${r.message}`);
         onClose();
       } else if (r.failure) {
         // 能判断的失败留在面板里（可照着改），不再是一条三秒就没的 toast

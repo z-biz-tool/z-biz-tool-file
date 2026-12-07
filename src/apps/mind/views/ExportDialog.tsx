@@ -13,7 +13,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Alert, Button, InputNumber, Modal, Segmented, Select, Switch, message } from "antd";
+import { Alert, App as AntdApp, Button, InputNumber, Modal, Segmented, Select, Switch } from "antd";
 import { EmptyState } from "../_shared/index.ts";
 import { DISPLAY_LEVELS } from "../model/constants.ts";
 import type { Artifact, ExportFormat, ExportOptions } from "../engine/export/index.ts";
@@ -84,12 +84,12 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const [busy, setBusy] = useState(false);
 
   /**
-   * 提示用 message.useMessage()，不用 App.useApp() 也不用静态 message：
-   * 没被 <App> 包住时 App.useApp() 拿到的是 antd 默认 context 里的空对象（context.js 写的是
-   * `message: {}`），调用即 undefined is not a function；静态方法能弹，但不吃 ConfigProvider
-   * 的主题，深色界面上浮一块浅色提示。hook 自带 holder，挂在自己这棵树里，两种外壳都不翻车。
+   * 提示走全站唯一的那条通道：`App.useApp()` 拿到的实例跟着 ConfigProvider 的主题与 locale 走。
+   * 原来这里挂的是自己的 `message.useMessage()` holder：它不吃 ConfigProvider，
+   * 暗色界面上会浮出一块浅色底；静态 message 更糟（白底黑字，locale 也读不到）。
+   * mind 渲染在 file 外层那个 `<AntdApp>` 里，所以组件内拿到的实例一定是主题实例。
    */
-  const [msgApi, msgHolder] = message.useMessage();
+  const { message } = AntdApp.useApp();
 
   // 只在"打开对话框"这一下把工具栏的显示层级取过来当初始值。
   // 之后改这里的层级不反写视图：否则关掉对话框画布跟着变，两个入口抢同一份状态。
@@ -165,14 +165,14 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     if (!target) return;
     const ok = await useDoc.getState().saveAs(target);
     if (ok) {
-      msgApi.success(`已导出：${target}`);
+      message.success(`已导出：${target}`);
       const notice = useDoc.getState().saveNotice;
-      if (notice) msgApi.warning(notice);
+      if (notice) message.warning(notice);
       return;
     }
     // saveAs 把失败原因写进 docStore.error（免费版文件数闸门也走这一条），原样搬过来；
     // 否则对话框不声不响地留在原地，用户只看到按钮转了一下。
-    msgApi.error(useDoc.getState().error ?? `保存失败：${target}`);
+    message.error(useDoc.getState().error ?? `保存失败：${target}`);
   }
 
   async function runExport() {
@@ -188,16 +188,16 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         artifact = await exportArtifact(page, format, options());
       } catch (e) {
         // Rust 与引擎抛出来的本来就是完整中文句子，原样贴出来，别再包一层"导出失败"把原因遮住。
-        msgApi.error(e instanceof Error ? e.message : String(e));
+        message.error(e instanceof Error ? e.message : String(e));
         return;
       }
       const target = await pickPath(artifact.name);
       if (!target) return; // 取消：浏览器模式下本来也写不到那个路径，不算错误、不弹提示
       try {
         await native.fileWriteBytes(target, artifact.bytes, true);
-        msgApi.success(`已导出：${target}`);
+        message.success(`已导出：${target}`);
       } catch (e) {
-        msgApi.error(e instanceof Error ? e.message : String(e));
+        message.error(e instanceof Error ? e.message : String(e));
       }
     } finally {
       setBusy(false);
@@ -231,7 +231,6 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         </div>
       }
     >
-      {msgHolder}
       {!doc || !page ? (
         <EmptyState
           title="没有打开的文档"

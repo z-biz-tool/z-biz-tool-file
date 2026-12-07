@@ -8,7 +8,7 @@
  * 能照着改的话，UI 不灰不崩不静默。改图可能两三分钟，按钮上显示已等待秒数。
  */
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Input, Modal, Radio, Tooltip, message } from "antd";
+import { Alert, App as AntdApp, Button, Input, Modal, Radio, Tooltip } from "antd";
 import {
   runAiImageEdit,
   EDIT_DENOISE_PRESETS,
@@ -34,6 +34,9 @@ export function AiEditImageDialog({
   topicText,
   hasImage,
 }: AiEditImageDialogProps) {
+  // 提示走全站唯一的那条通道：App.useApp() 的实例跟着 ConfigProvider 的主题与 locale 走
+  // （静态 message 走模块级默认配置，暗色下弹出来是白底黑字）。
+  const { message } = AntdApp.useApp();
   const [text, setText] = useState("");
   const [strength, setStrength] = useState<EditDenoiseKey>(DEFAULT_EDIT_DENOISE_KEY);
   const [busy, setBusy] = useState(false);
@@ -55,7 +58,8 @@ export function AiEditImageDialog({
       const r = await runAiImageEdit(shapeId, text, strength, ac.signal);
       if (r.aborted) return;
       if (r.ok) {
-        message.success(r.message);
+        // 成功提示要带对象名：原图被替换的是哪一个主题，不说清楚用户得自己回去找。
+        message.success(`「${topicText || "（无标题）"}」${r.message}`);
         onClose();
       } else if (r.failure) {
         setFailure(r.failure);

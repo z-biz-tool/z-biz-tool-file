@@ -9,7 +9,7 @@
  * 外壳按其它面板的习惯把当前页传进来也照收不误（下面那个可选 props 就是为此），但不使用它。
  */
 import { useEffect, useState } from "react";
-import { Alert, App as AntdApp, Button, Modal, Popconfirm, Tabs, message } from "antd";
+import { Alert, App as AntdApp, Button, Modal, Popconfirm, Tabs } from "antd";
 import { BackupRow, EmptyState, ListSkeleton, SectionTitle } from "../_shared/index.ts";
 import { QUOTA } from "../model/constants.ts";
 import type { BackupEntry } from "../services/native.ts";
@@ -42,7 +42,9 @@ function baseName(p: string): string {
 }
 
 export function HistoryPanel(_props?: HistoryPanelProps) {
-  const { modal } = AntdApp.useApp();
+  // 提示与确认框都走全站那一条通道：App.useApp() 的实例跟着 ConfigProvider 的主题与 locale 走，
+  // 自己挂 holder 或用静态方法都会在暗色界面上浮出一块浅色底。
+  const { message, modal } = AntdApp.useApp();
   const backups = useRecent((s) => s.backups);
   const trash = useRecent((s) => s.trash);
   const autosave = useRecent((s) => s.autosave);
@@ -63,7 +65,6 @@ export function HistoryPanel(_props?: HistoryPanelProps) {
   const [pending, setPending] = useState<BackupEntry | null>(null);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
-  const [msgApi, msgHolder] = message.useMessage();
 
   useEffect(() => {
     let alive = true;
@@ -109,14 +110,14 @@ export function HistoryPanel(_props?: HistoryPanelProps) {
     try {
       const r = await native.backupRestore(entry.id);
       if (!r.contentBase64) {
-        msgApi.error("服务侧没有把字节交回来，无法就地恢复。");
+        message.error("服务侧没有把字节交回来，无法就地恢复。");
         return;
       }
       const ok = await openBytes(decodeBase64(r.contentBase64), null, `${entry.title}（恢复）`);
-      if (ok) msgApi.success(`已恢复为「${entry.title}（恢复）」，原文件没动，确认无误后再另存。`);
-      else msgApi.error(useDoc.getState().error ?? "这一份快照解析失败。");
+      if (ok) message.success(`已恢复为「${entry.title}（恢复）」，原文件没动，确认无误后再另存。`);
+      else message.error(useDoc.getState().error ?? "这一份快照解析失败。");
     } catch (e) {
-      msgApi.error(e instanceof Error ? e.message : String(e));
+      message.error(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -131,9 +132,9 @@ export function HistoryPanel(_props?: HistoryPanelProps) {
     try {
       const bytes = await native.fileReadBytes(itemPath);
       const ok = await openBytes(bytes, null, `${baseName(itemPath)}（自动保存）`);
-      if (!ok) msgApi.error(useDoc.getState().error ?? "这份自动保存快照解析失败。");
+      if (!ok) message.error(useDoc.getState().error ?? "这份自动保存快照解析失败。");
     } catch (e) {
-      msgApi.error(e instanceof Error ? e.message : String(e));
+      message.error(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -145,11 +146,11 @@ export function HistoryPanel(_props?: HistoryPanelProps) {
       // 因此这里必须自己补一次 refreshTrash，否则列表还在显示刚被删掉的行。
       const n = await native.trashPurgeOlderThan(keepDays);
       await refreshTrash();
-      msgApi.success(
+      message.success(
         n ? `已清理 ${n} 项超过 ${keepDays} 天的回收站条目` : "没有超期的回收站条目"
       );
     } catch (e) {
-      msgApi.error(e instanceof Error ? e.message : String(e));
+      message.error(e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -323,7 +324,6 @@ export function HistoryPanel(_props?: HistoryPanelProps) {
         padding: "0 2px",
       }}
     >
-      {msgHolder}
       {storeError ? (
         <Alert type="error" showIcon title={storeError} style={{ margin: 8, fontSize: 12 }} />
       ) : null}
