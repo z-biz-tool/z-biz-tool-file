@@ -8,6 +8,15 @@
  * utils/conflictChoice（改成由调用方注入 modal）。这种"全站归零"的状态靠人记是记不住的，
  * 所以做成门禁：谁再写回静态 API，测试就红。
  *
+ * 2026-12-07：原先冻结的四个搬入期板块（terminal / worker / mind / aigen）全部解冻。
+ * 四个板块各自的收法不一样，所以门禁要认得出"合规的注入式"：
+ *   · terminal：`App.useApp()` 直接用（组件内），非组件的 closeGuard 由 DangerConfirmHost
+ *     注入 modal 实例，注入不到位时 fail-closed 拒绝关闭，不退回静态确认框；
+ *   · worker：组件内 `App.useApp()`，store 这类非组件代码走 `messageBridge.ts` 的注入；
+ *   · mind：组件内 `App.useApp()`；
+ *   · aigen：`_shared/feedback.ts` 做桥，组件内 `useFeedback()`、非组件 `getFeedback()`，
+ *     桥本身**不引入任何静态 antd API**，两处都拿不到时退到不抛异常的 inert 替身。
+ *
  * 三条规则都必须先过注释与字符串，否则会被自己的文档骗：
  * 全站有若干注释在解释"为什么不能用 Modal.confirm"，按字符串一搜就全是假违规
  * （这个教训来自 Modal 关闭入口那条门禁，它当初也差点把 onCancel={onClose} 当成 onClose）。
@@ -22,24 +31,10 @@ function sourceFiles(): string[] {
   return readdirSync(`${ROOT}/src`, { withFileTypes: true, recursive: true })
     .filter((d) => d.isFile() && /\.(ts|tsx)$/.test(d.name))
     .map((d) => `${d.parentPath}/${d.name}`)
-    // 终端板块（src/apps/terminal）是 2026-11-04 从 z-biz-tool-terminal 仓搬入的
-    // 冻结模块：它用静态 message / Modal.confirm 有 30 多处，全部改成 App.useApp()
-    // 要动 40 多个面板组件的调用点，属于独立一轮重构。搬入期先不纳入门禁。
-    // AI 任务看板（src/apps/worker）同理(2026-11-07 从 z-biz-tool-worker 仓搬入)，
-    // 9 个文件用静态 message、scope 跨 store 与多面板，同为搬入期冻结、后续单独一轮对齐。
-    // 思维导图（src/apps/mind）同理(2026-11-08 从 z-biz-tool-mind 仓搬入)，
-    // 3 个核心文件（ExportDialog / HistoryPanel / SearchPanel）用静态 message，
-    // 且保留了独立的 zm-* 主题体系，搬入期冻结、后续并入 file 统一提示通道时再改。
-    // AI 内容工厂（src/apps/aigen）2026-11-19 整树搬入：14 个面板/store 用静态
-    // message、3 处 Modal.confirm，全部改成 App.useApp() 要动一整个已独立的模块，
-    // 搬入期冻结，后续单独一轮并入 file 统一提示通道。
-    .filter(
-      (p) =>
-        !p.includes("/apps/terminal/") &&
-        !p.includes("/apps/worker/") &&
-        !p.includes("/apps/mind/") &&
-        !p.includes("/apps/aigen/"),
-    );
+    // 测试文件自己 mock antd（vi.mock("antd", …)），那是测试替身不是产品代码：
+    // 它要断言的正是"面板调用了提示条"，用静态 message 的 mock 反而最直接。
+    // 产品代码（src 下非 *.test.* 的文件）一条静态引入都不许有。
+    .filter((p) => !/\.test\.(ts|tsx)$/.test(p));
 }
 
 /**
@@ -118,6 +113,15 @@ function antdNamedImports(noComments: string): string[] {
 const at = (file: string, src: string, idx: number) =>
   `${file.slice(ROOT.length)}:${src.slice(0, idx).split("\n").length}`;
 
+/**
+ * `App.useApp()` 的调用形态。
+ *
+ * 两种写法都算数：`import { App as AntdApp }`（file 主壳层的惯例）与
+ * 直接 `import { App }`（搬入的几个板块这么写）。前导断言防止把
+ * `SomeOtherApp.useApp()` 这种别的类的方法误认成 antd 的 App。
+ */
+const USE_APP_RE = /(?<![\w$])(?:Antd)?App\.useApp\(\)/;
+
 const files = sourceFiles();
 const parsed = files.map((f) => {
   const src = readFileSync(f, "utf8");
@@ -131,8 +135,20 @@ describe("antd 静态 API 的使用", () => {
     expect(files.length).toBeGreaterThanOrEqual(40);
     const withAntd = parsed.filter((p) => /from ["']antd["']/.test(p.noComments)).length;
     expect(withAntd).toBeGreaterThanOrEqual(25);
-    const withUseApp = parsed.filter((p) => /AntdApp\.useApp\(\)/.test(p.clean)).length;
+    const withUseApp = parsed.filter((p) => USE_APP_RE.test(p.clean)).length;
     expect(withUseApp).toBeGreaterThanOrEqual(30);
+  });
+
+  it("四个搬入期板块确实被扫进来了（解冻不是把门禁关掉）", () => {
+    // 解冻最容易出的岔子是"直接把 src/apps/xxx 从扫描范围里删掉"，
+    // 那样门禁会一直绿，但没人再看着那几个板块。这里钉住它们仍在扫描范围内，
+    // 且各自都真的走了 App.useApp()（不是"没被扫到"造成的零违规）。
+    for (const board of ["terminal", "worker", "mind", "aigen"]) {
+      const inBoard = parsed.filter((p) => p.file.includes(`/apps/${board}/`));
+      expect(inBoard.length).toBeGreaterThanOrEqual(5);
+      const usesUseApp = inBoard.filter((p) => USE_APP_RE.test(p.clean)).length;
+      expect(usesUseApp).toBeGreaterThanOrEqual(1);
+    }
   });
 
   it("不许从 antd 静态引入 message：提示条必须带主题", () => {
@@ -188,6 +204,66 @@ describe("antd 静态 API 的使用", () => {
     expect(src).toMatch(/function askConflictPolicy\([\s\S]*?modal: ModalApi/);
     expect(src).toMatch(/function placeBatch\([\s\S]*?modal: ModalApi/);
     expect(blankStrings(stripComments(src))).toMatch(/modal\.confirm\(/);
+  });
+
+  // ── 四个搬入期板块解冻后的形状钉子 ─────────────────────────────────────
+  // 上面几条规则只能证明"没写静态 API"，不能证明"用对了通道"：
+  // 一个组件完全可以什么都不提示（于是"零违规"但用户看不到反馈）。
+  // 所以下面几条把每个板块**实际用的那条通道**钉死：谁把它拆了，门禁就红。
+
+  it("terminal：关闭闸的 modal 由 DangerConfirmHost 注入，且注入不到位时拒绝关闭", () => {
+    // 关闭闸跑在 zustand store 里（非组件环境），拿不到 hook。
+    // 原来的兜底是静态 Modal.confirm —— 深色下白底黑字，而且会被写成
+    // `(api ?? Modal).confirm(...)` 这种"看不见的静态兜底"从而滑过门禁。
+    // 现在改成 fail-closed：问不到用户就不关，绝不静默放行。
+    const src = readFileSync(`${ROOT}/src/apps/terminal/utils/closeGuard.tsx`, "utf8");
+    expect(stripComments(src)).toMatch(/setCloseGuardModal\(api: ModalApi \| null\)/);
+    const clean = blankStrings(stripComments(src));
+    expect(clean).toMatch(/if \(!api\) \{[\s\S]*?resolve\(false\);[\s\S]*?return;/);
+    // 静态确认框不许存在（注释里提到不算）
+    expect(clean).not.toMatch(/\bModal\s*\.\s*confirm\b/);
+    expect(antdNamedImports(stripComments(src))).not.toContain("Modal");
+  });
+
+  it("terminal：注入点在 DangerConfirmHost 挂载时执行", () => {
+    const src = readFileSync(`${ROOT}/src/apps/terminal/components/DangerConfirm.tsx`, "utf8");
+    expect(stripComments(src)).toMatch(/setCloseGuardModal\(modal\)/);
+  });
+
+  it("worker：store 这类非组件代码走 messageBridge 注入的实例，不许摸静态 API", () => {
+    const src = readFileSync(`${ROOT}/src/apps/worker/messageBridge.ts`, "utf8");
+    // 桥本身只许持有类型，不许持有 antd 的静态实例
+    expect(antdNamedImports(stripComments(src))).toEqual([]);
+    expect(stripComments(src)).toMatch(/export function bindWorkerMessage\(/);
+    expect(stripComments(src)).toMatch(/export function wm\(\)/);
+    // 注入点：WorkerApp 挂载时把 App.useApp() 的实例交给 store
+    const app = readFileSync(`${ROOT}/src/apps/worker/WorkerApp.tsx`, "utf8");
+    expect(stripComments(app)).toMatch(/bindWorkerMessage\(/);
+  });
+
+  it("mind：提示与确认框都走 App.useApp() 的局部实例", () => {
+    const files = ["ExportDialog", "HistoryPanel", "SearchPanel", "PrintDialog"].map(
+      (n) => readFileSync(`${ROOT}/src/apps/mind/views/${n}.tsx`, "utf8"),
+    );
+    for (const src of files) {
+      expect(stripComments(src)).toMatch(/AntdApp\.useApp\(\)/);
+      expect(antdNamedImports(stripComments(src))).not.toContain("message");
+      expect(blankStrings(stripComments(src))).not.toMatch(/\.useMessage\(/);
+    }
+  });
+
+  it("aigen：提示通道的桥不许自己引入静态 antd API", () => {
+    // 桥（_shared/feedback.ts）原来兜底用静态 message / Modal.confirm，
+    // 那样"生产走主题、测试走静态"就会让静态那条路一直活着。
+    // 现在桥只认两种来源：context 实例、调用方 bind 进来的实例；
+    // 两者都没有时退到不抛异常的 inert 替身（提示缺席不该让业务流程崩掉）。
+    const src = readFileSync(`${ROOT}/src/apps/aigen/_shared/feedback.ts`, "utf8");
+    const names = antdNamedImports(stripComments(src));
+    expect(names).not.toContain("message");
+    expect(names).not.toContain("Modal");
+    expect(stripComments(src)).toMatch(/export function useFeedback\(\)/);
+    expect(stripComments(src)).toMatch(/export function bindFeedback\(/);
+    expect(stripComments(src)).toMatch(/export function getFeedback\(\)/);
   });
 
   // 判定函数自己的正反例：注释里那句"静态 Modal.confirm 走模块级默认配置"不能被算成违规
