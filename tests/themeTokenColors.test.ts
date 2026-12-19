@@ -10,12 +10,18 @@
  * 已经按 isDark 分支的地方（阅读器/预览器那些"深色编辑区/亮色纸面"的选择）不算违规；
  * ImageEditor 单独豁免 —— 它整个工作台是刻意固定的浅色调色板底，改成主题变量会让
  * 画布中性感消失，那是设计决定而不是漏改（要动它得连设计一起重看）。
+ *
+ * 2026-12-19 解冻：terminal / worker / mind 三个搬入期板块此前"豁免"（写的是
+ * "/apps/xxx/" 正斜杠匹配），在 Windows 上因 parentPath 反斜杠从未生效——等于
+ * 三块一直在被扫，而实际违规只剩 2 处（WorkerApp 的 CLI 兜底灰、ImportModal 的
+ * 说明文字灰），本轮修掉后不再需要豁免，门禁全站一个口径。
+ * 注意 mind 是恒定深色画布 + zm-* 变量体系，白色 alpha 写法不在禁用表内，无需特判。
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/+$/, "");
+const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\\/g, "/").replace(/\/+$/, "");
 
 const BANNED = [
   /color:\s*"#(?:888|999|777|666|555|444)"/,
@@ -28,22 +34,11 @@ const ALLOW_FILES = new Set<string>([]);
 
 function hits(): string[] {
   const out: string[] = [];
+  // Windows 的 parentPath 是反斜杠：不归一的话，路径比较与豁免判定全部静默失配
+  //（2026-12-19 解冻那轮的教训——豁免写的是 "/apps/terminal/"，在 Windows 上从未命中）。
   const files = readdirSync(`${ROOT}/src`, { withFileTypes: true, recursive: true })
     .filter((d) => d.isFile() && /\.(tsx|ts)$/.test(d.name))
-    .map((d) => `${d.parentPath}/${d.name}`)
-    // 终端板块（src/apps/terminal）是 2026-11-04 从 z-biz-tool-terminal 仓搬入的
-    // 冻结模块，它自带一套深色终端配色，个别字面量还没换成主题变量。
-    // 搬入期先豁免，等这轮重构收尾再逐处对齐。
-    // AI 任务看板（src/apps/worker）同理(2026-11-07 从 z-biz-tool-worker 搬入)，
-    // 看板/甘特控件有若干业务配色字面量，同为搬入期冻结、后续单独对齐。
-    // 思维导图（src/apps/mind）同理(2026-11-08 从 z-biz-tool-mind 搬入)，
-    // 自带一套 zm-* 主题变量（深浅两套导图配色），搬入期冻结、后续并入统一主题时再对齐。
-    .filter(
-      (p) =>
-        !p.includes("/apps/terminal/") &&
-        !p.includes("/apps/worker/") &&
-        !p.includes("/apps/mind/"),
-    );
+    .map((d) => `${d.parentPath}/${d.name}`.replace(/\\/g, "/"));
   for (const file of files) {
     // ROOT 没有结尾斜杠，slice 出来会带一个前导 "/" —— 不剥掉的话豁免清单永远对不上
     const rel = file.slice(ROOT.length).replace(/^\/+/, "");

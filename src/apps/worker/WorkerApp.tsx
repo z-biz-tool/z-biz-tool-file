@@ -980,7 +980,7 @@ function ImportLocalAgentModal(props: {
       ) : (
         <Space orientation="vertical" size={8} style={{ width: "100%" }}>
           {list.map((cli) => {
-            const meta = CLI_LABELS[cli.type] || { label: cli.type, color: "#666" };
+            const meta = CLI_LABELS[cli.type] || { label: cli.type, color: "default" };
             const imported = alreadyImported.has(cli.type);
             const checked = selected.has(cli.type);
             return (

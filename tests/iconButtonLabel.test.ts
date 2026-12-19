@@ -15,7 +15,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/+$/, "");
+const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\\/g, "/").replace(/\/+$/, "");
 
 function stripComments(s: string): string {
   const out = s.split("");
@@ -80,7 +80,10 @@ function textChild(src: string, close: number): boolean {
     inner = inner.replace(/\{[^{}]*\}/g, " ");
     if (inner === before) break;
   }
-  return /[一-鿿]|\p{L}{2,}|\d/.test(inner);
+  // u 标志必须带：没有它 \p{L} 不再是"Unicode 字母类"而退成字面量，拉丁文字的
+  // children（如终端的 SFTP 按钮）会被误判成纯图标 —— 这条误判在冻结期被豁免挡住，
+  // Windows 上豁免又因路径分隔符从未生效，两件事叠出来一个假违规。
+  return /[一-鿿]|\p{L}{2,}|\d/u.test(inner);
 }
 
 /** 图标唯一（没有可见文字）的按钮总数与被判违规的清单 */
@@ -89,11 +92,11 @@ function scanTsxs(dir = "src"): { total: number; bad: string[] } {
   let total = 0;
   const files = readdirSync(`${ROOT}/${dir}`, { withFileTypes: true, recursive: true })
     .filter((d) => d.isFile() && d.name.endsWith(".tsx"))
-    .map((d) => `${d.parentPath}/${d.name}`)
-    // 终端板块（src/apps/terminal）是 2026-11-04 从 z-biz-tool-terminal 仓整体搬入的
-    // 冻结模块，30 多个面板还没逐个过本仓的无障碍规范，先不纳入门禁。
-    // 补完那批 aria-label 后删掉这一行，下面的阈值会从 89 跳到 130。
-    .filter((p) => !p.includes("/apps/terminal/"));
+    // Windows 的 parentPath 是反斜杠：不归一，任何 "/apps/xxx/" 形状的路径判定都会静默失配。
+    .map((d) => `${d.parentPath}/${d.name}`.replace(/\\/g, "/"));
+  // terminal 板块（src/apps/terminal）2026-11-04 从 z-biz-tool-terminal 仓搬入时
+  // 曾整体豁免；2026-12-19 解冻（其实 Windows 上豁免从未生效，terminal 一直在被扫，
+  // 且扫描器修好 \p{L} 后全板块合规）—— 门禁全站一个口径。
   for (const file of files) {
     const src = stripComments(readFileSync(file, "utf8"));
     for (const m of src.matchAll(/<(?:Button|button)\b/g)) {
@@ -180,7 +183,10 @@ function scanTsxs(dir = "src"): { total: number; bad: string[] } {
 // 2026-12-07：本轮交互优化新增了 2 个纯图标按钮（批量 OCR 的「停止」之外，
 // 主要是各板块把裸 <a onClick> / <div onClick> 换成带 aria-label 的可聚焦按钮），
 // 阈值跟着实际扫描数走 —— 这条断言的作用是「扫描没失配」，不是「图标按钮不许变多」。
-const TOTAL_ICON_ONLY = 222;
+// 222 → 219：解冻 terminal 板块 + 修 textChild 的 \p{L} 缺 u 标志误判。
+// 豁免在 Windows 上从未生效（反斜杠路径），terminal 的 19 个按钮其实一直被扫进 222；
+// \p{L} 修复让 3 个带拉丁文字 children 的按钮（TerminalApp 的 SFTP 等）不再被算成纯图标。
+const TOTAL_ICON_ONLY = 219;
 
 describe("图标按钮的可及名称", () => {
   it("确实扫到了全站绝大多数 tsx 与足够多的图标按钮", () => {
@@ -221,6 +227,8 @@ describe("图标按钮的可及名称", () => {
       [`// <Button icon={<X />} /> 这样是不行的\nconst a = 1;`, false],
       // 有 children 但都是嵌套标签、没有文字 → 仍然是图标唯一，要名字
       [`<Button icon={<X />}><span /></Button>`, true],
+      // 拉丁文字也算名字（u 标志修复的回归钉：SFTP 之类的全大写英文按钮）
+      [`<Button icon={<FolderOpenOutlined />}>SFTP</Button>`, false],
     ] as const;
     for (const [code, expectBad] of cases) {
       const src = stripComments(code);

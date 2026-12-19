@@ -76,3 +76,31 @@ mind 板块从独立仓搬入后与 XMind / MindMaster 对表，差三件起步�
   浏览器模式下不可用。
 - 开始页模板画廊未在真机 Tauri 窗口里点过（内置浏览器视口本轮不可用），
   交互验证依赖门禁 + 类型 + 构建；首次真机打开如遇样式意外，先查 `--zm-*` 变量。
+
+---
+
+## 6. 追加：五处基线红门禁清零（2026-12-19 同日第二轮）
+
+上一节记录的"5 处失败为基线存量"全部还清，全量 941/941 首次全绿。
+根因不是一个板块欠账，而是**四个结构性门禁在 Windows 上全部静默失配**：
+
+- `readdirSync(recursive)` 的 `parentPath` 在 Windows 是反斜杠，而四个门禁的
+  路径判定全写的是 `/apps/xxx/` 正斜杠形状 —— themeTokenColors 的板块豁免、
+  iconButtonLabel 的 terminal 豁免从未命中；staticAntdApiContract 的
+  "板块确实被扫进来"拿到 0；dbThemeContract 的 `file === PALETTE` 调色板豁免
+  永不相等（图表预设色被当硬编码语义色误报）。统一修法：文件路径一律
+  `.replace(/\\/g, "/")` 归一后再比。
+- iconButtonLabel 还叠着第二个真 bug：`textChild` 的 `\p{L}{2,}` 缺 `u` 标志，
+  不再是 Unicode 字母类 —— 拉丁文字 children（TerminalApp 的 SFTP 按钮等
+  3 处）被误判成纯图标。补 `u` 标志 + 解析用例回归钉。
+- 按 2026-12-07 staticAntdApiContract 已把四板块解冻的既定方向，
+  themeTokenColors / iconButtonLabel 的板块豁免一并删除（豁免在 Windows
+  上从未生效，板块其实一直被扫，且修完扫描器后本就合规）——门禁全站一个口径。
+- 产品代码只动了 2 行：WorkerApp 的 CLI 兜底灰 `#666` → antd 预设 `default`；
+  ImportModal 说明文字 `#888` → `var(--ant-color-text-secondary)`。
+- `TOTAL_ICON_ONLY` 222 → 219（\p{L} 修复让 3 个带拉丁文字的按钮不再算纯图标；
+  terminal 的 19 个此前就在这 222 里）。
+
+教训收口：**"零违规"的门禁必须先自证扫描到了该扫的东西**。这四条各自的
+存在性守卫（钉数量 / 钉板块文件数）本可以更早暴露失配——钉值恰好是在
+失配状态下量出来的，守卫就成了失配的固化器。跨平台路径归一以后是硬规矩。

@@ -25,12 +25,14 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\\/g, "/");
 
 function sourceFiles(): string[] {
   return readdirSync(`${ROOT}/src`, { withFileTypes: true, recursive: true })
     .filter((d) => d.isFile() && /\.(ts|tsx)$/.test(d.name))
-    .map((d) => `${d.parentPath}/${d.name}`)
+    // Windows 的 parentPath 是反斜杠：不归一，`/apps/<board>/` 形状的板块判定全部静默失配
+    //（"四个搬入期板块确实被扫进来"那条会在 Windows 上拿到 0）。
+    .map((d) => `${d.parentPath}/${d.name}`.replace(/\\/g, "/"))
     // 测试文件自己 mock antd（vi.mock("antd", …)），那是测试替身不是产品代码：
     // 它要断言的正是"面板调用了提示条"，用静态 message 的 mock 反而最直接。
     // 产品代码（src 下非 *.test.* 的文件）一条静态引入都不许有。

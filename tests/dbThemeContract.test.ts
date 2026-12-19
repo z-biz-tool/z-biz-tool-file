@@ -15,7 +15,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/+$/, "");
+const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\\/g, "/").replace(/\/+$/, "");
 const DB = `${ROOT}/src/apps/db`;
 const PALETTE = `${DB}/report/ChartCard.tsx`;
 
@@ -46,7 +46,9 @@ function isPaletteRow(line: string) {
 function files(): string[] {
   return readdirSync(DB, { withFileTypes: true, recursive: true })
     .filter((d) => d.isFile() && /\.(tsx|ts)$/.test(d.name))
-    .map((d) => `${d.parentPath}/${d.name}`);
+    // Windows 的 parentPath 是反斜杠：不归一，`file === PALETTE` 永远不相等，
+    // CHART_COLORS 调色板豁免失效，图表预设色被当成硬编码语义色误报。
+    .map((d) => `${d.parentPath}/${d.name}`.replace(/\\/g, "/"));
 }
 
 function hits(): string[] {

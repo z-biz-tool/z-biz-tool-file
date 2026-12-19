@@ -462,7 +462,7 @@ export default function ImportModal({ open, onClose }: ImportModalProps) {
 
         {parsedServers.length > 0 && (
           <div>
-            <div style={{ marginBottom: 8, color: "#888", fontSize: 12 }}>
+            <div style={{ marginBottom: 8, color: "var(--ant-color-text-secondary)", fontSize: 12 }}>
               检测到 {parsedServers.length} 台服务器，已选择 {selectedCount} 台
             </div>
             <Table
