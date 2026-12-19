@@ -60,6 +60,12 @@
         "description": "EMMX Mind Map Document",
         "mimeType": "application/zip",
         "role": "Editor"
+      },
+      {
+        "ext": ["jpg", "jpeg", "png", "gif", "webp", "bmp"],
+        "name": "images",
+        "description": "Image (open in z-biz-tool viewer)",
+        "role": "Viewer"
       }
     ]
   }

@@ -50,6 +50,8 @@ mod terminal;
 mod trash;
 // 看图器的桌面集成：设为桌面壁纸 / 打印图片（Windows 官方通道，见模块头注释）。
 mod viewer_cmds;
+// 图片关联打开：双击 .jpg/.png… 进全屏看图器（通道与 mind_app::openfile 同款）。
+mod viewer_openfile;
 // 系统监控 / 清理 / 大文件 / 进程管理：从 z-biz-tool-sys 仓整体搬入，
 // 作为 file 的第五个板块（活动栏「系统」图标）。
 // 2026-11-06 起 sys 独立 app 废弃，能力只维护这一份。
@@ -174,6 +176,15 @@ pub fn run() {
                 let _ = window.show();
                 let _ = window.set_focus();
             }
+            // 裸图片路径先截给看图器队列（关联打开走这条）；剩下的深链交 cap-hub。
+            // 放在 cap-hub 之前：cap-hub 的 from_args 只认 zbiz://，图片路径它根本不收，
+            // 顺序其实无所谓，但"专道先走"读起来不容易误解成两条道都在抢同一批参数。
+            viewer_openfile::push(
+                app,
+                argv.iter()
+                    .filter(|a| !a.starts_with("zbiz://"))
+                    .cloned(),
+            );
             cap_hub::receiver::handle_second_instance(app, &argv);
         }))
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -189,6 +200,7 @@ pub fn run() {
         // plugin:notification|is_permission_granted —— capabilities 必须同时给
         // notification:default，否则启动即 ACL 拒绝、整屏「启动失败」。
         .plugin(tauri_plugin_notification::init())
+        .manage(viewer_openfile::Pending::default())
         .manage(WatcherState::default())
         .manage(aria2::Aria2State::default())
         .manage(archive::job::Jobs::default())
@@ -289,6 +301,7 @@ pub fn run() {
             doc_cmd::images_to_pdf,
             viewer_cmds::set_desktop_wallpaper,
             viewer_cmds::print_image,
+            viewer_openfile::viewer_take_pending,
             commands::diff_files,
             commands::quick_diff_dirs,
             commands::apply_diff_side,
@@ -794,6 +807,8 @@ pub fn run() {
             // 思维导图板块：Windows / Linux 双击 .emmx 时路径就在命令行里，
             // 趁前端开始渲染之前收进待开队列（macOS 走下面的 RunEvent::Opened）。
             mind_app::openfile::seed_from_args(app.handle());
+            // 看图器：双击图片（删掉旧看图器后的默认打开器）同一条 argv 路。
+            viewer_openfile::seed_from_args(app.handle());
             // AI 内容工厂板块（2026-11-19 搬入）：启动即从加密存储载入服务商配置，
             // 渲染进程不主动调用也能生成。配置损坏只告警、不阻止应用启动。
             if let Err(e) = app.state::<aigen_app::ai_client::AppState>().load_config() {
@@ -809,6 +824,14 @@ pub fn run() {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             if let tauri::RunEvent::Opened { urls } = &event {
                 mind_app::openfile::push(
+                    app,
+                    urls.iter()
+                        .filter_map(|u| u.to_file_path().ok())
+                        .map(|p| p.to_string_lossy().to_string()),
+                );
+                // macOS 的 Opened 不分家：图片路径交给看图器队列，文档路径归 mind，
+                // 两边各自按扩展名挑，互不干扰。
+                viewer_openfile::push(
                     app,
                     urls.iter()
                         .filter_map(|u| u.to_file_path().ok())

@@ -36,3 +36,25 @@ export function openViewerWith(
   useViewerStore.getState().openViewer(items, idx, afterDelete);
   return true;
 }
+
+/**
+ * 关联打开（资源管理器双击图片 / 命令行参数）用：以"图片所在目录的同类图片"
+ * 为翻页集合打开看图器。目录列表现取现用，不动主列表的当前目录——
+ * 用户可能正在别的目录里干活，双击一张图不该把他的文件列表拽走。
+ */
+export async function openViewerAtPath(path: string): Promise<boolean> {
+  const invoke = (await import("@tauri-apps/api/core")).invoke;
+  const norm = path.replace(/\\/g, "/");
+  const cut = norm.lastIndexOf("/");
+  if (cut <= 0) return false;
+  const parent = norm.slice(0, cut);
+  const base = norm.slice(cut + 1);
+  const files = await invoke<{ path: string; name: string; is_dir: boolean; size?: number }[]>(
+    "list_directory",
+    { path: parent }
+  );
+  // 用列表里那条目自己的 path 开（大小写/分隔符以文件系统返回为准，别拿拼接串去碰运气）
+  const target = files.find((f) => !f.is_dir && f.name.toLowerCase() === base.toLowerCase());
+  if (!target) return false;
+  return openViewerWith(imageEntriesFromFiles(files), target.path);
+}

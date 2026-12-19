@@ -87,7 +87,7 @@ import { resolveHomeDir, homeDirSync } from "./utils/homeDir";
 import { batchToast, placeBatch } from "./utils/conflictChoice";
 import { syncDirIndex } from "./services/indexService";
 import { lastExtension, openRejectText, resolveOpen, resolveRenameTarget } from "./utils/openBehavior";
-import { imageEntriesFromFiles, openViewerWith } from "./utils/viewerOpen";
+import { imageEntriesFromFiles, openViewerAtPath, openViewerWith } from "./utils/viewerOpen";
 import { getFileType } from "./stores/fileStore";
 import { useViewerStore } from "./stores/viewerStore";
 import type { HashTarget } from "./utils/batchHash";
@@ -878,6 +878,30 @@ function AppShellInner() {
     });
     return stop;
   }, [message]);
+
+  // 图片关联打开（资源管理器双击 .jpg/.png… / 命令行参数）：Rust 的
+  // viewer_openfile 队列 → 这里取走即清空 → 全屏看图器（同目录同类图片为翻页集合）。
+  // 两条触发与 mind 的 open_take_pending 同款：冷启动 take 一次兜住"启动参数带图"，
+  // 之后收到 viewer-open-path 信号再取。浏览器模式没有这条命令，catch 里静默。
+  useEffect(() => {
+    const takeAndOpen = async () => {
+      try {
+        const pending = await invoke<string[]>("viewer_take_pending");
+        for (const p of pending) {
+          // 多张时开第一张即止：它们多半同目录，看图器里 ←/→ 就是其余的。
+          if (await openViewerAtPath(p)) break;
+        }
+      } catch {
+        // 浏览器模式 / 未注册状态：这条通道不存在，安静跳过
+      }
+    };
+    void takeAndOpen();
+    let stop = () => {};
+    void listen("viewer-open-path", () => void takeAndOpen()).then((un) => {
+      stop = un;
+    });
+    return () => stop();
+  }, []);
 
   // 初始化：定位到当前登录用户的主目录（跨平台解析，不硬编码）
   useEffect(() => {

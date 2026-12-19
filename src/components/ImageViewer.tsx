@@ -27,6 +27,7 @@ import {
   LeftOutlined,
   PauseCircleOutlined,
   CaretRightOutlined,
+  CopyOutlined,
   PrinterOutlined,
   RedoOutlined,
   RightOutlined,
@@ -457,6 +458,33 @@ export default function ImageViewer({ open: openProp }: ImageViewerProps) {
       .catch((err) => message.error(`打印失败：${errorText(err)}`));
   }, [current, message]);
 
+  // ---------- 复制图片（时光看图右键菜单的最后一项） ----------
+  // 走 web 剪贴板（WebView2 是 Chromium，async clipboard 写图片直接可用）：
+  // asset 协议取字节 → 解码 → 画到画布统一转成 PNG → ClipboardItem 写入。
+  // 不走 clipboard 插件：它的 writeImage 要的是解码后的 RGBA 裸数据，
+  // 还得自带宽高，而画布转 PNG 这一步本来就省不掉。
+  const handleCopyImage = useCallback(async () => {
+    if (!current) return;
+    try {
+      const res = await fetch(convertFileSrc(current.path));
+      if (!res.ok) throw new Error(`读取失败（${res.status}）`);
+      const bmp = await createImageBitmap(await res.blob());
+      const canvas = document.createElement("canvas");
+      canvas.width = bmp.width;
+      canvas.height = bmp.height;
+      canvas.getContext("2d")?.drawImage(bmp, 0, 0);
+      bmp.close();
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/png")
+      );
+      if (!blob) throw new Error("PNG 编码失败");
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      message.success("已复制图片到剪贴板");
+    } catch (err) {
+      message.error(`复制失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [current, message]);
+
   /** 当前看图器里的整列图片合成一份 PDF（保存对话框选落点） */
   const handleExportPdf = useCallback(async () => {
     if (!current) return;
@@ -873,6 +901,11 @@ export default function ImageViewer({ open: openProp }: ImageViewerProps) {
             title="设为桌面壁纸"
             icon={<DesktopOutlined />}
             onClick={handleSetWallpaper}
+          />
+          <ViewerToolButton
+            title="复制图片到剪贴板"
+            icon={<CopyOutlined />}
+            onClick={() => void handleCopyImage()}
           />
           <ViewerToolButton title="打印" icon={<PrinterOutlined />} onClick={handlePrint} />
           <ViewerToolButton
