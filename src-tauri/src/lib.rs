@@ -48,6 +48,8 @@ mod tags;
 // 避免和本仓已有的 commands / ai / ... 撞名。见 src/terminal/mod.rs。
 mod terminal;
 mod trash;
+// 看图器的桌面集成：设为桌面壁纸 / 打印图片（Windows 官方通道，见模块头注释）。
+mod viewer_cmds;
 // 系统监控 / 清理 / 大文件 / 进程管理：从 z-biz-tool-sys 仓整体搬入，
 // 作为 file 的第五个板块（活动栏「系统」图标）。
 // 2026-11-06 起 sys 独立 app 废弃，能力只维护这一份。
@@ -284,6 +286,9 @@ pub fn run() {
             doc_cmd::extract_pdf_images,
             doc_cmd::watermark_pdf,
             doc_cmd::compress_pdf,
+            doc_cmd::images_to_pdf,
+            viewer_cmds::set_desktop_wallpaper,
+            viewer_cmds::print_image,
             commands::diff_files,
             commands::quick_diff_dirs,
             commands::apply_diff_side,

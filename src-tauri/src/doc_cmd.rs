@@ -25,6 +25,33 @@
 use crate::path_guard;
 use cap_doc::{CompressReport, EpubBook, ExtractReport, PdfMeta, PdfPageInfo};
 
+// ───────────────────────── 图片 → PDF（看图器导出） ─────────────────────────
+
+/// 图片列表合成一份 PDF（每图一页）。JPEG 直嵌零损失，其余格式重编码 JPEG。
+#[tauri::command]
+pub async fn images_to_pdf(
+    input_paths: Vec<String>,
+    output_path: String,
+) -> Result<u32, String> {
+    tauri::async_runtime::spawn_blocking(move || images_to_pdf_checked(input_paths, output_path))
+        .await
+        .map_err(|e| format!("导出任务中断: {}", e))?
+}
+
+/// 同步版本：逐张过读守卫 → 输出过写守卫 → 调 cap-doc。
+pub fn images_to_pdf_checked(
+    input_paths: Vec<String>,
+    output_path: String,
+) -> Result<u32, String> {
+    // 与 merge_pdfs 同一条策略链：输入逐个过读守卫，输出过写守卫。
+    // 空列表由 cap-doc 报「至少需要一张图片」，措辞不在这里漂移。
+    for path in &input_paths {
+        path_guard::readable(path)?;
+    }
+    path_guard::writable(&output_path)?;
+    cap_doc::images_to_pdf_blocking(&input_paths, &output_path, 92)
+}
+
 // ───────────────────────── PDF · 只读 ─────────────────────────
 
 #[tauri::command]

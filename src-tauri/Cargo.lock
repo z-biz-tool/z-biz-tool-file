@@ -10183,6 +10183,7 @@ dependencies = [
  "ureq 2.12.1",
  "uuid",
  "walkdir",
+ "windows-sys 0.61.2",
  "wiremock",
  "xz2",
  "zip 2.6.1",

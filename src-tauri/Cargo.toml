@@ -206,6 +206,16 @@ zip_aigen = { package = "zip", version = "2", default-features = false, features
 # vendored 让 openssl-sys 自己编一份
 ssh2 = { version = "0.9", features = ["vendored-openssl"] }
 
+# 壁纸/打印走系统官方通道：SystemParametersInfoW + 注册表 + ShellExecuteExW。
+# 只在 Windows 目标编译；viewer_cmds.rs 里非 Windows 实现返回明确错误。
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Shell",
+  "Win32_System_Registry",
+] }
+
 # OCR 的 CoreML 加速只在 macOS ARM 可用（ort-sys 只提供 aarch64 的 xcframework）。
 # 放在 aarch64 专属段，避免污染 Linux/Windows/macOS-Intel 的 feature set。
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
