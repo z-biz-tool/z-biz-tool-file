@@ -58,6 +58,12 @@ interface UiState {
    */
   zen: boolean;
   setZen: (v: boolean) => void;
+  /**
+   * Zen 的聚焦档：开着时，唯一选中主题的子树全亮，其余压暗；焦点换人时画布竖直
+   * 打字机式居中。只在 zen 生效——离开免打扰它自动失效但开关保留，再进 Zen 不用重开。
+   */
+  zenFocus: boolean;
+  setZenFocus: (v: boolean) => void;
   setProjection: (p: Projection) => void;
   setZoom: (z: number) => void;
   stepZoom: (dir: 1 | -1) => void;
@@ -122,6 +128,7 @@ export const useUi = create<UiState>((set, get) => ({
   startPage: true,
   sidebar: true,
   zen: false,
+  zenFocus: false,
   fitNonce: 0,
 
   setProjection: (projection) => set({ projection, startPage: false }),
@@ -170,5 +177,6 @@ export const useUi = create<UiState>((set, get) => ({
   setActiveMatch: (activeMatch) => set({ activeMatch }),
   setStartPage: (startPage) => set({ startPage }),
   setZen: (zen) => set({ zen }),
+  setZenFocus: (zenFocus) => set({ zenFocus }),
   toggleSidebar: () => set((s) => ({ sidebar: !s.sidebar })),
 }));

@@ -144,6 +144,7 @@ function Shell() {
   const startPage = useUi((s) => s.startPage);
   const setStartPage = useUi((s) => s.setStartPage);
   const zen = useUi((s) => s.zen);
+  const zenFocus = useUi((s) => s.zenFocus);
   const dialog = useUi((s) => s.dialog);
   const openDialog = useUi((s) => s.openDialog);
   const closeDialog = useUi((s) => s.closeDialog);
@@ -718,6 +719,9 @@ function Shell() {
       case "view-zen":
         if (hasDoc) useUi.getState().setZen(!useUi.getState().zen);
         return;
+      case "view-zen-focus":
+        if (hasDoc) useUi.getState().setZenFocus(!useUi.getState().zenFocus);
+        return;
       case "view-zoom-out":
         stepZoom(-1);
         return;
@@ -748,8 +752,9 @@ function Shell() {
       sidebar,
       theme: mode,
       zen,
+      zenFocus,
     }),
-    [hasDoc, undoDepth, redoDepth, projection, sidebar, mode, zen, shortcutCustom]
+    [hasDoc, undoDepth, redoDepth, projection, sidebar, mode, zen, zenFocus, shortcutCustom]
   );
   // 菜单只装一次，但要拿到"此刻"的状态与"此刻"的动作，所以两处都走 ref。
   const menuStateRef = useRef(menuState);
@@ -966,6 +971,15 @@ function Shell() {
           title={shortcutLabel("zen")}
         >
           免打扰
+        </Button>
+        <Button
+          size="small"
+          disabled={!zen || !hasDoc}
+          type={zenFocus ? "primary" : "default"}
+          onClick={() => useUi.getState().setZenFocus(!useUi.getState().zenFocus)}
+          title="只点亮选中主题所在的枝，其余压暗；焦点换人时画布自动竖直居中"
+        >
+          聚焦
         </Button>
       </ToolGroup>
 

@@ -38,6 +38,7 @@ export interface MenuState {
   sidebar: boolean;
   theme: ThemeMode;
   zen: boolean;
+  zenFocus: boolean;
 }
 
 /** 交给系统的预定义项（没有 Quit：见上面那段注释）。 */
@@ -84,7 +85,7 @@ const sub = (id: string, text: string, children: SpecLeaf[]): SpecLeaf => ({
  * enabled / checked / text，这样 syncAppMenu 只需要改属性、不需要重排菜单。
  */
 export function menuSpec(state: MenuState): SpecMenu[] {
-  const { mac, hasDoc, undoDepth, redoDepth, projection, sidebar, theme, zen } = state;
+  const { mac, hasDoc, undoDepth, redoDepth, projection, sidebar, theme, zen, zenFocus } = state;
   // Windows 的菜单标签里 \t 之后的部分会右对齐成快捷键列；mac 的标题没有这个约定，用空格。
   const chord = (text: string, cmd: ShortcutCommand): string =>
     `${text}${mac ? "  " : "\t"}${shortcutLabel(cmd, mac)}`;
@@ -120,6 +121,7 @@ export function menuSpec(state: MenuState): SpecMenu[] {
     sep,
     check("view-sidebar", "侧栏", sidebar, hasDoc),
     check("view-zen", chord("Zen 免打扰模式", "zen"), zen, hasDoc),
+    check("view-zen-focus", "聚焦当前枝", zenFocus, hasDoc && zen),
     sep,
     item("view-zoom-out", "缩小", hasDoc),
     item("view-zoom-in", "放大", hasDoc),

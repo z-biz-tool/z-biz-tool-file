@@ -152,12 +152,16 @@ export function pdfPagesOf(page: Page, opts: ExportOptions = {}): PdfPage[] {
   const s = Math.min((paper.width - margin * 2) / paint.width, (paper.height - margin * 2) / paint.height, 1.6);
   const fx = (v: number) => round2(margin + (v - paint.minX) * s);
   const fy = (v: number) => round2(margin + (v - paint.minY) * s);
+  // 聚焦压暗的查找表（判定在 paintPage 一处，见 RenderOptions.focus）。
+  const dimOf = new Map(paint.boxes.map((b) => [b.id, Boolean(b.dim)]));
 
   const ops: PdfOp[] = [{ k: "rect", x: 0, y: 0, w: paper.width, h: paper.height, fill: "#ffffff" }];
   for (const c of paint.connectors) {
-    ops.push({ k: "path", d: transformPath(c.d, fx, fy), stroke: "#9aa0a6", lineWidth: 1 });
+    // 纸面没有 opacity 通道（pdf.ts 的 ops 只吃实色），压暗 = 往纸色洗，视觉等价。
+    const stroke = dimOf.get(c.toId) ? "#e3e6ea" : "#9aa0a6";
+    ops.push({ k: "path", d: transformPath(c.d, fx, fy), stroke, lineWidth: 1 });
     if (c.head)
-      ops.push({ k: "path", d: transformPath(c.head, fx, fy), stroke: "#9aa0a6", lineWidth: 1 });
+      ops.push({ k: "path", d: transformPath(c.head, fx, fy), stroke, lineWidth: 1 });
   }
   for (const b of paint.boxes) {
     ops.push({
@@ -167,20 +171,44 @@ export function pdfPagesOf(page: Page, opts: ExportOptions = {}): PdfPage[] {
       w: round2(b.w * s),
       h: round2(b.h * s),
       r: round2(b.rounding * s),
-      fill: b.fill,
-      stroke: b.line,
+      fill: b.dim ? washToPaper(b.fill) : b.fill,
+      stroke: b.dim ? washToPaper(b.line) : b.line,
       lineWidth: b.lineWidth,
     });
     const size = Math.max(5, b.fontSize * s);
     const lh = size * 1.35;
     const startY = fy(b.y + b.h / 2 - ((b.lines.length - 1) * b.fontSize * 1.35 * s) / 2) + size * 0.35;
     b.lines.forEach((line, ix) => {
-      ops.push({ k: "text", x: fx(b.x + b.w / 2), y: startY + ix * lh, size, color: b.textColor, text: line, anchor: "middle" });
+      ops.push({
+        k: "text",
+        x: fx(b.x + b.w / 2),
+        y: startY + ix * lh,
+        size,
+        color: b.dim ? washToPaper(b.textColor) : b.textColor,
+        text: line,
+        anchor: "middle",
+      });
     });
   }
   const pages: PdfPage[] = [{ width: paper.width, height: paper.height, ops }];
   if (opts.withOutline !== false) pages.push(outlinePdfPage(page, paper));
   return pages;
+}
+
+/**
+ * 聚焦压暗的颜色在纸面上的等价：向纸色（白）混 85%。
+ * pdf.ts 的 ops 只有实色没有 alpha，洗色是不引 ExtGState 的最小实现；
+ * hex 之外的颜色（不该出现，防御到底）原样返回，宁可压暗失效不可画错。
+ */
+function washToPaper(hex: string): string {
+  const m = /^#([0-9a-fA-F]{6})$/.exec(hex);
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const ch = (v: number) => Math.round(v + (255 - v) * 0.85);
+  const r = ch((n >> 16) & 255);
+  const g = ch((n >> 8) & 255);
+  const b = ch(n & 255);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
 }
 
 function outlinePdfPage(page: Page, paper: { width: number; height: number }): PdfPage {

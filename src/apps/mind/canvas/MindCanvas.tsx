@@ -291,6 +291,8 @@ export function MindCanvas({ page }: MindCanvasProps) {
   // 关系线"打开时自动展开"的揭示表：只影响绘制，模型不动（uiStore 的注释里有来龙去脉）。
   const reveal = useUi((s) => s.revealByPage[page.id]);
   const aiBusy = useUi((s) => s.aiBusy);
+  const zen = useUi((s) => s.zen);
+  const zenFocus = useUi((s) => s.zenFocus);
   const selection = useDoc((s) => s.selection);
   const editingId = useDoc((s) => s.editingId);
   const dragButton = useSettings((s) => s.settings.general.canvasDragButton);
@@ -324,6 +326,12 @@ export function MindCanvas({ page }: MindCanvasProps) {
   // 框宽模式不在 page 里（它是应用级设置），所以换模式也得重算，否则开关只在下一次编辑时才生效。
   // media（AI 生图字节）随文档走：主题挂图渲染需要它，缺了只是图不画。
   const media = useMemo(() => activeDoc(useDoc.getState())?.media ?? {}, [page]);
+  const picked = useMemo(
+    () => selection.filter((id) => Boolean(page.shapes[id])),
+    [selection, page]
+  );
+  // Zen 聚焦档：唯一选中主题的子树全亮其余压暗。多选不聚焦——"聚焦"的语义是单枝。
+  const dimTopic = zen && zenFocus && picked.length === 1 ? picked[0] : undefined;
   const paint = useMemo(
     () =>
       paintPage(page, {
@@ -333,16 +341,15 @@ export function MindCanvas({ page }: MindCanvasProps) {
         palette,
         reveal,
         media,
+        focus: dimTopic,
       }),
-    [page, displayLevels, topicWidthMode, liveBranch, palette, reveal, media]
+    [page, displayLevels, topicWidthMode, liveBranch, palette, reveal, media, dimTopic]
   );
   const lineOf = useMemo(() => new Map(paint.boxes.map((b) => [b.id, b.line])), [paint]);
+  // 聚焦压暗的查找表：连线跟它指向的主题暗，关系线跟两端暗（与 renderSvg 同一份判定）。
+  const dimByTopic = useMemo(() => new Map(paint.boxes.map((b) => [b.id, Boolean(b.dim)])), [paint]);
   const axis = paint.layout.axis;
   const grid = paint.layout.grid;
-  const picked = useMemo(
-    () => selection.filter((id) => Boolean(page.shapes[id])),
-    [selection, page]
-  );
   const pickedSet = useMemo(() => new Set(picked), [picked]);
   const editBox = useMemo(
     () => (editingId ? paint.boxes.find((b) => b.id === editingId) : undefined),
@@ -378,6 +385,19 @@ export function MindCanvas({ page }: MindCanvasProps) {
       y: s.h / 2 - (p.minY + p.height / 2) * z,
     });
   }, [size.w, size.h, page.id]);
+
+  // Zen 聚焦档的打字机滚动：焦点主题换人时把它竖直居中。水平不动——横跳比竖移晃眼得多；
+  // 用户手动拖过 pan 也没关系，下一次换焦点仍然拉回来，这正是"打字机"该有的固执。
+  useEffect(() => {
+    if (!(zen && zenFocus)) return;
+    const id = picked.length === 1 ? picked[0] : null;
+    if (!id) return;
+    const b = paint.boxes.find((x) => x.id === id);
+    if (!b) return;
+    const { pan: p, size: s, zoom: z } = live.current;
+    const targetY = s.h / 2 - (b.y + b.h / 2) * z;
+    if (Math.abs(targetY - p.y) > 1) setPan({ x: p.x, y: targetY });
+  }, [zen, zenFocus, picked, paint, setPan]);
 
   // ------------------------------------------------------------ 缩放
   // ctrl+wheel 自己算完 pan，其它来源（工具栏、步进按钮）改 zoom 时也要按住
@@ -1211,7 +1231,7 @@ export function MindCanvas({ page }: MindCanvasProps) {
           )}
           <g fill="none" strokeLinecap="round">
             {paint.connectors.map((c) => (
-              <g key={c.id}>
+              <g key={c.id} opacity={dimByTopic.get(c.toId) ? 0.15 : undefined}>
                 <path d={c.d} stroke={lineOf.get(c.toId) ?? DEFAULTS.lineColor} strokeWidth={1.6} />
                 {c.head ? (
                   <path d={c.head} stroke={lineOf.get(c.toId) ?? DEFAULTS.lineColor} strokeWidth={1.6} />
@@ -1240,6 +1260,7 @@ export function MindCanvas({ page }: MindCanvasProps) {
             <g
               key={b.id}
               style={{ cursor: "pointer" }}
+              opacity={b.dim ? 0.15 : undefined}
               onPointerDown={(e) => onTopicPointerDown(e, b.id)}
               onDoubleClick={() => onTopicDoubleClick(b.id)}
             >
@@ -1366,7 +1387,11 @@ export function MindCanvas({ page }: MindCanvasProps) {
           {/* 关系线压在主题之上（几何来自 paint.rels，与导出同源）：
               它常要从别的主题身上跨过去，画在框底下等于没画 */}
           {paint.rels.map((r) => (
-            <g key={`rel-${r.id}`} pointerEvents="none">
+            <g
+              key={`rel-${r.id}`}
+              pointerEvents="none"
+              opacity={dimByTopic.get(r.fromId) || dimByTopic.get(r.toId) ? 0.15 : undefined}
+            >
               <path
                 d={r.d}
                 stroke={r.line}

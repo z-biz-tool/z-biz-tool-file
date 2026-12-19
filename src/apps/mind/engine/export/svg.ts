@@ -54,6 +54,12 @@ export interface RenderOptions {
    * 模型不动 —— 画布与 SVG / PNG / PDF / 打印读同一份 opts，所见即所得不破。
    */
   reveal?: string[];
+  /**
+   * 聚焦的主题 id（Zen 免打扰的聚焦档）：它的子树全亮，其余压暗。判定在 paintPage
+   * 一处做出并落到 ShapePaint.dim，四条介质（画布/SVG/PNG/矢量PDF）各自表达低强调，
+   * 谁都不许自己算"哪些该暗"—— 那是绕过 paint 的第二条判定路径（P-2）。
+   */
+  focus?: string;
 }
 
 export interface ShapePaint {
@@ -85,6 +91,12 @@ export interface ShapePaint {
    * 渲染层用 dataUrlOf(name) 解出字节画 <image>；null = 没有图。
    */
   image?: string;
+  /**
+   * 聚焦压暗（Zen 免打扰的聚焦档）：true = 不在聚焦子树里，渲染层按介质给低强调
+   * （SVG/画布 opacity、矢量 PDF 往纸色洗）。压暗的形状还在原位：命中测试、右键、
+   * 拖拽都不丢 —— 这是它与 only（下钻，直接不画）的本质区别。
+   */
+  dim?: boolean;
 }
 
 export interface Paint {
@@ -113,6 +125,11 @@ export function paintPage(page: Page, opts: RenderOptions = {}): Paint {
   // 揭示只活在这份派生页里：徽标数、盒子、关系线全部跟着它走，原始 page 一个字节都不碰。
   if (opts.reveal?.length) page = revealCollapsed(page, opts.reveal);
   const palette = opts.palette ?? defaultPalette();
+  // 聚焦子树 = focus 的后代闭包；hiddenCount 数的是同一份 descendants（P-1：一份数据一个答案）。
+  const focusSet =
+    opts.focus && page.shapes[opts.focus]
+      ? new Set<string>([opts.focus, ...descendants(page, opts.focus)])
+      : null;
   const layout = computeLayout(page, {
     displayLevel: opts.displayLevel ?? 9,
     only: opts.only,
@@ -155,6 +172,7 @@ export function paintPage(page: Page, opts: RenderOptions = {}): Paint {
         s.extras.image && opts.media && opts.media[s.extras.image.relId]
           ? s.extras.image.relId
           : undefined,
+      dim: focusSet ? !focusSet.has(id) : undefined,
     });
   }
   const pad = opts.padding ?? 40;
@@ -262,6 +280,8 @@ export function buildSvg(page: Page, opts: RenderOptions = {}): string {
 export function renderSvg(p: Paint, view: SvgView = fullView(p)): string {
   const s = view.scale ?? 1;
   const out: string[] = [];
+  // 聚焦压暗的查找表：连线跟着它指向的主题暗，关系线跟着两端都暗。
+  const dimOf = new Map(p.boxes.map((b) => [b.id, Boolean(b.dim)]));
   out.push(`<?xml version="1.0" encoding="UTF-8" standalone="no"?>`);
   out.push(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${round(view.w * s)}" height="${round(view.h * s)}" ` +
@@ -281,8 +301,9 @@ export function renderSvg(p: Paint, view: SvgView = fullView(p)): string {
   out.push(`<g fill="none" stroke-linecap="round">`);
   for (const c of p.connectors) {
     const stroke = strokeOf(p, c);
-    out.push(`<path d="${esc(c.d)}" stroke="${stroke}" stroke-width="1.6"/>`);
-    if (c.head) out.push(`<path d="${esc(c.head)}" stroke="${stroke}" stroke-width="1.6"/>`);
+    const op = dimOf.get(c.toId) ? ` opacity="0.15"` : "";
+    out.push(`<path d="${esc(c.d)}" stroke="${stroke}" stroke-width="1.6"${op}/>`);
+    if (c.head) out.push(`<path d="${esc(c.head)}" stroke="${stroke}" stroke-width="1.6"${op}/>`);
   }
   // 主轴与连线同一个 <g>：线帽、无填充这些公共属性只写一次，屏上与导出也就少一处能错开
   if (p.layout.axis) {
@@ -303,6 +324,8 @@ export function renderSvg(p: Paint, view: SvgView = fullView(p)): string {
   out.push(`</g>`);
   for (const b of p.boxes) {
     const rx = Math.min(b.rounding, b.w / 2, b.h / 2);
+    // 聚焦压暗：整只盒子（框 + 图 + 文字 + 角标 + 标签条）一个 <g> 罩住，低强调一处写。
+    out.push(b.dim ? `<g opacity="0.15">` : "");
     out.push(
       `<rect x="${round(b.x)}" y="${round(b.y)}" width="${round(b.w)}" height="${round(b.h)}" rx="${round(rx)}" ` +
         `fill="${b.fill}" stroke="${b.line}" stroke-width="${b.lineWidth}"/>`
@@ -346,6 +369,7 @@ export function renderSvg(p: Paint, view: SvgView = fullView(p)): string {
           `font-size="${round(b.fontSize * 0.68)}" text-anchor="middle" fill="${b.textColor}">${esc(c.text)}</text>`
       );
     }
+    out.push(b.dim ? "</g>" : "");
   }
   // 大括号压在主题之上：它是"盖在分支外面"的一层，画在框底下就等于没画。
   // 标注泡本身走 boxes 那条路（可点、可改字），这里只剩它的引导线。
@@ -362,14 +386,15 @@ export function renderSvg(p: Paint, view: SvgView = fullView(p)): string {
   // 关系线压在主题之上：它本来就常从别的主题身上跨过去，画在框底下等于没画
   // （第一版就是这样，DOM 里数得出那条 path，屏幕上却一个字都没露）。
   for (const r of p.rels) {
+    const op = dimOf.get(r.fromId) || dimOf.get(r.toId) ? ` opacity="0.15"` : "";
     out.push(
       `<path d="${esc(r.d)}" stroke="${r.line}" stroke-width="${round(r.lineWidth)}"${
         r.dash ? ` stroke-dasharray="${r.dash}"` : ""
-      } fill="none"/>`
+      } fill="none"${op}/>`
     );
     if (r.text) {
       out.push(
-        `<text x="${round(r.lx)}" y="${round(r.ly)}" font-size="${round(r.fontSize)}" text-anchor="middle" fill="${r.line}">${esc(r.text)}</text>`
+        `<text x="${round(r.lx)}" y="${round(r.ly)}" font-size="${round(r.fontSize)}" text-anchor="middle" fill="${r.line}"${op}>${esc(r.text)}</text>`
       );
     }
   }
