@@ -279,8 +279,17 @@ pub fn library_remove_scan_dir(dir: String) -> Result<(), String> {
 }
 
 /// 扫描媒体库（图片/视频/音频）
+///
+/// 同步体单列成 `_blocking`（与 library_scan_books 同一理由）：全量扫一个
+/// 几千张图的目录要读每一张的文件头，直接挂在命令上会把 IPC 线程占满。
 #[tauri::command]
-pub fn library_scan_media() -> Result<LibraryStats, String> {
+pub async fn library_scan_media() -> Result<LibraryStats, String> {
+    tauri::async_runtime::spawn_blocking(library_scan_media_blocking)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+pub fn library_scan_media_blocking() -> Result<LibraryStats, String> {
     let mut db = LibraryDb::load();
     let now = Utc::now().timestamp();
 
@@ -331,6 +340,19 @@ pub fn library_scan_media() -> Result<LibraryStats, String> {
                     }
                     _ => (None, None, None),
                 };
+
+                // 已在库里的条目：只刷新会变的事实（体积/时间/尺寸），用户编辑过的
+                // 标签/评分/收藏/描述一律保留 —— 与 library_scan_books 同一口径，
+                // 重扫不能把人工录入的东西整条冲掉（此前每次扫描都是全量覆盖）。
+                if let Some(existing) = db.media.get_mut(&id) {
+                    existing.size = size;
+                    existing.modified = modified;
+                    existing.indexed_at = now;
+                    existing.width = width;
+                    existing.height = height;
+                    existing.duration_sec = duration_sec;
+                    continue;
+                }
 
                 let item = MediaItem {
                     id: id.clone(),
