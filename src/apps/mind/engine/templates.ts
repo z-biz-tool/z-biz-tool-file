@@ -7,9 +7,11 @@
  * 缩略图是 layout 引擎外的简笔 SVG（templatePreviewSvg），纯字符串，
  * 不引布局引擎 —— 开始页挂十张卡不该把布局计算跑一遍。
  */
-import type { DocumentModel, LayoutCode } from "../types/model.ts";
+import type { DocumentModel, LayoutCode, Page } from "../types/model.ts";
+import { plainText } from "../types/model.ts";
 import { createDocument } from "../model/factory.ts";
 import { insertOutline, parseOutline } from "./outline.ts";
+import { updateText } from "./tree.ts";
 
 export interface MindTemplate {
   /** 稳定 id，卡片 key 与测试锚点用。 */
@@ -191,9 +193,88 @@ export const TEMPLATES: MindTemplate[] = [
 /** 由模板建文档：与「Markdown 导入」同一条 insertOutline 解析路，见文件头注释。 */
 export function buildTemplateDoc(t: MindTemplate): DocumentModel {
   const doc = createDocument(t.title, t.layout);
-  const page = doc.pages[0];
+  let page = doc.pages[0];
+  // createDocument 只把标题落在 Page.name 上，根主题文字是 factory 默认值——
+  // 「SWOT 分析」模板开出来根节点却写着"中心主题"，模板名就成了摆设。
+  // 模板标题既当页名也当根文字，pageToTemplate 读根文字往返才对得上。
+  page = updateText(page, page.rootId, t.title);
   const r = insertOutline(page, page.rootId, t.outline, "appendChildren", true);
   return { ...doc, pages: [r.page] };
+}
+
+/** 用户自己存的模板（"我的模板"）：形状与内置一致，多一个落库时间供排序与展示。 */
+export interface UserTemplate extends MindTemplate {
+  createdAt: number;
+}
+
+/**
+ * 当前页 → 模板（「存为模板」那条路）。
+ *
+ * 大纲用整树直走而不是 outlineRows / toMarkdown：那两个走"大纲行"，折叠的分支不出行，
+ * 存模板时折叠内容会被静默丢掉 —— 用户存的是"这份文档长什么样"，不该受当下视图影响。
+ * 浮动主题不入模板：模板是结构起步，浮动件（AI 图、便签这类）跟着文档走才有意义。
+ */
+export function pageToTemplate(page: Page): MindTemplate {
+  const root = page.shapes[page.rootId];
+  const lines: string[] = [];
+  const walk = (id: string, level: number): void => {
+    const s = page.shapes[id];
+    if (!s || s.floating) return;
+    if (level > 0) lines.push(`${"  ".repeat(level - 1)}${plainText(s.text).replace(/\n+/g, " ")}`);
+    for (const c of s.childIds) walk(c, level + 1);
+  };
+  walk(page.rootId, 0);
+  return {
+    id: "",
+    title: plainText(root.text).replace(/\n+/g, " ").trim() || "我的模板",
+    desc: "",
+    layout: page.layout.code,
+    outline: lines.join("\n"),
+  };
+}
+
+const LAYOUT_CODES: readonly LayoutCode[] = [
+  "balanced",
+  "logicRight",
+  "logicLeft",
+  "rightOnly",
+  "logicClockwise",
+  "logicCounterclockwise",
+  "balancedDown",
+  "treeRight",
+  "treeLeft",
+  "treeUpRight",
+  "treeUpLeft",
+  "treeDownSym",
+];
+
+/**
+ * 用户模板入库前的校验（同 themes.custom 的口径：认不出的整条丢）。
+ * 配置文件是用户（或老版本、或手改）能碰的地方，一条坏大纲进来就是
+ * 开始页上一张点不开的卡片 —— 与其渲染时各处防，不如入口一次滤干净。
+ */
+export function sanitizeUserTemplates(raw: unknown): UserTemplate[] {
+  if (!Array.isArray(raw)) return [];
+  const out: UserTemplate[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const t = item as Partial<UserTemplate>;
+    if (typeof t.id !== "string" || !t.id) continue;
+    if (typeof t.title !== "string" || !t.title.trim()) continue;
+    if (typeof t.outline !== "string") continue;
+    if (!LAYOUT_CODES.includes(t.layout as LayoutCode)) continue;
+    const parsed = parseOutline(t.outline, true);
+    if (!parsed.length) continue;
+    out.push({
+      id: t.id,
+      title: t.title.trim(),
+      desc: typeof t.desc === "string" ? t.desc : "",
+      layout: t.layout as LayoutCode,
+      outline: t.outline,
+      createdAt: typeof t.createdAt === "number" && Number.isFinite(t.createdAt) ? t.createdAt : 0,
+    });
+  }
+  return out;
 }
 
 const PREVIEW_W = 220;

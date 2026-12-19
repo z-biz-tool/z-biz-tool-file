@@ -44,7 +44,8 @@ import { OptionsView } from "./views/OptionsView.tsx";
 import { ThemePanel } from "./views/ThemePanel.tsx";
 import { activeDoc, activePage, depthOf, dirtyOf, useDoc } from "./stores/docStore.ts";
 import { countTopics } from "./engine/tree.ts";
-import type { MindTemplate } from "./engine/templates.ts";
+import type { MindTemplate, UserTemplate } from "./engine/templates.ts";
+import { pageToTemplate } from "./engine/templates.ts";
 import { PROJECTIONS, useUi, type Projection } from "./stores/uiStore.ts";
 import { THEME_LABEL, type ThemeMode } from "./model/constants.ts";
 import { startRecentListeners, useRecent } from "./stores/recentStore.ts";
@@ -96,6 +97,9 @@ import {
 /** 打开只收 .emmx，导入用 importFilter()：两条路径的报错文案不同，合成一个选择框就没法解释失败原因。 */
 const EMMX_FILTER = [{ name: "亿图脑图文件", extensions: ["emmx"] }];
 
+/** 「我的模板」数量上限。settings 是整份 JSON 落盘，无节制地存会拖慢每次启动的载入。 */
+const TEMPLATE_MAX = 50;
+
 /** 菜单项 id 前缀 → 动作的分发靠这两个前缀，写在一处免得两边拼字符串拼歪。 */
 const PROJ_ID = "view-proj-";
 const THEME_ID = "theme-";
@@ -139,6 +143,7 @@ function Shell() {
   const setProjection = useUi((s) => s.setProjection);
   const startPage = useUi((s) => s.startPage);
   const setStartPage = useUi((s) => s.setStartPage);
+  const zen = useUi((s) => s.zen);
   const dialog = useUi((s) => s.dialog);
   const openDialog = useUi((s) => s.openDialog);
   const closeDialog = useUi((s) => s.closeDialog);
@@ -289,6 +294,30 @@ function Shell() {
     },
     [guard, message, show]
   );
+
+  /** 当前画布存成用户模板（开始页「我的模板」），写 settings 的 templates 节。 */
+  const doSaveTemplate = useCallback(() => {
+    const page = activePage(useDoc.getState());
+    if (!page) return;
+    const t = pageToTemplate(page);
+    if (!t.outline.trim()) {
+      message.warning("这张画布只有中心主题，没有可入模板的结构");
+      return;
+    }
+    const list = useSettings.getState().settings.templates.custom;
+    if (list.length >= TEMPLATE_MAX) {
+      message.warning(`我的模板最多留 ${TEMPLATE_MAX} 套，请先在开始页删掉不用的再存`);
+      return;
+    }
+    const entry: UserTemplate = { ...t, id: `user-${Date.now()}`, createdAt: Date.now() };
+    void useSettings
+      .getState()
+      .patch("templates", { custom: [entry, ...list] })
+      .then((applied) => {
+        if (applied) message.success(`已存为模板「${entry.title}」，在开始页「从模板新建」里取用`);
+        else message.error("模板没存上：写配置失败（详见设置页的错误提示）");
+      });
+  }, [message]);
 
   const doOpen = useCallback(async () => {
     // 先弹选择框再过脏检查：反过来会让用户在模态框背后挑完文件名，回来时选择框已经没了。
@@ -607,7 +636,16 @@ function Shell() {
     // 浏览器模式没有"退进程"这件事可做（脚本关不掉标签页），所以这条只在桌面端注册：
     // 注册成 undefined 就是不注册，Ctrl+Q 照常落回网页，而不是弹一道点了没用的确认。
     quit: native.available ? doQuit : undefined,
-    closeDialog,
+    // Esc 的退层级：对话框/搜索/AI 浮层永远在 Zen 之上，先关它们；都没得关时才退 Zen。
+    closeDialog: () => {
+      const ui = useUi.getState();
+      if (ui.dialog || ui.searchOpen || ui.visionShapeId || ui.editImageShapeId) ui.closeDialog();
+      else if (ui.zen) ui.setZen(false);
+    },
+    zen: () => {
+      const ui = useUi.getState();
+      ui.setZen(!ui.zen);
+    },
   });
   useEffect(() => registerShortcuts(commands.current), []);
   useGlobalShortcuts();
@@ -677,6 +715,9 @@ function Shell() {
       case "view-sidebar":
         if (hasDoc) toggleSidebar();
         return;
+      case "view-zen":
+        if (hasDoc) useUi.getState().setZen(!useUi.getState().zen);
+        return;
       case "view-zoom-out":
         stepZoom(-1);
         return;
@@ -698,8 +739,17 @@ function Shell() {
   // shortcutCustom 也在依赖里：键位一改，菜单文案里的 Ctrl+S 就得跟着改，
   // 而 menuState 里那几项没有一个会变。
   const menuState = useMemo<MenuState>(
-    () => ({ mac: isMac(), hasDoc, undoDepth, redoDepth, projection, sidebar, theme: mode }),
-    [hasDoc, undoDepth, redoDepth, projection, sidebar, mode, shortcutCustom]
+    () => ({
+      mac: isMac(),
+      hasDoc,
+      undoDepth,
+      redoDepth,
+      projection,
+      sidebar,
+      theme: mode,
+      zen,
+    }),
+    [hasDoc, undoDepth, redoDepth, projection, sidebar, mode, zen, shortcutCustom]
   );
   // 菜单只装一次，但要拿到"此刻"的状态与"此刻"的动作，所以两处都走 ref。
   const menuStateRef = useRef(menuState);
@@ -902,6 +952,24 @@ function Shell() {
         >
           重做
         </Button>
+      </ToolGroup>
+
+      <ToolGroup>
+        <Button size="small" disabled={!hasDoc} onClick={doSaveTemplate} title="把当前画布的结构存进开始页「我的模板」">
+          存为模板
+        </Button>
+        <Button
+          size="small"
+          disabled={!hasDoc}
+          type={zen ? "primary" : "default"}
+          onClick={() => useUi.getState().setZen(!useUi.getState().zen)}
+          title={shortcutLabel("zen")}
+        >
+          免打扰
+        </Button>
+      </ToolGroup>
+
+      <ToolGroup>
         <Button size="small" loading={aiBusy} onClick={() => void doAi()}>
           AI 生成
         </Button>
@@ -990,6 +1058,8 @@ function Shell() {
       <AppShell
         title={title}
         dirty={dirty}
+        zen={zen && hasDoc && !startPage}
+        onExitZen={() => useUi.getState().setZen(false)}
         toolbar={toolbar}
         tabs={
           hasDoc ? (

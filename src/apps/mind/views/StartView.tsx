@@ -16,6 +16,7 @@ import { TEMPLATES, templatePreviewSvg, type MindTemplate } from "../engine/temp
 import { QUOTA } from "../model/constants.ts";
 import { native, pickOpenPath } from "../services/native.ts";
 import { useRecent } from "../stores/recentStore.ts";
+import { useSettings } from "../stores/settingsStore.ts";
 
 interface StartViewProps {
   onNew: () => void;
@@ -32,6 +33,8 @@ const EMMX_FILTER = [{ name: "亿图脑图文件", extensions: ["emmx"] }];
 export function StartView({ onNew, onOpen, onImport, onNewTemplate }: StartViewProps) {
   const { modal } = AntdApp.useApp();
   const recent = useRecent((s) => s.recent);
+  // 「我的模板」直接读 settings：编辑器里「存为模板」写的 templates 节，这里要跟着刷新。
+  const userTemplates = useSettings((s) => s.settings.templates.custom);
   const storeError = useRecent((s) => s.error);
   const refreshRecent = useRecent((s) => s.refreshRecent);
   const removeRecent = useRecent((s) => s.removeRecent);
@@ -73,6 +76,26 @@ export function StartView({ onNew, onOpen, onImport, onNewTemplate }: StartViewP
   async function removeItem(path: string) {
     // 失败时 store 已经把原因写进 storeError，这里不能再补一句"已移除"。
     if (await removeRecent(path)) setNotice(`已从最近列表移除：${path}`);
+  }
+
+  function removeTemplate(id: string) {
+    const t = userTemplates.find((x) => x.id === id);
+    if (!t) return;
+    modal.confirm({
+      title: `删除模板「${t.title}」？`,
+      content: "只从「我的模板」列表移除，已经用模板建过的文档不受影响。",
+      okText: "删除",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      focusable: { autoFocusButton: "cancel" },
+      onOk: () =>
+        useSettings
+          .getState()
+          .patch("templates", { custom: userTemplates.filter((x) => x.id !== id) })
+          .then((applied) => {
+            if (applied) setNotice(`已删除模板「${t.title}」`);
+          }),
+    });
   }
 
   // 删除失败时 store 已经把原生错误写进 storeError，这里不再叠一句"删除失败"。
@@ -140,6 +163,11 @@ export function StartView({ onNew, onOpen, onImport, onNewTemplate }: StartViewP
       </div>
 
       <SectionTitle>从模板新建</SectionTitle>
+      {userTemplates.length > 0 ? (
+        <div style={{ fontSize: 12, color: "var(--zm-text-2)", margin: "6px 0 4px" }}>
+          我的模板（编辑器里「存为模板」落的，存在本机配置里）
+        </div>
+      ) : null}
       <div
         style={{
           display: "grid",
@@ -148,6 +176,47 @@ export function StartView({ onNew, onOpen, onImport, onNewTemplate }: StartViewP
           margin: "8px 0 20px",
         }}
       >
+        {userTemplates.map((t) => (
+          <div key={t.id} style={{ position: "relative" }}>
+            <button
+              type="button"
+              className="zm-btn"
+              title={t.outline.split("\n")[0] || t.title}
+              onClick={() => onNewTemplate(t)}
+              style={{
+                display: "block",
+                textAlign: "left",
+                padding: 0,
+                background: "var(--zm-panel)",
+                border: "1px solid var(--zm-border)",
+                borderRadius: 6,
+                overflow: "hidden",
+                cursor: "pointer",
+              }}
+            >
+              <div
+                style={{ padding: "10px 10px 0" }}
+                dangerouslySetInnerHTML={{ __html: templatePreviewSvg(t) }}
+              />
+              <div style={{ padding: "8px 10px 10px" }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: "var(--zm-text)" }}>{t.title}</div>
+                <div style={{ fontSize: 12, color: "var(--zm-text-2)", marginTop: 2 }}>
+                  {new Date(t.createdAt || Date.now()).toLocaleDateString()}
+                </div>
+              </div>
+            </button>
+            <button
+              type="button"
+              className="zm-btn zm-btn-ghost"
+              aria-label={`删除模板 ${t.title}`}
+              title={`删除模板「${t.title}」（只从列表移除，不影响任何文档）`}
+              onClick={() => void removeTemplate(t.id)}
+              style={{ position: "absolute", top: 4, right: 4, padding: "0 8px" }}
+            >
+              删
+            </button>
+          </div>
+        ))}
         {TEMPLATES.map((t) => (
           <button
             key={t.id}

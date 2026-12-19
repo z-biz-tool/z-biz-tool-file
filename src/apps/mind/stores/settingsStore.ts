@@ -7,6 +7,7 @@ import { create } from "zustand";
 import { native } from "../services/native.ts";
 import { QUOTA } from "../model/constants.ts";
 import { sanitizeThemes, type StoredTheme } from "../engine/themelib.ts";
+import { sanitizeUserTemplates, type UserTemplate } from "../engine/templates.ts";
 // 扣点必须跟闸门同一个判据，否则会员会被扣成负数（见 spendAiPoints）。
 import { isMember } from "./licenseStore.ts";
 
@@ -41,6 +42,8 @@ export interface Settings {
   };
   /** 主题库（03 §1.3-17）：只有用户自己存的那几套，读出来先过一遍校验。 */
   themes: { custom: StoredTheme[] };
+  /** 我的模板（开始页「从模板新建」里用户存的那几套），同主题库口径：读出来先校验。 */
+  templates: { custom: UserTemplate[] };
   save: {
     autoSave: boolean;
     autoSaveIntervalMin: number;
@@ -86,6 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
     topicWidthMode: "auto",
   },
   themes: { custom: [] },
+  templates: { custom: [] },
   save: {
     autoSave: true,
     autoSaveIntervalMin: 5,
@@ -148,6 +152,9 @@ export const useSettings = create<SettingsStore>((set, get) => ({
       // 主题库是这份配置里唯一由用户（或老版本、或手改）往里塞数组的一节，
       // 一个坏色值进列表就是画布上一块 NaN 底色：读出来先过一遍校验，认不出的整条丢。
       merged.themes = { custom: sanitizeThemes((merged.themes as Settings["themes"]).custom) };
+      merged.templates = {
+        custom: sanitizeUserTemplates((merged.templates as Settings["templates"]).custom),
+      };
       set({ settings: merged as unknown as Settings, loaded: true, error: null });
     } catch (e) {
       set({ loaded: true, error: e instanceof Error ? e.message : String(e) });

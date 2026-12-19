@@ -381,3 +381,28 @@
     white-space: nowrap;
   }
 }
+
+/* Zen 免打扰：壳层自己当定位原点（不动公共 .zm-shell），退出浮标悬在右上角，半透明底、不抢画布注意力；悬停时实心。 */
+.zm-shell-zen {
+  position: relative;
+}
+
+.zm-zen-exit {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 20;
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--zm-border);
+  background: color-mix(in srgb, var(--zm-panel) 72%, transparent);
+  color: var(--zm-text-2);
+  cursor: pointer;
+  opacity: 0.55;
+}
+
+.zm-zen-exit:hover {
+  opacity: 1;
+  border-color: var(--zm-accent);
+  color: var(--zm-accent);
+}

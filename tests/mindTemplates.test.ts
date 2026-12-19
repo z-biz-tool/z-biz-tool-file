@@ -3,6 +3,8 @@ import { plainText } from "../src/apps/mind/types/model";
 import {
   TEMPLATES,
   buildTemplateDoc,
+  pageToTemplate,
+  sanitizeUserTemplates,
   templatePreviewSvg,
 } from "../src/apps/mind/engine/templates";
 
@@ -65,5 +67,63 @@ describe("模板库", () => {
     });
     expect(evil).toContain("&lt;b&gt;");
     expect(evil).not.toContain("<b>");
+  });
+});
+
+describe("存为模板（pageToTemplate）与入库校验（sanitizeUserTemplates）", () => {
+  /** 整树标签（按 childIds 顺序），两份文档比对结构用。 */
+  function labelTree(page: ReturnType<typeof buildTemplateDoc>["pages"][number], id: string): string {
+    const s = page.shapes[id];
+    return `${plainText(s.text)}{${s.childIds.map((c) => labelTree(page, c)).join(",")}}`;
+  }
+
+  it("pageToTemplate ↔ buildTemplateDoc 往返：标题、布局、整树结构都不丢", () => {
+    const t0 = TEMPLATES.find((x) => x.id === "project-plan")!;
+    const doc = buildTemplateDoc(t0);
+    const t1 = { ...pageToTemplate(doc.pages[0]), id: "rt", createdAt: 1 };
+    expect(t1.title).toBe(t0.title);
+    expect(t1.layout).toBe(t0.layout);
+    const doc2 = buildTemplateDoc(t1);
+    const p1 = doc.pages[0];
+    const p2 = doc2.pages[0];
+    expect(labelTree(p2, p2.rootId)).toBe(labelTree(p1, p1.rootId));
+  });
+
+  it("浮动主题不入模板（连它的子树一起跳过）：模板是结构起步，浮动件跟文档走", () => {
+    const doc = buildTemplateDoc(TEMPLATES[0]);
+    const page = doc.pages[0];
+    const root = page.shapes[page.rootId];
+    const first = page.shapes[root.childIds[0]];
+    const floated = { ...page, shapes: { ...page.shapes, [first.id]: { ...first, floating: true } } };
+    const t = pageToTemplate(floated);
+    const rebuilt = buildTemplateDoc({ ...t, id: "x", createdAt: 1 }).pages[0];
+    expect(labelTree(rebuilt, rebuilt.rootId)).not.toContain(plainText(first.text));
+  });
+
+  it("sanitizeUserTemplates：认不出的整条丢，合法的保全（含缺省字段补默认）", () => {
+    const good = {
+      id: "u1",
+      title: "周计划",
+      layout: "balanced",
+      outline: "周一\n  上午\n周二",
+      createdAt: 1700000000000,
+    };
+    expect(
+      sanitizeUserTemplates([
+        good,
+        { ...good, id: "" }, // 没 id
+        { ...good, id: "u2", title: "  " }, // 空标题
+        { ...good, id: "u3", layout: "diagonal" }, // 布局码不认得
+        { ...good, id: "u4", outline: "   " }, // 大纲没内容
+        { ...good, id: "u5", desc: 42 }, // desc 类型坏了 → 补 ""
+        "not-an-object",
+        null,
+      ])
+    ).toEqual([
+      { ...good, desc: "", createdAt: 1700000000000 },
+      { ...good, id: "u5", desc: "", createdAt: 1700000000000 },
+    ]);
+    expect(sanitizeUserTemplates("junk")).toEqual([]);
+    expect(sanitizeUserTemplates(undefined)).toEqual([]);
   });
 });

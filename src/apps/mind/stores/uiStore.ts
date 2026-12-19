@@ -52,6 +52,12 @@ interface UiState {
   activeMatch: number;
   startPage: boolean;
   sidebar: boolean;
+  /**
+   * Zen 免打扰模式：只留画布，隐藏标题栏/工具条/页签/侧栏/状态栏。
+   * 会话态不落盘（XMind 同口径）——用户重开应用期望回到完整外壳，而不是一个"看不见 UI"的空窗。
+   */
+  zen: boolean;
+  setZen: (v: boolean) => void;
   setProjection: (p: Projection) => void;
   setZoom: (z: number) => void;
   stepZoom: (dir: 1 | -1) => void;
@@ -115,6 +121,7 @@ export const useUi = create<UiState>((set, get) => ({
   activeMatch: -1,
   startPage: true,
   sidebar: true,
+  zen: false,
   fitNonce: 0,
 
   setProjection: (projection) => set({ projection, startPage: false }),
@@ -162,5 +169,6 @@ export const useUi = create<UiState>((set, get) => ({
   setSearch: (patch) => set({ ...patch, activeMatch: -1 }),
   setActiveMatch: (activeMatch) => set({ activeMatch }),
   setStartPage: (startPage) => set({ startPage }),
+  setZen: (zen) => set({ zen }),
   toggleSidebar: () => set((s) => ({ sidebar: !s.sidebar })),
 }));

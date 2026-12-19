@@ -21,7 +21,8 @@ type ShortcutCommand =
   | "themes"
   | "options"
   | "quit"
-  | "closeDialog";
+  | "closeDialog"
+  | "zen";
 
 export type { ShortcutCommand };
 
@@ -38,6 +39,7 @@ export const SHORTCUT_COMMANDS: readonly { cmd: ShortcutCommand; label: string; 
     { cmd: "redo", label: "重做", group: "编辑" },
     { cmd: "search", label: "搜索", group: "视图" },
     { cmd: "themes", label: "主题风格", group: "视图" },
+    { cmd: "zen", label: "Zen 免打扰模式", group: "视图" },
     { cmd: "options", label: "选项", group: "视图" },
     { cmd: "quit", label: "退出应用", group: "文件" },
     { cmd: "closeDialog", label: "关闭对话框 / 菜单", group: "视图" },
@@ -58,6 +60,7 @@ export interface ShortcutHandlers {
   options?: () => void;
   quit?: () => void;
   closeDialog?: () => void;
+  zen?: () => void;
 }
 
 /**
@@ -79,6 +82,7 @@ const DEFAULT_CHORDS: Record<ShortcutCommand, string> = {
   print: "ctrl+p",
   themes: "ctrl+shift+t",
   options: "f1",
+  zen: "f9",
   quit: "ctrl+q",
   closeDialog: "esc",
 };
@@ -122,6 +126,7 @@ const TYPING_SAFE = new Set<ShortcutCommand>([
   "print",
   "themes",
   "options",
+  "zen",
   "quit",
 ]);
 
