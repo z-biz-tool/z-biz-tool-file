@@ -87,6 +87,9 @@ import { resolveHomeDir, homeDirSync } from "./utils/homeDir";
 import { batchToast, placeBatch } from "./utils/conflictChoice";
 import { syncDirIndex } from "./services/indexService";
 import { lastExtension, openRejectText, resolveOpen, resolveRenameTarget } from "./utils/openBehavior";
+import { imageEntriesFromFiles, openViewerWith } from "./utils/viewerOpen";
+import { getFileType } from "./stores/fileStore";
+import { useViewerStore } from "./stores/viewerStore";
 import type { HashTarget } from "./utils/batchHash";
 import {
   useFileStore, formatFileSize, formatTime, type FileEntry,
@@ -371,6 +374,8 @@ const ArchiveCreateDialog = lazy(() =>
 const MediaGallery = lazy(() =>
   import("./components/MediaGallery").then((m) => ({ default: m.MediaGallery })),
 );
+// 全屏看图器：store 驱动，open 只用于 lazyModal 的"首次打开才挂载"拆包语义
+const ImageViewer = lazyModal(() => import("./components/ImageViewer"));
 
 // —— AntdApp 内部组件：能够使用 App context（message / modal / notification）
 function AppShellInner() {
@@ -660,6 +665,8 @@ function AppShellInner() {
     setMediaViewMode, setMediaGallerySize,
     bumpIndexEpoch,
   } = useFileStore();
+  // 全屏看图器的显隐（打开方走 utils/viewerOpen 的 openViewerWith）
+  const viewerOpen = useViewerStore((s) => s.open);
 
   // 家族深链要定位的文件路径。
   //
@@ -1299,11 +1306,18 @@ function AppShellInner() {
         openArchiveBrowser(action.path);
         return;
       }
+      // 图片进本应用的全屏看图器（对标 360 看图）：列表取当前目录的全部图片，
+      // ←/→ 与胶片条才有上下文。找不到当前项（列表被并发刷新）就退回系统程序。
+      if (getFileType(entries[0].name) === "image") {
+        if (openViewerWith(imageEntriesFromFiles(fileList), action.path, () => loadDirectory(currentPath))) {
+          return;
+        }
+      }
       invoke("open_with_default_app", { path: action.path }).catch((err) =>
         message.error(`打开失败：${errorText(err)}`),
       );
     },
-    [archiveOpenExts, message, navigateTo, openArchiveBrowser],
+    [archiveOpenExts, message, navigateTo, openArchiveBrowser, fileList, loadDirectory, currentPath],
   );
 
   /** 重命名：目录也要能改名（原先的 Enter 分支写死了 !is_dir） */
@@ -3504,6 +3518,9 @@ function AppShellInner() {
         用户中途关掉浏览窗口，进度和取消按钮必须还在
       */}
       <ArchiveJobPanel />
+
+      {/* 全屏看图器：照片馆 / 文件网格 / 媒体库 / 图书馆共用，store 驱动常挂一层 */}
+      <ImageViewer open={viewerOpen} />
 
       {/* 新建文件模板 */}
       <NewFileTemplate

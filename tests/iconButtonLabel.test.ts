@@ -180,7 +180,7 @@ function scanTsxs(dir = "src"): { total: number; bad: string[] } {
 // 2026-12-07：本轮交互优化新增了 2 个纯图标按钮（批量 OCR 的「停止」之外，
 // 主要是各板块把裸 <a onClick> / <div onClick> 换成带 aria-label 的可聚焦按钮），
 // 阈值跟着实际扫描数走 —— 这条断言的作用是「扫描没失配」，不是「图标按钮不许变多」。
-const TOTAL_ICON_ONLY = 177;
+const TOTAL_ICON_ONLY = 222;
 
 describe("图标按钮的可及名称", () => {
   it("确实扫到了全站绝大多数 tsx 与足够多的图标按钮", () => {

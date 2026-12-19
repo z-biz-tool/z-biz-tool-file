@@ -37,6 +37,7 @@ import {
 } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { openViewerWith } from "../utils/viewerOpen";
 
 const { Text } = Typography;
 
@@ -306,6 +307,17 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
     }
   };
 
+  /** 媒体项打开：图片进全屏看图器（列表取当前筛选下的全部图片），其余交系统程序 */
+  const openMediaItem = (item: MediaItem) => {
+    if (item.kind === "image") {
+      const images = mediaItems
+        .filter((m) => m.kind === "image")
+        .map((m) => ({ path: m.path, name: m.title, size: m.size }));
+      if (openViewerWith(images, item.path)) return;
+    }
+    void openItem(item.path);
+  };
+
   // =============== 渲染 ===============
 
   const body = (
@@ -427,9 +439,9 @@ export default function LibraryView({ open, onClose, initialTab, embedded }: Lib
                           role="button"
                           tabIndex={0}
                           aria-label={`打开「${item.title}」`}
-                          onDoubleClick={() => openItem(item.path)}
+                          onDoubleClick={() => openMediaItem(item)}
                           onKeyDown={(e) => {
-                            if (e.key === "Enter") openItem(item.path);
+                            if (e.key === "Enter") openMediaItem(item);
                           }}
                         >
                           <div

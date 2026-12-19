@@ -11,6 +11,7 @@ import type { FileEntry } from "../stores/fileStore";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { formatFileSize } from "../stores/fileStore";
 import { toMediaItems, type MediaItem, type MediaType } from "../utils/mediaType";
+import { openViewerWith } from "../utils/viewerOpen";
 import { buildMediaMenu, type MediaActions } from "../utils/mediaMenu";
 import { mediaKeyAction, nextSelectedIndex } from "../utils/mediaKeys";
 import {
@@ -462,6 +463,14 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
 
   // 卡片双击与菜单里的"打开"走同一个函数：分两处写迟早只改一处
   const handleOpen = (item: MediaItem) => {
+    // 图片进全屏看图器（照片馆的核心出口，对标 360 看图）：列表取当前画廊的
+    // 全部图片，←/→ 与胶片条才有上下文。视频/音频维持外部打开。
+    if (item.type === "image") {
+      const images = mediaFiles
+        .filter((f) => f.type === "image")
+        .map((f) => ({ path: f.path, name: f.name, size: f.metadata?.size }));
+      if (openViewerWith(images, item.path)) return;
+    }
     if (onOpen) {
       onOpen(item);
     } else {
@@ -472,7 +481,9 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
   };
 
   const actions: MediaActions = {
-    onOpen,
+    // 菜单里的"打开"与卡片双击必须同一条路（handleOpen）：图片进看图器，
+    // 其余走 onOpen/系统程序 —— 分开写迟早变成"双击看大图、右键开外部"两套口径。
+    onOpen: handleOpen,
     onReveal,
     // 删除是真异步的（确认框 + invoke），所以由调用方在"确实删掉了"之后回调
     // afterDeleted —— 主列表会刷新，但画廊自己那份列表不清的话，刚删的那一张
