@@ -287,6 +287,7 @@ export function MindCanvas({ page }: MindCanvasProps) {
 
   const zoom = useUi((s) => s.zoom);
   const setZoom = useUi((s) => s.setZoom);
+  const stepZoom = useUi((s) => s.stepZoom);
   const fitNonce = useUi((s) => s.fitNonce);
   const displayLevels = useUi((s) => s.displayLevels);
   // 关系线"打开时自动展开"的揭示表：只影响绘制，模型不动（uiStore 的注释里有来龙去脉）。
@@ -650,6 +651,13 @@ export function MindCanvas({ page }: MindCanvasProps) {
   };
 
   const onCanvasPointerDown = (e: ReactPointerEvent) => {
+    // 中键拖拽 = 平移（地图/设计工具的通用肌肉记忆），不挑 dragButton 设置。
+    // preventDefault 压掉浏览器"按下中键进入自动滚动"的默认行为。
+    if (e.button === 1) {
+      e.preventDefault();
+      startPan(e);
+      return;
+    }
     const panning =
       (e.button === 0 && live.current.dragButton === "left") ||
       (e.button === 2 && live.current.dragButton === "right");
@@ -1189,6 +1197,10 @@ export function MindCanvas({ page }: MindCanvasProps) {
     <div
       ref={wrapRef}
       onPointerDownCapture={onWrapPointerDown}
+      // 中键松开后浏览器的 auxclick 也会触发自动滚动的余波，一并压掉
+      onAuxClick={(e) => {
+        if (e.button === 1) e.preventDefault();
+      }}
       // 右键自己弹菜单：浏览器的原生菜单会把右键平移打断，什么都不给又会让用户以为没做
       onContextMenu={onCanvasContextMenu}
       style={{
@@ -1701,6 +1713,66 @@ export function MindCanvas({ page }: MindCanvasProps) {
           <span>AI 生成中…（画布已锁定）</span>
         </div>
       )}
+
+      {/* 画布角落的缩放按钮组：缩放入口不该只藏在菜单/工具条里——一排挂在画布上的
+          按钮才是"这张图可以缩放/拖动"的可见线索（地图与看图类应用的通例）。
+          百分比本身也是按钮：点它回到 100%。 */}
+      <div
+        style={{
+          position: "absolute",
+          right: 12,
+          bottom: 12,
+          zIndex: 12,
+          display: "flex",
+          alignItems: "center",
+          gap: 2,
+          padding: 3,
+          background: "var(--zm-panel)",
+          border: "1px solid var(--zm-border)",
+          borderRadius: 8,
+          boxShadow: "var(--zm-shadow)",
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="zm-btn zm-btn-ghost"
+          aria-label="放大画布"
+          title="放大"
+          onClick={() => stepZoom(1)}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          className="zm-btn zm-btn-ghost"
+          aria-label="缩小画布"
+          title="缩小"
+          onClick={() => stepZoom(-1)}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          className="zm-btn zm-btn-ghost"
+          aria-label="适应画布"
+          title="整张图装进窗口"
+          onClick={() => useUi.getState().fitZoom()}
+        >
+          适应
+        </button>
+        <button
+          type="button"
+          className="zm-btn zm-btn-ghost"
+          aria-label={`当前缩放 ${Math.round(zoom * 100)}%，点击回到 100%`}
+          title="回到 100%"
+          onClick={() => setZoom(1)}
+          style={{ minWidth: 44, textAlign: "center" }}
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+      </div>
     </div>
   );
 }
