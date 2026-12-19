@@ -10,6 +10,7 @@ import { Button, Empty, Input, Tag, Tooltip } from "antd";
 import { slideDeck } from "../engine/projections.ts";
 import { accentAt, defaultPalette } from "../engine/style.ts";
 import { branchIndex, updateExtras } from "../engine/tree.ts";
+import { native } from "../services/native.ts";
 import { useDoc } from "../stores/docStore.ts";
 // 主题只有仓级一个真相源：放映态的底色跟着全站走，不再读 mind 自己的 settings.general.theme。
 import { useTheme } from "../../../_shared";
@@ -51,6 +52,30 @@ export function SlidesView({ page }: SlidesViewProps) {
     select([current.id], current.id);
   }, [current, select]);
 
+  // 放映也是业务规则的一部分：中心主题没有内容时不给放映（§3.8 硬限制）。
+  const playable = (playDeck[0]?.title.trim() ?? "") !== "" && playDeck.length > 1;
+
+  // ---------- 系统全屏 ----------
+  // 放映要盖住的是整块屏幕而不是本窗口（XMind/亿图同款）。进出都走 native.setFullscreen，
+  // 失败降级窗口模式不打断演示；卸载时若还压着全屏必须退出，否则主窗口卡在全屏出不来
+  //（看图器双击全屏的同一条教训）。
+  const startPlaying = useCallback(() => {
+    setPlaying(true);
+    void native.setFullscreen(true).catch(() => {});
+  }, []);
+
+  const stopPlaying = useCallback(() => {
+    setPlaying(false);
+    void native.setFullscreen(false).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return;
+    return () => {
+      void native.setFullscreen(false).catch(() => {});
+    };
+  }, [playing]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -62,7 +87,7 @@ export function SlidesView({ page }: SlidesViewProps) {
         e.preventDefault();
         step(-1);
       } else if (e.key === "Escape") {
-        setPlaying(false);
+        stopPlaying();
       } else if (e.key === "Home") {
         setIx(0);
       } else if (e.key === "End") {
@@ -71,10 +96,7 @@ export function SlidesView({ page }: SlidesViewProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, total]);
-
-  // 放映也是业务规则的一部分：中心主题没有内容时不给放映（§3.8 硬限制）。
-  const playable = (playDeck[0]?.title.trim() ?? "") !== "" && playDeck.length > 1;
+  }, [step, total, stopPlaying]);
 
   const notesValue = notesDraft?.id === current?.id ? notesDraft.text : current?.notes ?? "";
   const commitNotes = () => {
@@ -120,7 +142,7 @@ export function SlidesView({ page }: SlidesViewProps) {
           </Button>
         </Tooltip>
         <Tooltip title={playable ? "" : "中心主题没有内容，无法放映"}>
-          <Button size="small" type="primary" disabled={!playable} onClick={() => setPlaying(true)}>
+          <Button size="small" type="primary" disabled={!playable} onClick={startPlaying}>
             放映
           </Button>
         </Tooltip>
@@ -268,7 +290,7 @@ export function SlidesView({ page }: SlidesViewProps) {
             <span style={{ fontSize: 13, opacity: 0.6 }}>
               {safeIx + 1} / {total}
             </span>
-            <Button size="small" onClick={(e) => { e.stopPropagation(); setPlaying(false); }}>
+            <Button size="small" onClick={(e) => { e.stopPropagation(); stopPlaying(); }}>
               退出
             </Button>
           </div>

@@ -764,6 +764,25 @@ export const native = {
     return call<HandoffItem[]>("zbiz_take_pending");
   },
 
+  /**
+   * 系统级全屏开关（幻灯片放映用）。桌面端走窗口 API（capability 全局已开，
+   * 看图器双击全屏同一条路）；浏览器端退到 DOM Fullscreen API——那是网页里
+   * 唯一能盖住工具栏的招。两条都不该在放映流程里抛：失败 = 窗口模式放映。
+   */
+  async setFullscreen(on: boolean): Promise<void> {
+    if (isTauri) {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      await getCurrentWindow().setFullscreen(on);
+      return;
+    }
+    try {
+      if (on && !document.fullscreenElement) await document.documentElement.requestFullscreen();
+      if (!on && document.fullscreenElement) await document.exitFullscreen();
+    } catch {
+      // 用户没给全屏权限 / 非用户手势调用：静默降级窗口模式
+    }
+  },
+
   // ---------- 运行日志 ----------
   //
   // 这些方法存在的意义只有一个：让"我这边点一下没反应"能被一张日志截图说清楚。

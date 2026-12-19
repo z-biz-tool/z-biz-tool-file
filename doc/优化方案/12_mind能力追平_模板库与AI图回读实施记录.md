@@ -196,3 +196,22 @@ mind 板块从独立仓搬入后与 XMind / MindMaster 对表，差三件起步�
 
 - LaTeX 公式主题、实时协作：理由见 §5/§7。
 - 打字机滚动的平滑动画（rAF 插值）：现版是瞬时跳，先看手感再决定要不要动。
+
+---
+
+## 9. 追加：放映上系统全屏（2026-12-19 同日第五轮）
+
+幻灯片投影的「放映」此前只是 `position:fixed` 的窗口内覆盖层——盖不住操作系统
+的其它窗口，与 XMind/亿图的"演示模式"差最后一口气。本轮补上：
+
+- `native.setFullscreen(on)`：桌面端走窗口 API（`core:window:allow-set-fullscreen`
+  capability 全局已开，看图器双击全屏同一条路）；浏览器端退到 DOM Fullscreen API
+  （网页里唯一能盖住工具栏的招）。两条失败都降级窗口模式，不打断演示。
+- 进出都走同一开关：放映钮 / Esc / 退出钮各自收口在 `startPlaying`/`stopPlaying`；
+  组件卸载时若还压着全屏必须退出，否则主窗口卡在全屏出不来（看图器同一条教训）。
+- 无新增测试面（纯窗口 API 接线，逻辑全在既有 playing 态里）；全量 950/950 绿。
+
+至此 mind 对表 XMind/MindMaster 的可本地落地清单已清空；剩余差距只有两类：
+**LaTeX 公式**（KaTeX 依赖 + 导出链路设计未定：PNG 走 `<img>` 解码 SVG，
+foreignObject 自包含性、canvas 污染判定、矢量 PDF 的字形嵌入都是待验证项，
+需要一次真机 spike 才能开写）与**实时协作**（需要后端，另立项）。
