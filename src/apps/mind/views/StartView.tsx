@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { Alert, App as AntdApp, Button } from "antd";
 import { EmptyState, ListSkeleton, RecentRow, SectionTitle } from "../_shared/index.ts";
 import { IMPORT_EXTENSIONS } from "../engine/import/index.ts";
+import { TEMPLATES, templatePreviewSvg, type MindTemplate } from "../engine/templates.ts";
 import { QUOTA } from "../model/constants.ts";
 import { native, pickOpenPath } from "../services/native.ts";
 import { useRecent } from "../stores/recentStore.ts";
@@ -21,12 +22,14 @@ interface StartViewProps {
   /** 拿到一个**确定的路径**再回调；外壳只管"读这个路径"，不参与选文件。 */
   onOpen: (path: string) => void;
   onImport: () => void;
+  /** 从模板库新建：文档内容与布局都由模板给定，外壳只负责关开始页。 */
+  onNewTemplate: (t: MindTemplate) => void;
 }
 
 /** 选择框只收 .emmx：其余格式走"导入"那条按钮，两条路径的错误文案不一样，合在一起没法解释。 */
 const EMMX_FILTER = [{ name: "亿图脑图文件", extensions: ["emmx"] }];
 
-export function StartView({ onNew, onOpen, onImport }: StartViewProps) {
+export function StartView({ onNew, onOpen, onImport, onNewTemplate }: StartViewProps) {
   const { modal } = AntdApp.useApp();
   const recent = useRecent((s) => s.recent);
   const storeError = useRecent((s) => s.error);
@@ -134,6 +137,45 @@ export function StartView({ onNew, onOpen, onImport }: StartViewProps) {
         <Button onClick={onImport} title={`可导入 ${IMPORT_EXTENSIONS.join(" ")}`}>
           从 XMind · Markdown · OPML 导入
         </Button>
+      </div>
+
+      <SectionTitle>从模板新建</SectionTitle>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))",
+          gap: 10,
+          margin: "8px 0 20px",
+        }}
+      >
+        {TEMPLATES.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className="zm-btn"
+            title={t.desc}
+            onClick={() => onNewTemplate(t)}
+            style={{
+              display: "block",
+              textAlign: "left",
+              padding: 0,
+              background: "var(--zm-panel)",
+              border: "1px solid var(--zm-border)",
+              borderRadius: 6,
+              overflow: "hidden",
+              cursor: "pointer",
+            }}
+          >
+            <div
+              style={{ padding: "10px 10px 0" }}
+              dangerouslySetInnerHTML={{ __html: templatePreviewSvg(t) }}
+            />
+            <div style={{ padding: "8px 10px 10px" }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: "var(--zm-text)" }}>{t.title}</div>
+              <div style={{ fontSize: 12, color: "var(--zm-text-2)", marginTop: 2 }}>{t.desc}</div>
+            </div>
+          </button>
+        ))}
       </div>
 
       <SectionTitle

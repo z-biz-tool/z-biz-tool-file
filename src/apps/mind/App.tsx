@@ -44,6 +44,7 @@ import { OptionsView } from "./views/OptionsView.tsx";
 import { ThemePanel } from "./views/ThemePanel.tsx";
 import { activeDoc, activePage, depthOf, dirtyOf, useDoc } from "./stores/docStore.ts";
 import { countTopics } from "./engine/tree.ts";
+import type { MindTemplate } from "./engine/templates.ts";
 import { PROJECTIONS, useUi, type Projection } from "./stores/uiStore.ts";
 import { THEME_LABEL, type ThemeMode } from "./model/constants.ts";
 import { startRecentListeners, useRecent } from "./stores/recentStore.ts";
@@ -261,6 +262,18 @@ function Shell() {
         .then(() => setStartPage(false));
     });
   }, [guard, setStartPage]);
+
+  const doNewTemplate = useCallback(
+    (t: MindTemplate) => {
+      guard("新建", () => {
+        void useDoc
+          .getState()
+          .newDocFromTemplate(t)
+          .then(() => setStartPage(false));
+      });
+    },
+    [guard, setStartPage]
+  );
 
   const openPicked = useCallback(
     (picked: string) => {
@@ -1006,7 +1019,12 @@ function Shell() {
         aside={aside ? <PanelErrorBoundary label="侧栏面板">{aside}</PanelErrorBoundary> : null}
       >
         {!doc || !page || startPage ? (
-          <StartView onNew={doNew} onOpen={openPicked} onImport={() => void doImport()} />
+          <StartView
+            onNew={doNew}
+            onOpen={openPicked}
+            onImport={() => void doImport()}
+            onNewTemplate={doNewTemplate}
+          />
         ) : (
           <PanelErrorBoundary label={`投影「${label}」`} resetKey={projection}>
             <Projection page={page} />

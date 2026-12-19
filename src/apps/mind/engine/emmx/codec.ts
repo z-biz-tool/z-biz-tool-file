@@ -171,6 +171,22 @@ export async function parseEmmx(bytes: Uint8Array): Promise<ParseResult> {
     ganttSection: sectionRaw(ganttNode),
   };
 
+  // AI 图引用的键归一：extras.image.relId 存的是裸名（ai-<shapeId>.png），而 media/ 容器
+  // 进来时键带 media/ 前缀；把被引用的那几条挪回裸键，渲染（opts.media[relId]）与
+  // 再保存（media 键即 zip 条目名）才能对上。没被引用的条目不动 —— 亿图自己的媒体
+  // 走 rels 体系，键形状与它无关。
+  for (const p of pages) {
+    for (const s of Object.values(p.shapes)) {
+      const rel = s.extras.image?.relId;
+      if (!rel) continue;
+      const full = `media/${rel}`;
+      if (!media[rel] && media[full]) {
+        media[rel] = media[full];
+        delete media[full];
+      }
+    }
+  }
+
   return {
     doc: {
       properties: props,
@@ -550,6 +566,22 @@ function parseShape(n: XmlNode, rels: Record<string, string>, warnings: string[]
       milestone: attr(taskNode, "Milestone", "") === "1" || undefined,
       deps: listA("Deps"),
     };
+  }
+
+  // AI 生成图的引用（自造节点，同 BranchOffset/TaskInfo 的路，亿图读不懂只会忽略）。
+  // Rel 是 doc.media 的键（ai-<shapeId>.png），W/H 是展示宽高；字节在 zip 的 media/ 容器里，
+  // 回读只接引用 —— 没有这一段，AI 图存盘再开就只剩一个空主题。
+  const imgNode = find(n, "ImageRef");
+  if (imgNode) {
+    const rel = attr(imgNode, "Rel", "");
+    const w = Number(attr(imgNode, "W", "0"));
+    const h = Number(attr(imgNode, "H", "0"));
+    if (rel)
+      extras.image = {
+        relId: rel,
+        width: Number.isFinite(w) ? w : 0,
+        height: Number.isFinite(h) ? h : 0,
+      };
   }
 
   return {
@@ -1064,7 +1096,13 @@ export async function writeEmmx(doc: DocumentModel): Promise<Uint8Array> {
       r.children.push(el("Relationship", { Id: x.id, Target: `../${x.target}` }));
     entries.push({ name: RELS_XML, data: encodeText(serializeXml(r, "    ", eol)) });
   }
-  for (const [name, data] of Object.entries(doc.media)) entries.push({ name, data });
+  for (const [name, data] of Object.entries(doc.media)) {
+    // 裸键（AI 图按 relId 存的名，读侧 ImageRef 也引用裸名）落进 media/ 容器；
+    // 已带路径的（亿图原文件的 media/xxx）与根上的 thumbnail.jpeg（亿图的"打开"对话框
+    // 预览约定）原样带回 —— 挪动它们等于动亿图的格式约定。
+    const zip = /^media\//i.test(name) || /^thumbnail\./i.test(name) ? name : `media/${name}`;
+    entries.push({ name: zip, data });
+  }
 
   return writeZip(entries, { compress: true, modifiedAt: new Date() });
 }
@@ -1569,6 +1607,11 @@ function buildShape(s: Shape, ctx: WriteCtx, from?: XmlNode): XmlNode | undefine
     coveredBy(rawOf("TaskInfo"), buildTaskInfo(s.extras.task, rawOf("TaskInfo"))),
     () => buildTaskInfo(s.extras.task, rawOf("TaskInfo"))
   );
+  // AI 生成图的引用：与读侧的 ImageRef 配对（同 TaskInfo 的自造节点路）。
+  // 字节本身由 doc.media → zip 的 media/ 容器那条通路带走，这里只落引用。
+  keep("ImageRef", coveredBy(rawOf("ImageRef"), buildImageRef(s.extras.image)), () =>
+    buildImageRef(s.extras.image)
+  );
   carryUntouched(s, n, from);
   return n;
 }
@@ -1601,6 +1644,12 @@ function carryParagraphRecords(rawText: XmlNode | undefined, built: XmlNode): vo
 }
 
 /** 附件那一份 <Attachments>：纯构造，比较与写盘共用一个口径。 */
+/** extras.image → 自造的 `<ImageRef>` 节点；没有图就返回 undefined（keep 里落成"不写"）。 */
+function buildImageRef(img?: Shape["extras"]["image"]): XmlNode | undefined {
+  if (!img) return undefined;
+  return el("ImageRef", { Rel: img.relId, W: String(img.width ?? 0), H: String(img.height ?? 0) });
+}
+
 function attachmentNode(list: NonNullable<Shape["extras"]["attachments"]>): XmlNode {
   return el(
     "Attachments",

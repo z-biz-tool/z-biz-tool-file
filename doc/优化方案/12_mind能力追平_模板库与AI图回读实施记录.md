@@ -1,0 +1,78 @@
+# 第四轮实施记录：mind 能力追平 · 模板库 · AI 图回读 · 导出门禁
+
+- 日期：2026-12-19
+- 范围：思维导图板块（`src/apps/mind/`）+ `tests/`
+- 上一轮：[11 全屏看图器与媒体库扫描优化实施记录](./11_全屏看图器与媒体库扫描优化实施记录.md)
+
+---
+
+## 0. 这一轮要解决什么
+
+mind 板块从独立仓搬入后与 XMind / MindMaster 对表，差三件起步能力，作为一个批次补掉：
+
+1. **模板库** —— 三家竞品的开始页都有模板画廊，我们没有（新建只有一张白纸）；
+2. **AI 图回读** —— AI 生图落主题只有写侧（会话内可见），存盘再开引用全丢；
+3. **导出门禁测试** —— `engine/export/index.ts` 的 FORMATS 表注释点名要一份
+   `tests/export.test.ts`（"表里有一项、switch 里没有分支"只有运行时才炸），
+   搬入时一直欠着，mind 板块此前没有任何单测。
+
+## 1. 模板库
+
+- `engine/templates.ts`：预置 10 个模板（SWOT / 项目计划 / 会议纪要 / 头脑风暴 /
+  读书笔记 / 学习计划 / 旅行攻略 / 产品需求 / 年度总结 / 周报）。
+  模板只有三样东西：标题、布局码、缩进大纲；**建文档走 createDocument +
+  insertOutline —— 与「Markdown 导入」完全同一条解析路**，不另发明树构造器，
+  模板坏了也是导入会坏的那一处，修一处两头都好。
+- `templatePreviewSvg`：卡片缩略图是 layout 引擎外的简笔 SVG（根气泡 + 一级分支 +
+  二级数量圆点），纯字符串，开始页挂十张卡不跑布局计算；颜色全走既有
+  `--zm-*` 变量（第一版用了不存在的 `--zm-primary/--zm-border-2`，
+  `cssVarContract` 门禁当场拦下 —— 门禁存在的意义）。
+- UI：`StartView` 新增「从模板新建」卡片区（auto-fill 网格）；
+  `docStore.newDocFromTemplate` 与 `newDoc` 共用同一套状态复位（干净画布、
+  缩放回 100%），`App.tsx` 经 guard 走同一条"新建"授权路径。
+
+## 2. AI 图回读（.emmx 存盘再开不再丢图）
+
+媒体引用约定（`engine/diagram.ts` 注释块是唯一权威）此前只有写侧。缺口有两处：
+
+- **引用丢**：`extras.image` 没有任何 XML 落点，存盘再开只剩空主题。
+  落点用自造节点 `<ImageRef Rel W H>`（沿 BranchOffset / TaskInfo 的先例：
+  亿图读不懂只会忽略，零格式风险）；读侧在 `parseShape` 接回。
+- **字节丢**：AI 图在 `doc.media` 里是裸键（`ai-<shapeId>.png`，即 relId），
+  但 zip 的 media/ 容器条目带 `media/` 前缀，此前读侧只收带前缀的条目，
+  且裸键落 zip 根目录后再读进来键名对不上。两侧各做一步归一：
+  - 存盘：裸键（除 `thumbnail.*`）一律落 `media/<name>`；
+  - 读入：被 `extras.image` 引用的条目从 `media/<name>` 重键回裸名
+    （没被引用的不动，亿图自己的媒体走 rels 体系）。
+- `tests/mindEmmxImage.test.ts`：把"存 → 开"两个方向都钉住
+  （zip 里找得到 `media/<relId>`；回读后引用与裸键字节逐个一致）。
+- `diagram.ts` 的"读侧暂不实现"TODO 注释同步收口。
+
+## 3. 导出门禁测试 `tests/export.test.ts`（19 例）
+
+- **联合类型全键覆盖**：`Record<ExportFormat, true>` 的写法让"加格式漏登记
+  FORMATS"在 tsc 编译期就红，运行时再比集合；
+- needsCanvas 只许标在 png/jpg/pdf 三项（其余必须 node 可测）；
+- SAVE_AS_FORMATS 必须出现在表里，且 `exportArtifact(page, "emmx")` 要以
+  「另存为」文案拒绝（文件数闸门 / 覆盖前备份只在那条路上）；
+- 9 个纯函数格式逐个出产物：非空、扩展名与 mime 同表、内容探针命中
+  （csv 额外钉 BOM）；画布三格式在 node 里必须 rejects 而非静默出空图。
+
+## 4. 门禁与测试
+
+- 新增 3 份测试共 25 例全绿：`export.test.ts`（19）、`mindTemplates.test.ts`（4）、
+  `mindEmmxImage.test.ts`（2）。
+- 全量 `tests/` 941 例中 936 绿；5 处失败为**基线存量**（与本轮一致：
+  dbThemeContract、iconButtonLabel×2、staticAntdApiContract、
+  themeTokenColors——均为搬入期板块欠账）。
+- `tsc --noEmit` 干净；`npm run build` 成功。
+- Rust 侧本轮零改动，未跑 cargo。
+
+## 5. 没做的（与 XMind / MindMaster 的差距清单）
+
+- LaTeX 公式主题、Zen 免打扰模式、实时协作：另批评估。
+- 模板库目前是内置静态清单，未做"用户模板另存"（亿图的我的模板）。
+- AI 三件套（生图/改图/看图）已有，但生图落图依赖 cap-llm 钥匙在后端，
+  浏览器模式下不可用。
+- 开始页模板画廊未在真机 Tauri 窗口里点过（内置浏览器视口本轮不可用），
+  交互验证依赖门禁 + 类型 + 构建；首次真机打开如遇样式意外，先查 `--zm-*` 变量。

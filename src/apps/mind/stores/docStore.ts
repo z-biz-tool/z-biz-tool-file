@@ -16,6 +16,7 @@ import { LAYOUT_LABELS, DISPLAY_LEVELS } from "../model/constants.ts";
 import { canRedo, canUndo, commit, createHistory, currentDoc, redo, reset, stackDepth, undo, type HistoryState } from "../engine/history.ts";
 import { normalize, relationshipReveal } from "../engine/tree.ts";
 import { parseEmmx, writeEmmx } from "../engine/emmx/codec.ts";
+import { buildTemplateDoc, type MindTemplate } from "../engine/templates.ts";
 import { applyTheme, findTheme } from "../engine/themelib.ts";
 import { native } from "../services/native.ts";
 import { useSettings } from "./settingsStore.ts";
@@ -74,6 +75,8 @@ export interface DocStoreState {
 
 export interface DocStoreActions {
   newDoc: (title?: string) => Promise<void>;
+  /** 从模板库建文档：树与布局来自模板，状态复位与 newDoc 完全同一份。 */
+  newDocFromTemplate: (t: MindTemplate) => Promise<void>;
   openBytes: (bytes: Uint8Array, path: string | null, title?: string) => Promise<boolean>;
   /** 把一份已解析好的文档装进编辑器（打开 / 导入 / 恢复快照三条路径共用）。 */
   applyDoc: (doc: DocumentModel, path: string | null, title?: string) => boolean;
@@ -161,6 +164,26 @@ export const useDoc = create<DocStore>((set, get) => ({
       warnings: [],
     });
     // 新建是一张干净的画布：上一份文档留下的 30% 不该跟着过来。
+    useUi.getState().setZoom(1);
+    useUi.getState().setReveal({});
+  },
+
+  async newDocFromTemplate(t) {
+    const doc = withDefaultTheme(buildTemplateDoc(t));
+    const now = Date.now();
+    set({
+      hist: createHistory(doc, "新建"),
+      path: null,
+      title: t.title,
+      activePageId: doc.pages[0].id,
+      selection: [doc.pages[0].rootId],
+      focusId: doc.pages[0].rootId,
+      editingId: null,
+      savedAt: now,
+      savedDoc: doc,
+      error: null,
+      warnings: [],
+    });
     useUi.getState().setZoom(1);
     useUi.getState().setReveal({});
   },

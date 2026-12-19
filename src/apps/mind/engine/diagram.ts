@@ -508,7 +508,9 @@ export function diagramTexts(page: Page, ids: readonly string[]): string[] {
 //   不动亿图 XML 格式 —— 零格式风险）；
 // - 引用记 `extras.image = { relId: "ai-<shapeId>.png", width, height }`；
 // - 渲染层（画布/SVG/PNG/PDF）看到 extras.image 就画 <image>。
-// 读侧（从 .emmx 回读 image）暂不实现：亿图样张没有 AI 图，第三步做。
+// 读侧（.emmx → extras.image）在 codec.ts：自造 `<ImageRef Rel W H>` 节点承引用
+// （同 BranchOffset/TaskInfo 的先例），media/ 容器条目按 relId 重键回裸名 ——
+// 键约定以本注释块为准，两处不许各长各的。
 // ======================================================================
 
 /**
