@@ -215,3 +215,51 @@ mind 板块从独立仓搬入后与 XMind / MindMaster 对表，差三件起步�
 **LaTeX 公式**（KaTeX 依赖 + 导出链路设计未定：PNG 走 `<img>` 解码 SVG，
 foreignObject 自包含性、canvas 污染判定、矢量 PDF 的字形嵌入都是待验证项，
 需要一次真机 spike 才能开写）与**实时协作**（需要后端，另立项）。
+
+---
+
+## 10. 追加：主题标记 + LaTeX 导出链路实证（2026-12-19 同日第六轮）
+
+### LaTeX：spike 拿到实证，集成仍另批
+
+用内置浏览器在真实 Chromium 里跑了 foreignObject 实验（`file://` 页面 +
+evaluateScript）：SVG-as-image 里自包含的 `<foreignObject>` HTML——
+**img 可解码、drawImage 可画（采样像素确系内容色）、`toDataURL` 不污染 canvas**。
+这钉死了 PNG/JPG/位图 PDF 那条 `buildSvg → <img> → canvas` 链路对公式的可行性。
+剩下的集成成本在别处：模型里 `extras.formula` 早已预留（零消费端），
+但主题文字的折行系统（`lines: string[]`）是纯文本假设，公式是"不可折行原子"，
+布局测量、三条绘制路径、KaTeX CSS+字体的自包含内联都是结构改动——
+按批次立项，不塞进本轮。
+
+### 主题标记（markers）
+
+XMind/亿图 的优先级旗、星标、对勾那类图标，此前完全没有：
+
+- **几何 path 而非 emoji**：矢量 PDF 的标准字体（Adobe-GB1）没有 emoji，
+  字形路线到导出必缺字。首批 10 枚（优先级 1/2/3、星、旗、完成、取消、待定、
+  注意、喜欢）全部是 16×16 局部坐标里的 path+数字，四条介质（画布/SVG/PNG/
+  矢量 PDF）平移各画，形状只定义一次（P-2）。落位右上角一排，`markerAnchors`
+  是唯一的排位函数。
+- 数据：`extras.markers: string[]`，白名单+去重+上限 6 在 `sanitizeMarkers`
+  一处收口（配置是用户能碰的，与主题库/模板同口径）；挂/摘走 `toggleMarker`。
+- 存储：emmx 自造 `<Markers V="a;b"/>` 节点（BranchOffset/TaskInfo 先例，
+  V 走**属性**——第一版读侧误用 Labels 的子节点 `<V>` 形式，往返当场红）。
+- 入口：主题信息面板（右键「附注与标记」）新增标记选择器，点选即时生效
+  （一次一枚撤销步，语义正好是"挂上/摘下"）；不做成右键子菜单——扁平菜单
+  加飞出层是另一个工程，先验证有没有人用。
+- **顺带修了一个上一批埋下的真 bug**：`ImageRef` 没登记进 `SHAPE_OWN_TAGS`，
+  改过一次的主题会把 carryUntouched 带回的原始节点与 keep() 重建的节点同时
+  留在 children 里（读侧只认第一条，写侧越攒越多）。`ImageRef`/`Markers`
+  一起补登记，回归测试钉死"改后存盘只许出现一次"。
+
+### 验证
+
+`tests/mindMarkers.test.ts` 8 例（注册表完整性、sanitize、toggle 语义含
+"满列表摘一枚放行"、锚点排位、paint 映射、.emmx 往返、ImageRef/Markers
+重复回归）。全量 957/957 绿；tsc/build 干净。
+
+### 没做的
+
+- LaTeX 公式集成（spike 已过，集成另批）；实时协作（需后端）。
+- 大纲视图/文本类导出（md/txt/csv）不展示标记：文本格式保持纯文本，
+  标记是视觉资产；要带出去走 SVG/PNG/PDF。

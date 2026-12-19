@@ -231,6 +231,8 @@ export interface ShapeExtras {
   attachments?: AttachmentRef[];
   comments?: CommentItem[];
   labels?: string[];
+  /** 主题标记（优先级/星/旗等，XMind 的 icons）：id 集，几何与白名单在 engine/markers.ts。 */
+  markers?: string[];
   marks?: MarkItem[];
   formula?: { latex: string };
   table?: TableData;

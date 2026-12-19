@@ -54,6 +54,7 @@ import {
 // 回写要按"画布怎么推导这一颗"补齐未声明的样式（01 A-17），所以这里必须用同一套推导，
 // 而不是另配一组常数。style.ts / theme.ts 都不反向依赖 codec，没有循环。
 import { defaultPalette, styleFor, type ThemePalette } from "../style.ts";
+import { sanitizeMarkers } from "../markers.ts";
 import { textWidth } from "../layout.ts";
 import { cloneNode, paletteForDoc } from "./theme.ts";
 
@@ -524,6 +525,14 @@ function parseShape(n: XmlNode, rels: Record<string, string>, warnings: string[]
   }
   const labels = vnode(find(n, "Labels"), "V");
   if (labels) extras.labels = labels.split(";").filter(Boolean);
+  // 主题标记：自造节点（同 BranchOffset/TaskInfo 的路，亿图读不懂只会忽略）。
+  // 白名单过滤与上限截断收口在 sanitizeMarkers —— 配置回来的 id 不许直接进 extras。
+  // V 走属性（与 BranchOffset 一致），不是 Labels 那种子节点 <V> 的形式。
+  const marks = attr(find(n, "Markers"), "V", "");
+  if (marks) {
+    const list = sanitizeMarkers(marks.split(";"));
+    if (list.length) extras.markers = list;
+  }
   const layoutNode = find(n, "Layout");
   // 折叠的真落点。早先这里读的是 LayoutDirection=="0"，那是认错键：亿图自己写的五份用户图里
   // LayoutDirection=0 有三分之一挂在叶子主题上（软件质量 36/72、测试基础 13/28、系统测试 9/14），
@@ -1612,6 +1621,10 @@ function buildShape(s: Shape, ctx: WriteCtx, from?: XmlNode): XmlNode | undefine
   keep("ImageRef", coveredBy(rawOf("ImageRef"), buildImageRef(s.extras.image)), () =>
     buildImageRef(s.extras.image)
   );
+  // 主题标记：与读侧 <Markers V> 配对（BranchOffset/TaskInfo 的自造节点路）。
+  keep("Markers", coveredBy(rawOf("Markers"), buildMarkers(s.extras.markers)), () =>
+    buildMarkers(s.extras.markers)
+  );
   carryUntouched(s, n, from);
   return n;
 }
@@ -1648,6 +1661,12 @@ function carryParagraphRecords(rawText: XmlNode | undefined, built: XmlNode): vo
 function buildImageRef(img?: Shape["extras"]["image"]): XmlNode | undefined {
   if (!img) return undefined;
   return el("ImageRef", { Rel: img.relId, W: String(img.width ?? 0), H: String(img.height ?? 0) });
+}
+
+/** extras.markers → 自造的 `<Markers V>` 节点；没挂标记就返回 undefined（keep 里落成"不写"）。 */
+function buildMarkers(list?: string[]): XmlNode | undefined {
+  if (!list?.length) return undefined;
+  return el("Markers", { V: list.join(";") });
 }
 
 function attachmentNode(list: NonNullable<Shape["extras"]["attachments"]>): XmlNode {
@@ -1747,6 +1766,10 @@ const SHAPE_OWN_TAGS = new Set([
   "Callout",
   "BranchOffset",
   "TaskInfo",
+  // 自造节点也归 buildShape 管：不登记的话，改过一次的主题会把 carryUntouched 带回的
+  // 原始节点和 keep() 重建的节点同时留在 children 里（读侧只认第一条，写侧越攒越多）。
+  "ImageRef",
+  "Markers",
 ]);
 
 /**

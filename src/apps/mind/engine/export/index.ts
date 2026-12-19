@@ -9,6 +9,7 @@
 import type { Page } from "../../types/model.ts";
 import { plainText } from "../../types/model.ts";
 import { outlineRows } from "../projections.ts";
+import { markerAnchors, MARKER_BY_ID } from "../markers.ts";
 import { buildPdf, type PdfOp, type PdfPage } from "./pdf.ts";
 import { buildSvg, paintPage, type Paint, type RenderOptions } from "./svg.ts";
 import { toCsv, toHtml, toMarkdown, toOpml, toSlidesMarkdown, toText, toTreeJson } from "./markup.ts";
@@ -189,6 +190,37 @@ export function pdfPagesOf(page: Page, opts: ExportOptions = {}): PdfPage[] {
         anchor: "middle",
       });
     });
+    // 主题标记：几何是 16×16 局部坐标，先平移到落位再走 fx/fy 映射（与 SVG 同一份 spec）。
+    if (b.markers?.length) {
+      const anchors = markerAnchors(b, b.markers.length);
+      b.markers.forEach((mid, i) => {
+        const spec = MARKER_BY_ID.get(mid);
+        if (!spec) return;
+        const a = anchors[i];
+        const tx = (v: number) => fx(a.x + v);
+        const ty = (v: number) => fy(a.y + v);
+        for (const it of spec.items) {
+          ops.push({
+            k: "path",
+            d: transformPath(it.d, tx, ty),
+            fill: it.fill,
+            stroke: it.stroke,
+            lineWidth: (it.lineWidth ?? 1.5) * s,
+          });
+        }
+        for (const t of spec.texts ?? []) {
+          ops.push({
+            k: "text",
+            x: tx(t.x),
+            y: ty(t.y),
+            size: t.size * s,
+            color: t.fill,
+            text: t.t,
+            anchor: "middle",
+          });
+        }
+      });
+    }
   }
   const pages: PdfPage[] = [{ width: paper.width, height: paper.height, ops }];
   if (opts.withOutline !== false) pages.push(outlinePdfPage(page, paper));

@@ -1,13 +1,16 @@
 /**
- * 主题附注、超链接与标签（亿图右键里那几项）。
+ * 主题附注、超链接、标签与标记（亿图右键里那几项）。
  *
  * 只在按"确定"时写一次 mutate：备注是逐字输入的，每敲一个字进一次撤销栈，
  * 用户按一次 Ctrl+Z 就只退掉半个字，撤销栈也会瞬间几百层深。
  * 清空即删除：note 与 hyperlink 写回 undefined、labels 写回空数组，
  * emmx 那边就不会再落 <Comment>/<HyperLink>/<Labels>。
+ * 标记是例外：点选即时生效（一次一个撤销步，语义正好是"挂上/摘下这一枚"），
+ * 不跟确定钮走 —— 面板开着时用户要看着画布上的标记增减来挑。
  */
 import { useEffect, useState } from "react";
 import { Input, Modal, Select } from "antd";
+import { MARKERS, MARKER_MAX, toggleMarker } from "../engine/markers.ts";
 import { updateExtras } from "../engine/tree.ts";
 import { useDoc } from "../stores/docStore.ts";
 import { useUi } from "../stores/uiStore.ts";
@@ -71,7 +74,7 @@ export function TopicInfoDialog({ page, onClose }: { page?: Page | null; onClose
   return (
     <Modal
       open={open}
-      title={shape ? `附注：${plainText(shape.text)}` : "附注"}
+      title={shape ? `附注与标记：${plainText(shape.text)}` : "附注与标记"}
       okText="确定"
       cancelText="取消"
       onOk={commit}
@@ -115,8 +118,68 @@ export function TopicInfoDialog({ page, onClose }: { page?: Page | null; onClose
               placeholder="多个标签用逗号隔开，如：原型，待评审"
             />
           </div>
+          <div>
+            <div style={{ fontSize: 12, color: "var(--zm-text-2)", marginBottom: 4 }}>
+              标记（点选即生效，最多 {MARKER_MAX} 枚）
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {MARKERS.map((m) => {
+                const on = (shape.extras.markers ?? []).includes(m.id);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-label={`${on ? "摘下" : "挂上"}标记 ${m.label}`}
+                    title={m.label}
+                    onClick={() => {
+                      if (!id) return;
+                      mutate("标记", (p) =>
+                        updateExtras(p, id, { markers: toggleMarker(p.shapes[id], m.id) })
+                      );
+                    }}
+                    style={{
+                      width: 30,
+                      height: 30,
+                      padding: 0,
+                      cursor: "pointer",
+                      borderRadius: 6,
+                      background: on ? "var(--zm-hover)" : "var(--zm-panel)",
+                      border: on ? "1.5px solid var(--zm-accent)" : "1px solid var(--zm-border)",
+                    }}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                      {m.items.map((it, k) => (
+                        <path
+                          key={k}
+                          d={it.d}
+                          fill={it.fill ?? "none"}
+                          stroke={it.stroke}
+                          strokeWidth={it.stroke ? it.lineWidth ?? 1.5 : undefined}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      ))}
+                      {(m.texts ?? []).map((t, k) => (
+                        <text
+                          key={`t-${k}`}
+                          x={t.x}
+                          y={t.y}
+                          fontSize={t.size}
+                          fontWeight="bold"
+                          textAnchor="middle"
+                          fill={t.fill}
+                        >
+                          {t.t}
+                        </text>
+                      ))}
+                    </svg>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div style={{ fontSize: 12, color: "var(--zm-text-2)" }}>
-            链接留空即清除；带备注或链接的主题左下角会出角标，有标签的在框底画出标签条。
+            链接留空即清除；带备注或链接的主题左下角会出角标，有标签的在框底画出标签条，标记排在框右上角。
           </div>
         </div>
       )}

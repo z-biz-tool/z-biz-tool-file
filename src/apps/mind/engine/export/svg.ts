@@ -21,6 +21,7 @@ import {
   type RelationshipPaint,
 } from "../layout.ts";
 import { descendants, revealCollapsed } from "../tree.ts";
+import { markerAnchors, MARKER_BY_ID, MARKER_MAX } from "../markers.ts";
 import {
   EDRAW_FONT_FAMILY,
   contrastText,
@@ -97,6 +98,8 @@ export interface ShapePaint {
    * 拖拽都不丢 —— 这是它与 only（下钻，直接不画）的本质区别。
    */
   dim?: boolean;
+  /** 主题标记（engine/markers.ts 的白名单 id，已过滤截断）：渲染层拿 markerAnchors 排位。 */
+  markers?: string[];
 }
 
 export interface Paint {
@@ -173,6 +176,7 @@ export function paintPage(page: Page, opts: RenderOptions = {}): Paint {
           ? s.extras.image.relId
           : undefined,
       dim: focusSet ? !focusSet.has(id) : undefined,
+      markers: (s.extras.markers ?? []).filter((m) => MARKER_BY_ID.has(m)).slice(0, MARKER_MAX),
     });
   }
   const pad = opts.padding ?? 40;
@@ -368,6 +372,31 @@ export function renderSvg(p: Paint, view: SvgView = fullView(p)): string {
           `<text x="${round(c.x + c.w / 2)}" y="${round(c.y + c.h / 2 + b.fontSize * 0.24)}" ` +
           `font-size="${round(b.fontSize * 0.68)}" text-anchor="middle" fill="${b.textColor}">${esc(c.text)}</text>`
       );
+    }
+    // 主题标记：右上角一排（落位与几何都在 engine/markers.ts，画布/PDF 同一份）。
+    if (b.markers?.length) {
+      const anchors = markerAnchors(b, b.markers.length);
+      b.markers.forEach((mid, i) => {
+        const spec = MARKER_BY_ID.get(mid);
+        if (!spec) return;
+        const a = anchors[i];
+        out.push(`<g transform="translate(${round(a.x)} ${round(a.y)})">`);
+        for (const it of spec.items) {
+          out.push(
+            `<path d="${it.d}" fill="${it.fill ?? "none"}"${
+              it.stroke
+                ? ` stroke="${it.stroke}" stroke-width="${it.lineWidth ?? 1.5}" stroke-linecap="round" stroke-linejoin="round"`
+                : ""
+            }/>`
+          );
+        }
+        for (const t of spec.texts ?? []) {
+          out.push(
+            `<text x="${t.x}" y="${t.y}" font-size="${t.size}" font-weight="bold" text-anchor="middle" fill="${t.fill}">${esc(t.t)}</text>`
+          );
+        }
+        out.push("</g>");
+      });
     }
     out.push(b.dim ? "</g>" : "");
   }

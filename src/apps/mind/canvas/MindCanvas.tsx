@@ -34,6 +34,7 @@ import {
   type ShapePaint,
 } from "../engine/export/svg.ts";
 import { fitView, quickBarAnchor } from "../engine/view.ts";
+import { markerAnchors, MARKER_BY_ID } from "../engine/markers.ts";
 import { TABLE_LAYOUTS } from "../engine/layout.ts";
 import type { NodeBox } from "../engine/layout.ts";
 import {
@@ -1011,8 +1012,8 @@ export function MindCanvas({ page }: MindCanvasProps) {
           });
         out.push({
           k: "note",
-          label: "附注",
-          tip: "备注与超链接",
+          label: "附注与标记",
+          tip: "备注 / 超链接 / 标签 / 标记",
           run: () => useUi.getState().openDialog("topicInfo"),
         });
         out.push({
@@ -1328,6 +1329,41 @@ export function MindCanvas({ page }: MindCanvasProps) {
                   </text>
                 </g>
               ))}
+              {/* 主题标记：右上角一排，几何与落位 = engine/markers.ts（SVG/PDF 同一份） */}
+              {b.markers?.length
+                ? markerAnchors(b, b.markers.length).map((a, i) => {
+                    const spec = MARKER_BY_ID.get(b.markers![i]);
+                    if (!spec) return null;
+                    return (
+                      <g key={`mk-${b.id}-${spec.id}`} transform={`translate(${a.x} ${a.y})`} pointerEvents="none">
+                        {spec.items.map((it, k) => (
+                          <path
+                            key={k}
+                            d={it.d}
+                            fill={it.fill ?? "none"}
+                            stroke={it.stroke}
+                            strokeWidth={it.stroke ? it.lineWidth ?? 1.5 : undefined}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        ))}
+                        {(spec.texts ?? []).map((t, k) => (
+                          <text
+                            key={`t-${k}`}
+                            x={t.x}
+                            y={t.y}
+                            fontSize={t.size}
+                            fontWeight="bold"
+                            textAnchor="middle"
+                            fill={t.fill}
+                          >
+                            {t.t}
+                          </text>
+                        ))}
+                      </g>
+                    );
+                  })
+                : null}
               {b.hiddenCount > 0 && (
                 <g
                   style={{ cursor: "pointer" }}
