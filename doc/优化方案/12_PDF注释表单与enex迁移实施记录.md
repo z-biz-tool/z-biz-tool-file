@@ -101,3 +101,31 @@
 - enex 的非图片附件（PDF/Word 附件）：v1 落占位提示，未迁移。
 - enex 的 `created` 原始时间未保留（文件时间 = 导入时间）；
   要保真需要 filetime crate 设 mtime，等有真实迁移需求再加。
+
+---
+
+## 5. 追加：0.2.7 安装实测揪出 NSIS 关联缺陷（2026-12-20）
+
+静默安装 0.2.7（`setup.exe /S`，currentUser 免管理员，注册表
+`HKCU\...\Uninstall` DisplayVersion 0.2.7 ✓）后发现 **HKCU\Software\Classes
+里一个本应用的 ProgId 都没有**——双击图片仍归 360 看图。
+
+取证链：构建产物 `release/nsis/x64/installer.nsi` 里 grep `RegisterExtension`
+**调用数为 0**（`FileAssociation.nsh` 只被 include 从未被调用）——
+**Tauri 的 NSIS 模板根本不烧 fileAssociations，只有 MSI/WiX 支持**。
+（MSI 数据库实测：Extension/ProgId 表里 7 个扩展齐全，但 perMachine 装到
+Program Files 会与 NSIS 版双安装共存，不走。）
+
+修复（产品级，不是装机后手工补）：`bundle.windows.nsis.installerHooks` 挂
+`src-tauri/windows/installer-hooks.nsh`——
+
+- `NSIS_HOOK_POSTINSTALL`：用官方 `FileAssociation.nsh` 的 `APP_ASSOCIATE`
+  注册 jpg/jpeg/png/gif/webp/bmp/emmx 七个扩展
+  （ProgId `z-biz-tool-file.{ext}`，SHELL_CONTEXT 在 currentUser 模式 = HKCU）；
+- `NSIS_HOOK_PREUNINSTALL`：`APP_UNASSOCIATE` 还原 `.ext` 的 `_backup` 键
+  （360 等旧软件的原关联），卸载不破坏现场。
+
+注意点：APP_ASSOCIATE 会把 `.ext` 的默认关联直接指到本应用（含备份还原机制）。
+这正合"替换旧看图器"的目标；Windows 的 UserChoice 哈希保护不拦这条
+安装器写入路径（拦截的是外部程序写 HKCU\...\FileExts\UserChoice）。
+
