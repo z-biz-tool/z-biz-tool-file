@@ -83,6 +83,7 @@ import { ProcessDetailDrawer } from "./components/ProcessDetailDrawer";
 import { AgentPanel } from "./agent/AgentPanel";
 import { CleanupTab } from "./components/tabs/CleanupTab";
 import { DiskTab } from "./components/tabs/DiskTab";
+import { BedSettingsTab } from "./components/tabs/BedSettingsTab";
 import { LargeFileTab } from "./components/tabs/LargeFileTab";
 import { NetworkTab } from "./components/tabs/NetworkTab";
 import { OverviewTab } from "./components/tabs/OverviewTab";
@@ -974,6 +975,15 @@ export default function SysApp() {
             onRefreshThermal={loadThermal}
             onTransferPrefs={openPrefsPanel}
           />
+        </ErrorBoundary>
+      ),
+    },
+    {
+      key: "bed",
+      label: "图床",
+      children: (
+        <ErrorBoundary label="图床设置页">
+          <BedSettingsTab />
         </ErrorBoundary>
       ),
     },

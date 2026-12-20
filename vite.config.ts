@@ -44,6 +44,12 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
+      // 多入口：screenshot 是全局截图遮罩层的独立小窗口（截完即关），
+      // 不许把主 SPA 的 antd 大包拽进去，单独入口单独 bundle
+      input: {
+        main: path.resolve(__dirname, "index.html"),
+        screenshot: path.resolve(__dirname, "screenshot.html"),
+      },
       output: {
         // 2026-11-06 性能优化：把体积大且**跨板块共用**的依赖拆成独立 chunk。
         //

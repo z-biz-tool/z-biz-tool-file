@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>zbt-screenshot</title>
+  <style>
+    /* 全屏遮罩独立入口：不加载主 SPA（antd 等一概不进这个包） */
+    html, body { margin: 0; padding: 0; overflow: hidden; background: transparent; }
+    #app { position: fixed; inset: 0; user-select: none; cursor: crosshair; }
+    #shot { position: absolute; inset: 0; width: 100vw; height: 100vh; object-fit: fill; pointer-events: none; }
+    #mask { position: absolute; inset: 0; pointer-events: none; }
+    #sel { position: absolute; box-shadow: 0 0 0 100000px rgba(0, 0, 0, 0.32); border: 1px solid #2f88ff; display: none; pointer-events: none; }
+    #size { position: absolute; background: rgba(31, 41, 55, 0.85); color: #fff; font: 12px/1.4 system-ui, sans-serif;
+            padding: 2px 8px; border-radius: 4px; display: none; pointer-events: none; white-space: nowrap; }
+    #bar { position: absolute; display: none; gap: 6px; background: #1f2937; border: 1px solid #3b4559;
+           border-radius: 8px; padding: 6px; pointer-events: auto; }
+    #bar button { background: #2b3648; color: #e5e7eb; border: 0; border-radius: 6px; padding: 6px 12px;
+                  font: 12px/1.4 system-ui, sans-serif; cursor: pointer; }
+    #bar button:hover { background: #3b82f6; color: #fff; }
+    #bar button.danger:hover { background: #ef4444; }
+    #toast { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(17, 24, 39, 0.92);
+             color: #fff; font: 13px/1.5 system-ui, sans-serif; padding: 10px 18px; border-radius: 8px; display: none;
+             max-width: 60vw; word-break: break-all; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <img id="shot" alt="" />
+    <div id="mask"></div>
+    <div id="sel"></div>
+    <div id="size"></div>
+    <div id="bar">
+      <button id="copy">复制 (Enter)</button>
+      <button id="save">保存</button>
+      <button id="upload">传图床</button>
+      <button id="cancel" class="danger">取消 (Esc)</button>
+    </div>
+    <div id="toast"></div>
+  </div>
+  <script type="module" src="/src/screenshot/main.tsx"></script>
+</body>
+</html>

@@ -40,6 +40,7 @@ mod ocr;
 mod office;
 mod operation;
 mod path_guard;
+mod screenshot_app;
 mod search;
 mod sftp;
 mod tags;
@@ -200,6 +201,22 @@ pub fn run() {
         // plugin:notification|is_permission_granted —— capabilities 必须同时给
         // notification:default，否则启动即 ACL 拒绝、整屏「启动失败」。
         .plugin(tauri_plugin_notification::init())
+        .plugin(
+            // 全局截图快捷键（Ctrl+Shift+A，QQ 截图同款）。Rust 侧注册不走 ACL；
+            // handler 按按键名分流，以后加更多全局键不用动插件构造。
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    use tauri_plugin_global_shortcut::ShortcutState;
+                    if event.state() == ShortcutState::Pressed
+                        && shortcut.to_string() == "ctrl+shift+a"
+                    {
+                        if let Err(e) = screenshot_app::capture_and_show(app) {
+                            eprintln!("[screenshot] 启动失败: {}", e);
+                        }
+                    }
+                })
+                .build(),
+        )
         .manage(viewer_openfile::Pending::default())
         .manage(WatcherState::default())
         .manage(aria2::Aria2State::default())
@@ -309,6 +326,14 @@ pub fn run() {
             viewer_cmds::set_desktop_wallpaper,
             viewer_cmds::print_image,
             viewer_openfile::viewer_take_pending,
+            screenshot_app::screenshot_start,
+            screenshot_app::screenshot_info,
+            screenshot_app::screenshot_finish,
+            screenshot_app::screenshot_crop,
+            screenshot_app::screenshot_save,
+            screenshot_app::screenshot_upload,
+            screenshot_app::screenshot_config_get,
+            screenshot_app::screenshot_config_save,
             commands::diff_files,
             commands::quick_diff_dirs,
             commands::apply_diff_side,
@@ -816,6 +841,14 @@ pub fn run() {
             mind_app::openfile::seed_from_args(app.handle());
             // 看图器：双击图片（删掉旧看图器后的默认打开器）同一条 argv 路。
             viewer_openfile::seed_from_args(app.handle());
+            // 全局截图快捷键（Rust 侧注册，不走 ACL）
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_global_shortcut::GlobalShortcutExt;
+                app.global_shortcut()
+                    .register("ctrl+shift+a")
+                    .map_err(|e| format!("注册全局截图快捷键失败: {}", e))?;
+            }
             // AI 内容工厂板块（2026-11-19 搬入）：启动即从加密存储载入服务商配置，
             // 渲染进程不主动调用也能生成。配置损坏只告警、不阻止应用启动。
             if let Err(e) = app.state::<aigen_app::ai_client::AppState>().load_config() {
