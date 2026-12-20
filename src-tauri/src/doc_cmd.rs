@@ -219,6 +219,177 @@ pub fn get_epub_cover(path: &str) -> Result<String, String> {
     cap_doc::get_epub_cover(path)
 }
 
+// ───────────────────────── PDF · 注释与表单（福昕替代 v1） ─────────────────────────
+//
+// 注释增删 / 便签 / 直显文字 / 涂白改字 / 表单查填。坐标是 PDF 用户空间
+// （原点左下角，y 向上，pt），由前端按页高做翻转。写操作走 blocking 池，
+// 守卫与其它 PDF 写命令同一条链：readable(输入) + writable(输出)。
+
+#[tauri::command]
+pub fn list_pdf_annotations(path: &str) -> Result<Vec<cap_doc::PdfAnnotation>, String> {
+    path_guard::readable(path)?;
+    cap_doc::list_pdf_annotations(path)
+}
+
+#[tauri::command]
+pub async fn delete_pdf_annotations(
+    input_path: String,
+    output_path: String,
+    ids: Vec<u32>,
+) -> Result<u32, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        delete_pdf_annotations_checked(input_path, output_path, ids)
+    })
+    .await
+    .map_err(|e| format!("删除注释任务中断: {}", e))?
+}
+
+pub fn delete_pdf_annotations_checked(
+    input_path: String,
+    output_path: String,
+    ids: Vec<u32>,
+) -> Result<u32, String> {
+    path_guard::readable(&input_path)?;
+    path_guard::writable(&output_path)?;
+    cap_doc::delete_pdf_annotations(&input_path, &output_path, ids)
+}
+
+#[tauri::command]
+pub async fn add_pdf_note(
+    input_path: String,
+    output_path: String,
+    page: u32,
+    x: f64,
+    y: f64,
+    text: String,
+    author: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        add_pdf_note_checked(input_path, output_path, page, x, y, text, author)
+    })
+    .await
+    .map_err(|e| format!("加便签任务中断: {}", e))?
+}
+
+pub fn add_pdf_note_checked(
+    input_path: String,
+    output_path: String,
+    page: u32,
+    x: f64,
+    y: f64,
+    text: String,
+    author: String,
+) -> Result<(), String> {
+    path_guard::readable(&input_path)?;
+    path_guard::writable(&output_path)?;
+    cap_doc::add_pdf_note(&input_path, &output_path, page, x, y, text, author)
+}
+
+#[tauri::command]
+pub async fn add_pdf_free_text(
+    input_path: String,
+    output_path: String,
+    page: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    text: String,
+    size: f64,
+    author: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        add_pdf_free_text_checked(
+            input_path, output_path, page, x, y, width, text, size, author,
+        )
+    })
+    .await
+    .map_err(|e| format!("加批注任务中断: {}", e))?
+}
+
+pub fn add_pdf_free_text_checked(
+    input_path: String,
+    output_path: String,
+    page: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    text: String,
+    size: f64,
+    author: String,
+) -> Result<(), String> {
+    path_guard::readable(&input_path)?;
+    path_guard::writable(&output_path)?;
+    cap_doc::add_pdf_free_text(
+        &input_path, &output_path, page, x, y, width, text, size, author,
+    )
+}
+
+#[tauri::command]
+pub async fn cover_pdf_region(
+    input_path: String,
+    output_path: String,
+    page: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    text: String,
+    size: f64,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        cover_pdf_region_checked(input_path, output_path, page, x, y, width, height, text, size)
+    })
+    .await
+    .map_err(|e| format!("涂白改字任务中断: {}", e))?
+}
+
+pub fn cover_pdf_region_checked(
+    input_path: String,
+    output_path: String,
+    page: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    text: String,
+    size: f64,
+) -> Result<(), String> {
+    path_guard::readable(&input_path)?;
+    path_guard::writable(&output_path)?;
+    cap_doc::cover_pdf_region(
+        &input_path, &output_path, page, x, y, width, height, text, size,
+    )
+}
+
+#[tauri::command]
+pub fn list_pdf_form_fields(path: &str) -> Result<Vec<cap_doc::PdfFormField>, String> {
+    path_guard::readable(path)?;
+    cap_doc::list_pdf_form_fields(path)
+}
+
+#[tauri::command]
+pub async fn fill_pdf_form_fields(
+    input_path: String,
+    output_path: String,
+    values: Vec<cap_doc::FormFieldValue>,
+) -> Result<u32, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        fill_pdf_form_fields_checked(input_path, output_path, values)
+    })
+    .await
+    .map_err(|e| format!("填写表单任务中断: {}", e))?
+}
+
+pub fn fill_pdf_form_fields_checked(
+    input_path: String,
+    output_path: String,
+    values: Vec<cap_doc::FormFieldValue>,
+) -> Result<u32, String> {
+    path_guard::readable(&input_path)?;
+    path_guard::writable(&output_path)?;
+    cap_doc::fill_pdf_form_fields(&input_path, &output_path, values)
+}
+
 #[cfg(test)]
 mod guard_tests {
     //! 守卫测试必须留在本仓：它们验证的是 `path_guard` 在文档命令上的拦截，
@@ -239,6 +410,8 @@ mod guard_tests {
             extract_pdf_text("/etc/passwd").unwrap_err(),
             get_pdf_metadata("/etc/passwd").unwrap_err(),
             parse_epub("/etc/passwd").unwrap_err(),
+            list_pdf_annotations("/etc/passwd").unwrap_err(),
+            list_pdf_form_fields("/etc/passwd").unwrap_err(),
         ] {
             assert!(
                 err.contains("系统保护") || err.contains("拒绝"),
@@ -267,10 +440,74 @@ mod guard_tests {
         );
 
         let err =
-            watermark_pdf_checked(input, dest, "x".into(), 0.3).expect_err("敏感目录必须被拦下");
+            watermark_pdf_checked(input.clone(), dest.clone(), "x".into(), 0.3).expect_err("敏感目录必须被拦下");
         assert!(
             err.contains("保护") || err.contains("拒绝"),
             "watermark 输出未过写守卫: {}",
+            err
+        );
+
+        // 注释/表单这批写命令走同一条链，别在新增时漏守卫
+        let err = delete_pdf_annotations_checked(input.clone(), dest.clone(), vec![1])
+            .expect_err("敏感目录必须被拦下");
+        assert!(
+            err.contains("保护") || err.contains("拒绝"),
+            "delete_annot 输出未过写守卫: {}",
+            err
+        );
+        let err = add_pdf_note_checked(input.clone(), dest.clone(), 1, 0.0, 0.0, "t".into(), "a".into())
+            .expect_err("敏感目录必须被拦下");
+        assert!(
+            err.contains("保护") || err.contains("拒绝"),
+            "add_note 输出未过写守卫: {}",
+            err
+        );
+        let err = add_pdf_free_text_checked(
+            input.clone(),
+            dest.clone(),
+            1,
+            0.0,
+            0.0,
+            100.0,
+            "t".into(),
+            12.0,
+            "a".into(),
+        )
+        .expect_err("敏感目录必须被拦下");
+        assert!(
+            err.contains("保护") || err.contains("拒绝"),
+            "free_text 输出未过写守卫: {}",
+            err
+        );
+        let err = cover_pdf_region_checked(
+            input.clone(),
+            dest.clone(),
+            1,
+            0.0,
+            0.0,
+            10.0,
+            10.0,
+            String::new(),
+            12.0,
+        )
+        .expect_err("敏感目录必须被拦下");
+        assert!(
+            err.contains("保护") || err.contains("拒绝"),
+            "cover 输出未过写守卫: {}",
+            err
+        );
+        let err = fill_pdf_form_fields_checked(
+            input,
+            dest,
+            vec![cap_doc::FormFieldValue {
+                name: "f".into(),
+                value: "v".into(),
+            }],
+        )
+        .expect_err("敏感目录必须被拦下");
+        assert!(
+            err.contains("保护") || err.contains("拒绝"),
+            "fill_form 输出未过写守卫: {}",
             err
         );
 

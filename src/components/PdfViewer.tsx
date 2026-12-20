@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { Button, InputNumber, Space, Tag, theme } from "antd";
+import { lazy, Suspense, useState, useEffect } from "react";
+import { Button, Drawer, InputNumber, Space, Spin, Tag, theme } from "antd";
 import {
   ZoomInOutlined,
   ZoomOutOutlined,
@@ -7,10 +7,14 @@ import {
   RotateRightOutlined,
   FileTextOutlined,
   PrinterOutlined,
+  EditOutlined,
 } from "@ant-design/icons";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke } from "@tauri-apps/api/core";
 import { useTheme, LoadingState, ErrorState } from "../_shared";
+
+// 编辑面板（注释删除 / 便签 / 表单填写）按需加载：预览 PDF 不该背编辑器的包
+const PdfEditPanel = lazy(() => import("./PdfEditPanel"));
 
 interface Props {
   filePath: string;
@@ -34,6 +38,7 @@ export default function PdfViewer({ filePath }: Props) {
   const [rotation, setRotation] = useState(0);
   const [fallbackText, setFallbackText] = useState("");
   const [useIframe, setUseIframe] = useState(true);
+  const [editOpen, setEditOpen] = useState(false);
 
   // PDF.js 浏览器内置 viewer 的 view 参数：FitH = 横向适配 iframe 宽度，
   // 这样无论预览区多宽，PDF 页面都会自动按比例占满，不再缩在一边。
@@ -123,6 +128,13 @@ export default function PdfViewer({ filePath }: Props) {
 
         <div style={{ flex: 1 }} />
 
+        <Button
+          size="small"
+          icon={<EditOutlined />}
+          onClick={() => setEditOpen(true)}
+        >
+          编辑
+        </Button>
         <Button size="small" icon={<FileTextOutlined />} onClick={() => {
           if (useIframe) {
             setUseIframe(false);
@@ -170,6 +182,24 @@ export default function PdfViewer({ filePath }: Props) {
           </div>
         )}
       </div>
+
+      <Drawer
+        title="PDF 编辑"
+        placement="right"
+        width={420}
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        destroyOnClose
+      >
+        {editOpen && (
+          <Suspense fallback={<Spin style={{ display: "block", margin: "48px auto" }} />}>
+            <PdfEditPanel
+              filePath={filePath}
+              pageCount={meta?.page_count ?? 0}
+            />
+          </Suspense>
+        )}
+      </Drawer>
     </div>
   );
 }
