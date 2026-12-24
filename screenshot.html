@@ -10,32 +10,77 @@
     #app { position: fixed; inset: 0; user-select: none; cursor: crosshair; }
     #shot { position: absolute; inset: 0; width: 100vw; height: 100vh; object-fit: fill; pointer-events: none; }
     #mask { position: absolute; inset: 0; pointer-events: none; }
+    #anno { position: absolute; display: none; cursor: crosshair; }
     #sel { position: absolute; box-shadow: 0 0 0 100000px rgba(0, 0, 0, 0.32); border: 1px solid #2f88ff; display: none; pointer-events: none; }
     #size { position: absolute; background: rgba(31, 41, 55, 0.85); color: #fff; font: 12px/1.4 system-ui, sans-serif;
             padding: 2px 8px; border-radius: 4px; display: none; pointer-events: none; white-space: nowrap; }
-    #bar { position: absolute; display: none; gap: 6px; background: #1f2937; border: 1px solid #3b4559;
-           border-radius: 8px; padding: 6px; pointer-events: auto; }
-    #bar button { background: #2b3648; color: #e5e7eb; border: 0; border-radius: 6px; padding: 6px 12px;
-                  font: 12px/1.4 system-ui, sans-serif; cursor: pointer; }
-    #bar button:hover { background: #3b82f6; color: #fff; }
-    #bar button.danger:hover { background: #ef4444; }
+    #bar { position: absolute; display: none; background: #1f2937; border: 1px solid #3b4559; border-radius: 8px;
+           padding: 6px 8px; pointer-events: auto; align-items: center; gap: 6px; }
+    #bar .group { display: flex; align-items: center; gap: 3px; }
+    #bar .sep { width: 1px; height: 20px; background: #3b4559; margin: 0 2px; }
+    #bar button { background: transparent; color: #cbd5e1; border: 0; border-radius: 5px; padding: 5px 7px;
+                  font: 12px/1.4 system-ui, sans-serif; cursor: pointer; display: flex; align-items: center;
+                  justify-content: center; min-width: 26px; height: 26px; }
+    #bar button:hover { background: #37415a; color: #fff; }
+    #bar button.active { background: #2f88ff; color: #fff; }
+    #bar button.danger:hover { background: #ef4444; color: #fff; }
+    #bar svg { width: 15px; height: 15px; display: block; }
+    #colors button { width: 18px; height: 18px; border-radius: 50%; padding: 0; border: 2px solid transparent; }
+    #colors button.active { border-color: #fff; background: inherit; }
+    #colors button:hover { background: inherit; filter: brightness(1.2); }
+    #widths button { font-size: 13px; font-weight: bold; }
+    #textinput { position: absolute; display: none; background: rgba(255,255,255,0.95); color: #111;
+                 border: 1px solid #2f88ff; border-radius: 4px; font: 14px/1.4 system-ui, sans-serif;
+                 padding: 4px 6px; outline: none; z-index: 30; }
     #toast { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(17, 24, 39, 0.92);
              color: #fff; font: 13px/1.5 system-ui, sans-serif; padding: 10px 18px; border-radius: 8px; display: none;
-             max-width: 60vw; word-break: break-all; pointer-events: none; }
+             max-width: 60vw; word-break: break-all; pointer-events: none; z-index: 40; }
   </style>
 </head>
 <body>
   <div id="app">
     <img id="shot" alt="" />
     <div id="mask"></div>
+    <canvas id="anno"></canvas>
     <div id="sel"></div>
     <div id="size"></div>
     <div id="bar">
-      <button id="copy">复制 (Enter)</button>
-      <button id="save">保存</button>
-      <button id="upload">传图床</button>
-      <button id="cancel" class="danger">取消 (Esc)</button>
+      <div class="group" id="tools">
+        <button data-tool="rect" title="矩形 (R)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3.5" width="11" height="9" rx="1"/></svg></button>
+        <button data-tool="ellipse" title="椭圆 (E)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><ellipse cx="8" cy="8" rx="5.5" ry="4.5"/></svg></button>
+        <button data-tool="brush" title="画笔 (B)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 13c0-3 2-4 4-6l5-5 2 2-5 5c-2 2-3 4-6 4z"/></svg></button>
+        <button data-tool="arrow" title="箭头 (A)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 13L13 3M13 3h-5M13 3v5"/></svg></button>
+        <button data-tool="text" title="文字 (T)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4h10M8 4v9M6 13h4"/></svg></button>
+        <button data-tool="mosaic" title="马赛克 (M)"><svg viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5" opacity=".6"/><rect x="2" y="9" width="5" height="5" opacity=".6"/><rect x="9" y="9" width="5" height="5"/></svg></button>
+      </div>
+      <div class="sep"></div>
+      <div class="group" id="colors">
+        <button class="swatch active" data-color="#ff4646" style="background:#ff4646" title="红"></button>
+        <button class="swatch" data-color="#ffd21e" style="background:#ffd21e" title="黄"></button>
+        <button class="swatch" data-color="#2f88ff" style="background:#2f88ff" title="蓝"></button>
+        <button class="swatch" data-color="#33d17a" style="background:#33d17a" title="绿"></button>
+        <button class="swatch" data-color="#ffffff" style="background:#ffffff" title="白"></button>
+      </div>
+      <div class="sep"></div>
+      <div class="group" id="widths">
+        <button data-width="2" title="细">•</button>
+        <button data-width="4" class="active" title="中">•</button>
+        <button data-width="7" title="粗">•</button>
+      </div>
+      <div class="sep"></div>
+      <div class="group">
+        <button id="undo" title="撤销 (Ctrl+Z)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 3L3 6l3 3M3 6h7a4 4 0 010 8H8"/></svg></button>
+        <button id="redo" title="重做 (Ctrl+Y)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3l3 3-3 3M13 6H6a4 4 0 000 8h2"/></svg></button>
+      </div>
+      <div class="sep"></div>
+      <div class="group" id="actions">
+        <button id="copy" title="复制到剪贴板 (Enter)">复制</button>
+        <button id="save" title="另存为">保存</button>
+        <button id="upload" title="上传图床，URL 进剪贴板">传图床</button>
+        <button id="cancel" class="danger" title="关闭 (Esc)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
     </div>
+    <input id="textinput" placeholder="输入文字，回车确认" />
     <div id="toast"></div>
   </div>
   <script type="module" src="/src/screenshot/main.tsx"></script>

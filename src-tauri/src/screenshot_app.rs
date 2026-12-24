@@ -178,6 +178,37 @@ pub async fn screenshot_save(crop_path: String, dest: String) -> Result<(), Stri
     .map_err(|e| format!("保存任务中断: {}", e))?
 }
 
+/// 前端把「裁剪 + 标注」合成后的成品 PNG（dataURL）交回 Rust 落盘，
+/// 保存/上传走文件链路；复制在前端剪贴板完成，不经此。
+/// 截图标注全在前端 canvas 画，这是成品进文件系统的唯一入口。
+#[tauri::command]
+pub async fn screenshot_commit(data_url: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let raw = data_url
+            .strip_prefix("data:image/png;base64,")
+            .ok_or_else(|| "不是 PNG dataURL".to_string())?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(raw)
+            .map_err(|e| format!("解码 PNG 失败: {}", e))?;
+        if bytes.is_empty() {
+            return Err("成品图是空的".to_string());
+        }
+        let dest = temp_dir().join(format!(
+            "zbt-shot-final-{}.png",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0)
+        ));
+        let dest_str = dest.to_string_lossy().into_owned();
+        crate::path_guard::writable(&dest_str)?;
+        std::fs::write(&dest, &bytes).map_err(|e| format!("落盘失败: {}", e))?;
+        Ok(dest_str)
+    })
+    .await
+    .map_err(|e| format!("落盘任务中断: {}", e))?
+}
+
 // ───────────────────────── 图床配置与上传 ─────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

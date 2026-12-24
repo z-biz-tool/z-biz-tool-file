@@ -202,13 +202,13 @@ pub fn run() {
         // notification:default，否则启动即 ACL 拒绝、整屏「启动失败」。
         .plugin(tauri_plugin_notification::init())
         .plugin(
-            // 全局截图快捷键（Ctrl+Shift+A，QQ 截图同款）。Rust 侧注册不走 ACL；
+            // 全局截图快捷键（Ctrl+Shift+X，Snipaste 同款）。Rust 侧注册不走 ACL；
             // handler 按按键名分流，以后加更多全局键不用动插件构造。
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
                     use tauri_plugin_global_shortcut::ShortcutState;
                     if event.state() == ShortcutState::Pressed
-                        && shortcut.to_string() == "ctrl+shift+a"
+                        && shortcut.to_string() == "ctrl+shift+x"
                     {
                         if let Err(e) = screenshot_app::capture_and_show(app) {
                             eprintln!("[screenshot] 启动失败: {}", e);
@@ -331,6 +331,7 @@ pub fn run() {
             screenshot_app::screenshot_finish,
             screenshot_app::screenshot_crop,
             screenshot_app::screenshot_save,
+            screenshot_app::screenshot_commit,
             screenshot_app::screenshot_upload,
             screenshot_app::screenshot_config_get,
             screenshot_app::screenshot_config_save,
@@ -846,7 +847,7 @@ pub fn run() {
             {
                 use tauri_plugin_global_shortcut::GlobalShortcutExt;
                 app.global_shortcut()
-                    .register("ctrl+shift+a")
+                    .register("ctrl+shift+x")
                     .map_err(|e| format!("注册全局截图快捷键失败: {}", e))?;
             }
             // AI 内容工厂板块（2026-11-19 搬入）：启动即从加密存储载入服务商配置，
