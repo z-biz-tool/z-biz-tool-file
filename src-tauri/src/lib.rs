@@ -207,9 +207,12 @@ pub fn run() {
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
                     use tauri_plugin_global_shortcut::ShortcutState;
-                    if event.state() == ShortcutState::Pressed
-                        && shortcut.to_string() == "ctrl+shift+x"
-                    {
+                    // global-hotkey 的 Display 输出 "shift+control+x"（修饰键固定顺序
+                    // shift→control→alt→super、且用全称 control），拿 to_string 比对
+                    // "ctrl+shift+x" 永远不等、handler 永不触发；改用 parse 后的结构相等。
+                    let want: Option<tauri_plugin_global_shortcut::Shortcut> =
+                        "ctrl+shift+x".parse().ok();
+                    if event.state() == ShortcutState::Pressed && want.as_ref() == Some(shortcut) {
                         if let Err(e) = screenshot_app::capture_and_show(app) {
                             eprintln!("[screenshot] 启动失败: {}", e);
                         }
