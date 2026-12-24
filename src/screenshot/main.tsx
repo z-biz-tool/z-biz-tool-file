@@ -87,8 +87,15 @@ function drawSelection(x: number, y: number, w: number, h: number): void {
   sizeLabel.style.top = `${labelY}px`;
 }
 
+window.addEventListener("contextmenu", (e) => e.preventDefault());
+
 app.addEventListener("mousedown", (e) => {
   if (busy || isAnnotating()) return; // 标注模式里画布自己处理
+  if (e.button === 2) {
+    // 框选前右键 = 取消（此时工具条未出，Esc/右键是唯一退路）
+    finish();
+    return;
+  }
   if (e.button !== 0) return;
   dragging = true;
   rect = null;
@@ -416,10 +423,14 @@ redoBtn.addEventListener("click", () => doRedo());
 $("cancel").addEventListener("click", () => finish());
 
 window.addEventListener("keydown", (e) => {
-  if (!isAnnotating() || busy) return;
+  if (busy) return;
   if (e.key === "Escape") {
+    // 框选前/标注中 Esc 都整体取消（框选前工具条还没出，全靠 Esc/右键退）
     finish();
-  } else if (e.key === "Enter") {
+    return;
+  }
+  if (!isAnnotating()) return;
+  if (e.key === "Enter") {
     void doCopy();
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
