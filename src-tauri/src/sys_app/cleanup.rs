@@ -183,7 +183,7 @@ fn approved_cleanup_root(declared: &str) -> Option<PathBuf> {
         return None;
     }
     let canonical = canonicalize_clean(&path).ok()?;
-    if is_denied(&canonical) || !under_allowed_root(&canonical) {
+    if is_denied(&canonical) || !(under_allowed_root(&canonical) || under_extra_cache_root(&canonical)) {
         return None;
     }
     // 允许根**本身**（家目录、`$TMPDIR`）永远不是清理目标 —— 只接受严格位于其下的目录。
@@ -197,6 +197,31 @@ fn approved_cleanup_root(declared: &str) -> Option<PathBuf> {
         return None;
     }
     Some(canonical)
+}
+
+/// 环境变量声明的包管理器缓存根：`npm_config_cache` / `PIP_CACHE_DIR`。
+/// 这些目录**按定义就是可重新下载的缓存**，所以允许清理；本机把 npm 缓存
+/// 搬到 `D:\npm-cache` 这类非家目录位置时，规则表里指向家目录的那条够不着，
+/// 靠这里放行。黑名单依然优先 —— 缓存目录再怎么配也不会越过它。
+fn extra_cache_roots() -> Vec<PathBuf> {
+    ["npm_config_cache", "PIP_CACHE_DIR"]
+        .iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .filter(|value| !value.trim().is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_dir())
+        .collect()
+}
+
+fn under_any_root(canonical: &Path, roots: &[PathBuf]) -> bool {
+    roots
+        .iter()
+        .filter_map(|root| canonicalize_clean(root).ok())
+        .any(|root| canonical.starts_with(&root))
+}
+
+fn under_extra_cache_root(canonical: &Path) -> bool {
+    under_any_root(canonical, &extra_cache_roots())
 }
 
 // 垃圾清理类别
@@ -395,24 +420,20 @@ fn startup_item(
 }
 
 // 获取系统垃圾目录
+//
+// 规则口径对标 360/CCleaner 的「系统垃圾」分类，但**全部限定在用户态**：
+// 用户资料目录 / 临时目录 / 环境变量声明的缓存目录。需要管理员特权且在
+// 黑名单上的位置（C:\Windows\Temp、传递优化缓存等）刻意不进表 —— v1 不做提权。
 fn get_junk_paths() -> Vec<(String, String, String, RiskLevel)> {
     let mut paths: Vec<(String, String, String, RiskLevel)> = Vec::new();
 
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let Some(home) = dirs::home_dir() {
         // 通用垃圾目录
         paths.push((
             "user_cache".to_string(),
             "用户缓存".to_string(),
             home.join(".cache").to_string_lossy().to_string(),
-            RiskLevel::Safe,
-        ));
-        paths.push((
-            "user_temp".to_string(),
-            "用户临时文件".to_string(),
-            std::env::temp_dir()
-                .join("z-biz-tool-sys")
-                .to_string_lossy()
-                .to_string(),
             RiskLevel::Safe,
         ));
         paths.push((
@@ -461,7 +482,7 @@ fn get_junk_paths() -> Vec<(String, String, String, RiskLevel)> {
         ));
     }
 
-    // 系统级垃圾目录
+    // 全平台的用户临时目录（Windows 上就是 %TEMP%，本机缓存规则表里最大的一块）
     paths.push((
         "tmp".to_string(),
         "系统临时目录".to_string(),
@@ -517,26 +538,145 @@ fn get_junk_paths() -> Vec<(String, String, String, RiskLevel)> {
 
     #[cfg(target_os = "windows")]
     {
-        if let Ok(windir) = std::env::var("WINDIR") {
+        let local = std::env::var("LOCALAPPDATA").ok();
+        let roaming = std::env::var("APPDATA").ok();
+
+        // ── 系统产生的缓存（「系统垃圾」口径）──
+        if let Some(local) = &local {
             paths.push((
-                "win_temp".to_string(),
-                "Windows 临时目录".to_string(),
-                format!("{}\\Temp", windir),
+                "win_thumbcache".to_string(),
+                "缩略图缓存".to_string(),
+                format!(r"{local}\Microsoft\Windows\Explorer"),
+                RiskLevel::Moderate,
+            ));
+            paths.push((
+                "win_wer".to_string(),
+                "错误报告（WER）".to_string(),
+                format!(r"{local}\Microsoft\Windows\WER"),
+                RiskLevel::Safe,
+            ));
+            paths.push((
+                "win_crashdumps".to_string(),
+                "崩溃转储".to_string(),
+                format!(r"{local}\CrashDumps"),
+                RiskLevel::Safe,
+            ));
+            paths.push((
+                "win_d3dscache".to_string(),
+                "DirectX 着色器缓存".to_string(),
+                format!(r"{local}\D3DSCache"),
                 RiskLevel::Safe,
             ));
         }
-        paths.push((
-            "win_recent".to_string(),
-            "Windows 最近文件".to_string(),
-            "C:\\Users\\Default\\AppData\\Roaming\\Microsoft\\Windows\\Recent".to_string(),
-            RiskLevel::Moderate,
-        ));
-        paths.push((
-            "win_logs".to_string(),
-            "Windows 日志".to_string(),
-            "C:\\Windows\\Logs".to_string(),
-            RiskLevel::Risky,
-        ));
+        if let Some(roaming) = &roaming {
+            paths.push((
+                "win_recent".to_string(),
+                "最近文件列表".to_string(),
+                format!(r"{roaming}\Microsoft\Windows\Recent"),
+                RiskLevel::Moderate,
+            ));
+        }
+
+        // ── 浏览器缓存（按 profile 展开）──
+        // 只清 profile 下的 Cache 系目录；User Data 整目录里有书签/密码/扩展，绝不能碰。
+        let mut push = |id: &str, name: &str, path: PathBuf, risk: RiskLevel| {
+            paths.push((
+                id.to_string(),
+                name.to_string(),
+                path.to_string_lossy().to_string(),
+                risk,
+            ));
+        };
+        for (browser, user_data) in [
+            ("Chrome", r"Google\Chrome\User Data"),
+            ("Edge", r"Microsoft\Edge\User Data"),
+        ] {
+            let Some(local) = &local else { continue };
+            let root = PathBuf::from(format!(r"{local}\{user_data}"));
+            let Ok(profiles) = fs::read_dir(&root) else {
+                continue;
+            };
+            for profile in profiles.filter_map(Result::ok) {
+                let profile_dir = profile.path();
+                if !profile_dir.is_dir() {
+                    continue;
+                }
+                for cache in ["Cache", "Code Cache", "GPUCache", r"Service Worker\CacheStorage"] {
+                    let cache_dir = profile_dir.join(cache);
+                    if cache_dir.is_dir() {
+                        push(
+                            &format!("browser_cache_{browser}"),
+                            &format!("{browser} 缓存"),
+                            cache_dir,
+                            RiskLevel::Moderate,
+                        );
+                    }
+                }
+            }
+        }
+        if let Some(local) = &local {
+            let profiles = PathBuf::from(format!(r"{local}\Mozilla\Firefox\Profiles"));
+            if let Ok(entries) = fs::read_dir(&profiles) {
+                for entry in entries.filter_map(Result::ok) {
+                    let cache2 = entry.path().join("cache2");
+                    if cache2.is_dir() {
+                        push("browser_cache_firefox", "Firefox 缓存", cache2, RiskLevel::Moderate);
+                    }
+                }
+            }
+        }
+
+        // ── 开发缓存（开发机的大头；性质都是「删了会重新下载」）──
+        if let Some(local) = &local {
+            push("npm_cache", "npm 缓存", PathBuf::from(format!(r"{local}\npm-cache")), RiskLevel::Safe);
+            push("pip_cache", "pip 缓存", PathBuf::from(format!(r"{local}\pip\cache")), RiskLevel::Moderate);
+            push("yarn_cache", "Yarn 缓存", PathBuf::from(format!(r"{local}\Yarn\Cache")), RiskLevel::Moderate);
+            push("pnpm_store", "pnpm 仓库", PathBuf::from(format!(r"{local}\pnpm\store")), RiskLevel::Moderate);
+        }
+        // npm / pip 的缓存位置被环境变量改走的（比如 npm 缓存搬去了 D:\npm-cache）也扫进来；
+        // 同 id 会归并成一类。不存在的目录在扫描闸上会被自然过滤。
+        for cache_root in extra_cache_roots() {
+            push(
+                "env_cache",
+                "环境变量指定的包管理缓存",
+                cache_root,
+                RiskLevel::Safe,
+            );
+        }
+        if let Some(home) = dirs::home_dir() {
+            // 只清 registry\cache（.crate 归档）；registry\src 是解压源码，删了会拖慢下次构建
+            push(
+                "cargo_registry_cache",
+                "Cargo 注册表归档缓存",
+                home.join(r".cargo\registry\cache"),
+                RiskLevel::Moderate,
+            );
+            push(
+                "nuget_packages",
+                "NuGet 包缓存",
+                home.join(r".nuget\packages"),
+                RiskLevel::Moderate,
+            );
+            push(
+                "gradle_caches",
+                "Gradle 缓存",
+                home.join(r".gradle\caches"),
+                RiskLevel::Moderate,
+            );
+            push(
+                "maven_repo",
+                "Maven 本地仓库",
+                home.join(r".m2\repository"),
+                RiskLevel::Moderate,
+            );
+            // HuggingFace / torch 等模型缓存的传统落点，一条兜住
+            push(
+                "user_cache",
+                "用户缓存（模型/工具）",
+                home.join(".cache"),
+                RiskLevel::Moderate,
+            );
+        }
     }
 
     paths
@@ -1497,10 +1637,17 @@ mod tests {
         let dir = fixture("symlink");
         let target = if cfg!(windows) { "C:\\Windows" } else { "/etc" };
         let link = dir.join("假目录");
+        // Windows 上建目录符号链接需要 SeCreateSymbolicLinkPrivilege（管理员或
+        // 开发者模式）；没有特权时这个场景根本搭不出来，跳过而不是炸掉 ——
+        // 有特权的 CI 上这条断言照常执行。
         #[cfg(unix)]
         std::os::unix::fs::symlink(target, &link).expect("测试需要能建符号链接");
         #[cfg(windows)]
-        std::os::windows::fs::symlink_dir(target, &link).expect("测试需要能建目录符号链接");
+        if std::os::windows::fs::symlink_dir(target, &link).is_err() {
+            println!("跳过 ut11：当前环境没有创建符号链接的特权");
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
 
         assert!(
             approved_cleanup_root(&link.to_string_lossy()).is_none(),
@@ -1556,5 +1703,104 @@ mod tests {
         assert_eq!(result.deleted_files, 0, "{result:?}");
         assert_eq!(result.freed_bytes, 0, "{result:?}");
         assert_eq!(result.skipped_paths, traversals.len(), "{result:?}");
+    }
+}
+
+#[cfg(test)]
+mod junk_rules_tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    static SEQ: AtomicUsize = AtomicUsize::new(0);
+
+    /// 规则表安全不变量：每一条**真实存在**的规则路径都必须
+    /// ① 不落黑名单 ② 在允许根（或环境变量声明的缓存根）之下。
+    /// 谁往表里加了一条指向受保护位置的规则，这条测试就地爆炸。
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_rules_stay_user_scoped() {
+        for (id, name, path, _) in get_junk_paths() {
+            let p = PathBuf::from(&path);
+            if !p.exists() {
+                continue; // 没装的浏览器 / 包管理器自然没有目录
+            }
+            let canonical = canonicalize_clean(&p).expect("规则路径应可解析");
+            assert!(
+                !is_denied(&canonical),
+                "规则 {id}（{name}）指向黑名单位置: {path}"
+            );
+            assert!(
+                under_allowed_root(&canonical) || under_extra_cache_root(&canonical),
+                "规则 {id}（{name}）不在允许根内: {path}"
+            );
+        }
+    }
+
+    /// 额外缓存根的判定是纯包含关系：根与子路径放行，根之外拒绝。
+    #[test]
+    fn extra_cache_root_is_pure_containment() {
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "zsys-extra-root-{}-{n}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("f.bin"), b"x").unwrap();
+
+        let roots = vec![dir.clone()];
+        let inside = canonicalize_clean(&dir).unwrap();
+        let outside = std::env::temp_dir();
+        assert!(under_any_root(&inside, &roots));
+        // 子路径也算
+        let child = inside.join("Cache");
+        assert!(under_any_root(&child, &roots));
+        assert!(!under_any_root(&outside, &roots));
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// 真机探针：SYS_CLEAN_PROBE=1 时跑一次真实扫描，打印每类的实测体量。
+    /// 只读不删 —— 用来回答"这台机器到底能清出多少东西"。
+    #[test]
+    fn probe_real_scan_when_env_set() {
+        if std::env::var("SYS_CLEAN_PROBE").as_deref() != Ok("1") {
+            return;
+        }
+        let flags = ScanFlags::new();
+        let guard = flags.begin().expect("认领扫描");
+        let mut files_seen = 0usize;
+        let report = scan_junk_with_progress(
+            &mut |f| {
+                files_seen = f.found_files;
+            },
+            &guard,
+        );
+        println!("probe: 总计 {} / {} 个文件 / 用时 {}ms", {
+            format_bytes(report.total_size_bytes)
+        }, report.total_files, report.scan_time_ms);
+        let _ = files_seen;
+        for c in &report.categories {
+            println!(
+                "  [{:?}] {} = {} / {} 个文件 / 路径 {:?}",
+                c.risk_level,
+                c.name,
+                format_bytes(c.size_bytes),
+                c.file_count,
+                c.paths
+            );
+        }
+        assert!(!report.categories.is_empty(), "真机上至少应扫出临时目录一类");
+    }
+
+    fn format_bytes(bytes: u64) -> String {
+        let units = ["B", "KB", "MB", "GB", "TB"];
+        let mut value = bytes as f64;
+        let mut unit = 0usize;
+        while value >= 1024.0 && unit < units.len() - 1 {
+            value /= 1024.0;
+            unit += 1;
+        }
+        format!("{value:.1} {}", units[unit])
     }
 }
