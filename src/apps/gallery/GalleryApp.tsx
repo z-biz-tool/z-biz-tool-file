@@ -4,7 +4,7 @@
  * ## 两层结构
  *
  * - **卡片层（home）**：刚进来看到的就是它 —— 每张卡片是一个圈定过的文件夹
- *   （封面 = 文件夹里第一张图的缩略图，附带图片数），点卡片直接进。
+ *   （封面 = 最多 4 张缩略图的拼贴，没图钻一级子目录找，附带图片数），点卡片直接进。
  *   「下次可以直接进」靠 localStorage 记住卡片列表，重开应用还在。
  * - **浏览层（browse）**：原来的画廊本体（MediaGallery + 目录导航三件套），
  *   原样保留；浏览里「选文件夹」圈定的目录也会自动变成一张卡片。
@@ -82,7 +82,9 @@ function basenameOf(dir: string): string {
   return parts[parts.length - 1] ?? dir;
 }
 
-/** 文件夹卡片：封面 = 首图缩略图（没图用视频缩略图垫），角标 = 图片数 · 视频数。 */
+/** 文件夹卡片：封面 = 最多 4 张缩略图的拼贴（一眼看出里面是什么），
+ *  顶层没图就钻一级子目录凑（相册库「图都收在子文件夹」的常见结构），
+ *  纯视频目录拿视频帧垫，全空才退回文件夹图标。角标 = 图片数 · 视频数。 */
 function FolderCard({
   dir,
   onEnter,
@@ -93,7 +95,8 @@ function FolderCard({
   onRemove: () => void;
 }) {
   const { token } = theme.useToken();
-  const [cover, setCover] = useState<string | null>(null);
+  const [thumbs, setThumbs] = useState<string[]>([]);
+  const [videoCover, setVideoCover] = useState<string | null>(null);
   const [counts, setCounts] = useState<{ imgs: number; vids: number; auds: number } | null>(
     null,
   );
@@ -101,6 +104,23 @@ function FolderCard({
 
   useEffect(() => {
     let cancelled = false;
+    const grab = async (paths: string[]): Promise<string[]> => {
+      const out: string[] = [];
+      for (const p of paths) {
+        try {
+          const t = await invoke<{ data: string }>("get_image_thumbnail", {
+            path: p,
+            maxSize: 220,
+          });
+          out.push(`data:image/png;base64,${t.data}`);
+        } catch {
+          // 单张失败不拖垮整版拼贴
+        }
+        if (cancelled) return [];
+        if (out.length >= 4) break;
+      }
+      return out;
+    };
     (async () => {
       try {
         const files = await invoke<FileEntry[]>("list_directory", { path: dir });
@@ -109,22 +129,34 @@ function FolderCard({
         const vids = files.filter((f) => !f.is_dir && getFileType(f.name) === "video");
         const auds = files.filter((f) => !f.is_dir && getFileType(f.name) === "audio");
         setCounts({ imgs: imgs.length, vids: vids.length, auds: auds.length });
-        // 封面：首图优先，没图的纯视频目录拿视频帧垫上
-        const firstImg = imgs[0];
-        if (firstImg) {
-          const t = await invoke<{ data: string }>("get_image_thumbnail", {
-            path: firstImg.path,
-            maxSize: 300,
-          });
-          if (!cancelled) setCover(`data:image/png;base64,${t.data}`);
-          return;
+
+        let picks = await grab(imgs.slice(0, 6).map((f) => f.path));
+        // 顶层没图：钻一级子目录凑图（Pictures 这种套娃相册库）
+        if (picks.length === 0) {
+          const found: string[] = [];
+          for (const sd of files.filter((f) => f.is_dir).slice(0, 8)) {
+            if (cancelled) return;
+            try {
+              const sub = await invoke<FileEntry[]>("list_directory", { path: sd.path });
+              found.push(
+                ...sub
+                  .filter((f) => !f.is_dir && getFileType(f.name) === "image")
+                  .map((f) => f.path),
+              );
+            } catch {
+              // 子目录读不了就跳过
+            }
+            if (found.length >= 6) break;
+          }
+          picks = await grab(found.slice(0, 6));
         }
-        const firstVid = vids[0];
-        if (firstVid) {
+        if (cancelled) return;
+        setThumbs(picks);
+        if (picks.length === 0 && vids[0]) {
           const t = await invoke<{ thumb_path: string }>("get_video_thumbnail", {
-            path: firstVid.path,
+            path: vids[0].path,
           });
-          if (!cancelled && t.thumb_path) setCover(convertFileSrc(t.thumb_path));
+          if (!cancelled && t.thumb_path) setVideoCover(convertFileSrc(t.thumb_path));
         }
       } catch {
         if (!cancelled) setBroken(true);
@@ -177,9 +209,36 @@ function FolderCard({
           justifyContent: "center",
         }}
       >
-        {cover ? (
+        {thumbs.length >= 2 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gridTemplateRows: "1fr 1fr",
+              gap: 2,
+              background: token.colorFillQuaternary,
+            }}
+          >
+            {thumbs.slice(0, 4).map((src, i) => (
+              <img
+                key={i}
+                src={src}
+                alt=""
+                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+              />
+            ))}
+          </div>
+        ) : thumbs.length === 1 ? (
           <img
-            src={cover}
+            src={thumbs[0]}
+            alt=""
+            style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+          />
+        ) : videoCover ? (
+          <img
+            src={videoCover}
             alt=""
             style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
           />
