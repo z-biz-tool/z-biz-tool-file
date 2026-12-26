@@ -49,6 +49,7 @@ export default defineConfig({
       input: {
         main: path.resolve(__dirname, "index.html"),
         screenshot: path.resolve(__dirname, "screenshot.html"),
+        pin: path.resolve(__dirname, "pin.html"),
       },
       output: {
         // 2026-11-06 性能优化：把体积大且**跨板块共用**的依赖拆成独立 chunk。

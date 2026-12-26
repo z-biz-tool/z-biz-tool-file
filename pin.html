@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>zbt-pin</title>
+  <style>
+    /* 钉图小窗独立入口：整窗即一张图，不加载主 SPA */
+    html, body { margin: 0; padding: 0; overflow: hidden; background: transparent; }
+    body { width: 100vw; height: 100vh; cursor: move; }
+    #img { display: block; width: 100%; height: 100%; object-fit: fill; user-select: none; -webkit-user-drag: none; }
+    /* hover 时浮出一条细边，提示这是可交互的钉图；无 UI 文字 */
+    body:hover { outline: 1px solid rgba(47, 136, 255, 0.55); outline-offset: -1px; }
+  </style>
+</head>
+<body data-tauri-drag-region>
+  <img id="img" data-tauri-drag-region alt="" />
+  <script type="module" src="/src/screenshot-pin/main.tsx"></script>
+</body>
+</html>

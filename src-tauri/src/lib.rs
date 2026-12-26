@@ -365,6 +365,8 @@ pub fn run() {
             screenshot_app::screenshot_crop,
             screenshot_app::screenshot_save,
             screenshot_app::screenshot_commit,
+            screenshot_app::screenshot_pin,
+            screenshot_app::screenshot_pin_take,
             screenshot_app::screenshot_upload,
             screenshot_app::screenshot_config_get,
             screenshot_app::screenshot_config_save,

@@ -14,8 +14,9 @@
 //! 图床配置 `~/.z-biz-tool/screenshot/config.json`：sm.ms / GitHub / 自定义
 //! multipart 端点三选一，与 PicGo 的最小配置口径一致。
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -217,6 +218,80 @@ pub async fn screenshot_commit(data_url: String) -> Result<String, String> {
     })
     .await
     .map_err(|e| format!("落盘任务中断: {}", e))?
+}
+
+// ───────────────────────── 截图钉图（P1b） ─────────────────────────
+
+/// 钉图窗口的「图片路径待取表」：label → 临时 PNG 路径。
+/// 路径不走 URL query（Windows 路径的编码/转义太多坑），钉图窗起来后
+/// 用自己的 label 来取，一次一收（shell_menu Pending 同款形状）。
+fn pin_sources() -> &'static Mutex<HashMap<String, String>> {
+    static S: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// 把成品截图钉在桌面上：建无边框置顶小窗（pin.html）显示落盘 PNG。
+/// x/y/w/h 是截图框选区的逻辑坐标与尺寸，窗口就地出现、等比缩到屏幕 90% 内。
+#[tauri::command]
+pub async fn screenshot_pin(
+    app: AppHandle,
+    path: String,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+) -> Result<String, String> {
+    let label = format!(
+        "pin-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    );
+    pin_sources()
+        .lock()
+        .map_err(|_| "钉图状态锁坏了".to_string())?
+        .insert(label.clone(), path);
+
+    let (mut lw, mut lh) = (w.max(60.0), h.max(40.0));
+    if let Ok(Some(mon)) = app.primary_monitor() {
+        let sc = mon.scale_factor();
+        let max_w = mon.size().width as f64 / sc * 0.9;
+        let max_h = mon.size().height as f64 / sc * 0.9;
+        if lw > max_w {
+            lh *= max_w / lw;
+            lw = max_w;
+        }
+        if lh > max_h {
+            lw *= max_h / lh;
+            lh = max_h;
+        }
+    }
+    let win = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("pin.html".into()))
+        .title("zbt-pin")
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .inner_size(lw, lh)
+        .position(x.max(0.0), y.max(0.0))
+        .build()
+        .map_err(|e| {
+            if let Ok(mut m) = pin_sources().lock() {
+                m.remove(&label);
+            }
+            format!("创建钉图窗口失败: {}", e)
+        })?;
+    let _ = win.set_focus();
+    Ok(label)
+}
+
+/// 钉图窗启动后按 label 取自己的图片路径（一次一收，取走即删）。
+#[tauri::command]
+pub fn screenshot_pin_take(label: String) -> Option<String> {
+    pin_sources().lock().ok()?.remove(&label)
 }
 
 // ───────────────────────── 图床配置与上传 ─────────────────────────

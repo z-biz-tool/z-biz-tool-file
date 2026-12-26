@@ -432,6 +432,8 @@ window.addEventListener("keydown", (e) => {
   if (!isAnnotating()) return;
   if (e.key === "Enter") {
     void doCopy();
+  } else if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey) {
+    void doPin();
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
     doUndo();
@@ -537,9 +539,30 @@ async function doUpload(): Promise<void> {
   }
 }
 
+async function doPin(): Promise<void> {
+  if (busy || !isAnnotating() || !rect || !info) return;
+  busy = true;
+  try {
+    const path = await commitToTemp();
+    // 钉图窗就落在框选区位置，按逻辑坐标开窗（窗口内 scale 由系统接管）
+    await invoke("screenshot_pin", {
+      path,
+      x: rect.x,
+      y: rect.y,
+      w: rect.w,
+      h: rect.h,
+    });
+    finish();
+  } catch (err) {
+    toastMsg("钉图失败: " + String(err));
+    busy = false;
+  }
+}
+
 $("copy").addEventListener("click", () => void doCopy());
 $("save").addEventListener("click", () => void doSave());
 $("upload").addEventListener("click", () => void doUpload());
+$("pin").addEventListener("click", () => void doPin());
 
 // ───────────────────────── 启动 ─────────────────────────
 
