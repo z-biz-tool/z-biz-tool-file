@@ -299,7 +299,7 @@ describe("漫画章节识别与图片抽取", () => {
   it("纯图章节判定为漫画页，文字章节不是", () => {
     expect(isImageChapterHtml('<div><img src="http://a/1.jpg" /></div>')).toBe(true);
     expect(isImageChapterHtml('<div><img src="http://a/1.jpg" /></div>'.repeat(3))).toBe(true);
-    expect(isImageChapterHtml("<p>" + "字".repeat(120) + "</p><img src=\"http://a/1.jpg\" />")).toBe(false);
+    expect(isImageChapterHtml("<p>" + "字".repeat(260) + "</p><img src=\"http://a/1.jpg\" />")).toBe(false);
     expect(isImageChapterHtml("<p>纯文字章节</p>")).toBe(false);
   });
 });

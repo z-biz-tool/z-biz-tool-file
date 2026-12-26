@@ -108,6 +108,8 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
   /** 滚动模式下已滚到本章的百分之几 —— 分页模式下这个值不参与计算 */
   const [scrollRatio, setScrollRatio] = useState(0);
   const [immersive, setImmersive] = useState(false);
+  /** 漫画区按下位置：区分「点一下翻页」和「按住拖动平移」 */
+  const mangaPress = useRef<{ x: number; y: number } | null>(null);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const flowRef = useRef<HTMLDivElement>(null);
@@ -661,6 +663,16 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
               tabIndex={0}
               role="group"
               aria-label="正文"
+              onKeyDown={(e) => {
+                // 方向键翻页：漫画 RTL（左/下=下一页，右/上=上一页），文字 LTR 反之
+                if (e.key === "ArrowDown" || e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  turn(isManga ? 1 : e.key === "ArrowLeft" ? -1 : 1);
+                } else if (e.key === "ArrowUp" || e.key === "ArrowRight") {
+                  e.preventDefault();
+                  turn(isManga ? -1 : e.key === "ArrowRight" ? 1 : -1);
+                }
+              }}
             >
               {/* 漫画（RTL）：左侧=下一页，右侧=上一页，与日漫翻页习惯一致 */}
               <button
@@ -681,7 +693,19 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
               {ready && (isManga ? (
                 <div className="epub-stage epub-stage--manga" style={{ width: vp.w, height: pageH }}>
                   {/* 整页适高：页高 × zoom，双页并排时右起（行内反转） */}
-                  <div className={`epub-manga${mangaPer === 2 ? " epub-manga--two" : ""}`}>
+                  <div
+                    className={`epub-manga${mangaPer === 2 ? " epub-manga--two" : ""}`}
+                    onMouseDown={(e) => {
+                      mangaPress.current = { x: e.clientX, y: e.clientY };
+                    }}
+                    onClick={(e) => {
+                      // 点任意处=下一页；按住拖动（放大后的平移）不算翻页
+                      const p = mangaPress.current;
+                      mangaPress.current = null;
+                      if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) return;
+                      turn(1);
+                    }}
+                  >
                     {mangaSrcs.slice(page * mangaPer, page * mangaPer + mangaPer).map((src) => (
                       <img
                         key={src}

@@ -132,7 +132,9 @@ export function isImageChapterHtml(html: string): boolean {
     .replace(/&[a-z]+;/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return text.length < 80;
+  // 200 字：封面页只有标题/作者几十字，页漫式章节正文全是图（文字烧在图里），
+  // 真文字章节很少低于这个量
+  return text.length < 200;
 }
 
 // ───────────────────────── 进度 ─────────────────────────
