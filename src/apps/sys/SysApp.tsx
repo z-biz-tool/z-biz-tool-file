@@ -24,6 +24,7 @@ import {
   PlayCircleOutlined,
   RocketOutlined,
   RobotOutlined,
+  SendOutlined,
   SyncOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
@@ -90,6 +91,7 @@ import { OverviewTab } from "./components/tabs/OverviewTab";
 import { ProcessTab } from "./components/tabs/ProcessTab";
 import { StartupTab } from "./components/tabs/StartupTab";
 import { SystemInfoTab } from "./components/tabs/SystemInfoTab";
+import { LanTransferTab } from "./components/tabs/LanTransferTab";
 // 板块自带的样式（卡片渐变、迷你模式布局、进程表列宽等）。
 // 原来在 sys 的 main.tsx 里全局 import，搬进来后挂在这个板块组件上，
 // 这样它只在 SysApp 被懒加载时才生效 —— 首屏不会多下载一份样式表。
@@ -884,6 +886,19 @@ export default function SysApp() {
       children: (
         <ErrorBoundary label="网络页">
           <NetworkTab snapshot={snapshot} series={networkSeries} />
+        </ErrorBoundary>
+      ),
+    },
+    {
+      key: "lan",
+      label: (
+        <span>
+          <SendOutlined /> 互传
+        </span>
+      ),
+      children: (
+        <ErrorBoundary label="局域网互传页">
+          <LanTransferTab />
         </ErrorBoundary>
       ),
     },

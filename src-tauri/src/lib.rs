@@ -53,6 +53,7 @@ mod trash;
 mod viewer_cmds;
 // 图片关联打开：双击 .jpg/.png… 进全屏看图器（通道与 mind_app::openfile 同款）。
 mod clipboard_history;
+mod lan_transfer;
 mod shell_menu;
 mod snapshots;
 mod viewer_openfile;
@@ -357,6 +358,9 @@ pub fn run() {
             snapshots::snapshot_list,
             snapshots::snapshot_restore,
             snapshots::snapshot_delete,
+            lan_transfer::lan_transfer_status,
+            lan_transfer::lan_transfer_rename,
+            lan_transfer::lan_transfer_send,
             shell_menu::shell_take_pending,
             viewer_openfile::viewer_take_pending,
             screenshot_app::screenshot_start,
@@ -882,6 +886,8 @@ pub fn run() {
             shell_menu::seed_from_args(app.handle());
             // 剪贴板历史轮询线程
             clipboard_history::spawn_watcher();
+            // 局域网互传：UDP 广播发现 + TCP 接收，全程后台线程
+            lan_transfer::spawn_service(app.handle().clone());
             // 全局截图快捷键（Rust 侧注册，不走 ACL）
             #[cfg(desktop)]
             {
