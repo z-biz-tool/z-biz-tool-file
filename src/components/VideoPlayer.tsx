@@ -7,8 +7,11 @@ import {
   FullscreenExitOutlined,
   CameraOutlined,
   SoundOutlined,
+  WarningOutlined,
+  ExportOutlined,
+  ReloadOutlined,
 } from "@ant-design/icons";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { useFileStore, getFileType } from "../stores/fileStore";
 import { useTheme } from "../_shared";
 
@@ -49,6 +52,7 @@ export default function VideoPlayer({ filePath, fileName }: Props) {
   const [speed, setSpeed] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
+  const [loadError, setLoadError] = useState<{ code: number; message: string } | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fileUrl = convertFileSrc(filePath);
@@ -70,6 +74,7 @@ export default function VideoPlayer({ filePath, fileName }: Props) {
     setPlaying(false);
     setCurrentTime(0);
     setDuration(0);
+    setLoadError(null);
   }, [filePath]);
 
   const togglePlay = () => {
@@ -181,24 +186,64 @@ export default function VideoPlayer({ filePath, fileName }: Props) {
           onPause={() => setPlaying(false)}
           onError={(e) => {
             const v = e.currentTarget;
-            const code = v.error?.code;
+            const code = v.error?.code ?? 0;
             const message = v.error?.message || "未知错误";
             // 1=ABORTED, 2=NETWORK, 3=DECODE, 4=SRC_NOT_SUPPORTED
-            // eslint-disable-next-line no-console
-            console.error("[VideoPlayer] 视频加载失败", {
-              code,
-              message,
-              src: fileUrl,
-              filePath,
-            });
+            setLoadError({ code, message });
           }}
           onLoadedMetadata={() => {
             // eslint-disable-next-line no-console
             console.info("[VideoPlayer] 元数据已加载", { duration: videoRef.current?.duration });
           }}
         />
+        {/* 加载失败：给出原因与出路，不再只有一块黑屏 */}
+        {loadError && (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 12,
+              background: "rgba(0,0,0,0.72)",
+              color: "#fff",
+              padding: 24,
+              textAlign: "center",
+            }}
+          >
+            <WarningOutlined style={{ fontSize: 36, color: "#faad14" }} />
+            <div style={{ fontSize: 14, maxWidth: 420 }}>
+              {loadError.code === 4
+                ? "这个格式浏览器内核放不了（常见于 mkv / avi / wmv / HEVC 编码）"
+                : loadError.code === 3
+                  ? "画面解码失败 —— 多半是编码不受支持（如 HEVC）"
+                  : loadError.code === 2
+                    ? "文件读取失败，可能已被移动或删除"
+                    : "视频加载失败"}
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <Button
+                icon={<ExportOutlined />}
+                onClick={() => void invoke("open_with_default_app", { path: filePath })}
+              >
+                用默认播放器打开
+              </Button>
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={() => {
+                  setLoadError(null);
+                  videoRef.current?.load();
+                }}
+              >
+                重试
+              </Button>
+            </div>
+          </div>
+        )}
         {/* 播放/暂停大按钮 */}
-        {!playing && (
+        {!playing && !loadError && (
           <div
             style={{
               position: "absolute",

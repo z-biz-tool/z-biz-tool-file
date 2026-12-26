@@ -321,10 +321,17 @@ export default function GalleryApp() {
     }
   }, [addFolder, message]);
 
-  /** 双击打开：视频/音频走应用内播放器，其余交给系统默认应用 */
+  /** 双击打开：能播的直接进应用内播放器；浏览器内核解不了的容器
+   *  （mkv/avi/wmv 等）直接交给系统播放器，不给用户一块黑屏 */
   const openItem = useCallback(
     (item: { path: string; name: string }) => {
       const kind = getFileType(item.name);
+      if (kind === "video" && !/\.(mp4|m4v|webm|mov)$/i.test(item.name)) {
+        invoke("open_with_default_app", { path: item.path }).catch((e) =>
+          message.error("打开失败: " + String(e)),
+        );
+        return;
+      }
       if (kind === "video" || kind === "audio") {
         setPlaying({ path: item.path, name: item.name, kind });
         return;
