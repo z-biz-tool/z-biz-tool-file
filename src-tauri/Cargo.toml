@@ -225,6 +225,14 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Registry",
   "Win32_System_DataExchange",
 ] }
+# 视频缩略图走 Windows Shell（资源管理器同源，用户不用装 ffmpeg）；
+# windows-sys 只有裸函数没有 COM 接口，IShellItemImageFactory 得靠 windows crate
+windows = { version = "0.62", default-features = false, features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_UI_Shell",
+  "Win32_Graphics_Gdi",
+] }
 
 # OCR 的 CoreML 加速只在 macOS ARM 可用（ort-sys 只提供 aarch64 的 xcframework）。
 # 放在 aarch64 专属段，避免污染 Linux/Windows/macOS-Intel 的 feature set。
