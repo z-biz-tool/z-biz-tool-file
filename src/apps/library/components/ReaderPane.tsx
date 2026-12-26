@@ -66,7 +66,7 @@ export default function ReaderPane({
         display: "flex",
         flexDirection: "column",
         background: token.colorBgContainer,
-        borderLeft: `1px solid ${token.colorBorderSecondary}`,
+        // 分界线由 .zbt-vsplit 拖拽边线负责（拖动热区 + 视觉线一体），这里不再画 border
         minWidth: 0,
       }}
     >

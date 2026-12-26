@@ -124,7 +124,7 @@ export default function FacetSidebar({ facets, view, onView, onNewCollection }: 
       style={{
         height: "100%",
         overflow: "auto",
-        borderRight: `1px solid ${token.colorBorderSecondary}`,
+        // 分界线由 .zbt-vsplit 拖拽边线负责（拖动热区 + 视觉线一体），这里不再画 border
         background: token.colorBgContainer,
         paddingBottom: 16,
       }}

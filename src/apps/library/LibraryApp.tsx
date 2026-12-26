@@ -395,7 +395,12 @@ export default function LibraryApp() {
   const hasFilter = debouncedSearch.trim() !== "" || view.kind !== "all";
 
   return (
-    <div ref={rootRef} style={{ height: "100%", display: "flex", minWidth: 0 }}>
+    // 整块铺容器底色（白）：三栏同色，栏与栏只靠边线区分 ——
+    // 原来中间没底色透出壳层暖灰，左右白中间灰，观感割裂。
+    <div
+      ref={rootRef}
+      style={{ height: "100%", display: "flex", minWidth: 0, background: token.colorBgContainer }}
+    >
       {facetOpen && (
         <>
           <div style={{ width: facetWidth, flexShrink: 0, height: "100%" }}>
