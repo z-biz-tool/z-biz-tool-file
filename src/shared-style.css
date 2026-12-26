@@ -32,6 +32,24 @@
   background: var(--ant-color-primary-bg);
 }
 
+/* 可拖分栏边线（LibraryApp 起用，模式给全仓复用）：拖动调宽、双击向左归拢。
+   6px 热区 + ::after 一条 1px 视觉线，hover 底色走 .z-tool-splitter 那套。 */
+.zbt-vsplit {
+  flex-shrink: 0;
+  position: relative;
+  width: 6px;
+  cursor: col-resize;
+}
+.zbt-vsplit::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--ant-color-border-secondary);
+}
+
 /* 滚动条美化
    拇指原来写死 rgba(0,0,0,.15)/.25：暗色底上几乎看不见，而主内容区恰恰是暗色用得最多。
    改读 antd 的 fill token —— 元素都在 ConfigProvider 的 wrapper 内，能取到，亮暗自动跟随。

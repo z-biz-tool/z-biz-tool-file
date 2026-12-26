@@ -8,7 +8,7 @@
  * 怎么归类、读到哪了」。所以这里所有的删除动作都只是「从图书馆移除」，
  * 磁盘上的文件分毫不动。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import {
   App as AntdApp,
   Button,
@@ -23,6 +23,7 @@ import {
   AppstoreOutlined,
   BarsOutlined,
   FolderAddOutlined,
+  MenuUnfoldOutlined,
   ReloadOutlined,
   SearchOutlined,
   SyncOutlined,
@@ -38,6 +39,15 @@ import { libraryApi, type Collection, type LibraryEntry, type LibraryFacets } fr
 import { viewTitle, viewToFilter, type LibraryView } from "./facets";
 
 const { Text } = Typography;
+
+/** 读上次拖出来的分栏宽度；0/缺失/非法一律回默认 */
+function numPref(key: string, fallback: number): number {
+  const v = Number(localStorage.getItem(key));
+  return Number.isFinite(v) && v > 0 ? v : fallback;
+}
+
+const clampSplit = (v: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, v));
 
 const SORT_OPTIONS = [
   { value: "added", label: "最近加入" },
@@ -64,6 +74,47 @@ export default function LibraryApp() {
 
   const [selected, setSelected] = useState<LibraryEntry | null>(null);
   const [readerOpen, setReaderOpen] = useState(true);
+
+  // 分栏边线：左右两条都能拖宽（拖完记 localStorage），双击把那一栏向左归拢。
+  // readerWidth 存 0 表示「从未拖过，按默认 46% 走」。
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [facetWidth, setFacetWidth] = useState(() => numPref("zbt-library-facet-w", 216));
+  const [facetOpen, setFacetOpen] = useState(true);
+  const [readerWidth, setReaderWidth] = useState(() => numPref("zbt-library-reader-w", 0));
+  useEffect(() => {
+    localStorage.setItem("zbt-library-facet-w", String(Math.round(facetWidth)));
+    localStorage.setItem("zbt-library-reader-w", String(Math.round(readerWidth)));
+  }, [facetWidth, readerWidth]);
+
+  // 拖动分栏：中间书目区永远保底 360px，右栏最宽 72% 视窗、左栏最宽 420px
+  const startPaneDrag = (e: ReactMouseEvent, side: "facet" | "reader"): void => {
+    e.preventDefault();
+    const x0 = e.clientX;
+    const box = rootRef.current?.clientWidth ?? window.innerWidth;
+    const startFacet = facetWidth;
+    const startReader = readerWidth || Math.round(box * 0.46);
+    const midFloor = 360;
+    const move = (ev: MouseEvent): void => {
+      const dx = ev.clientX - x0;
+      if (side === "facet") {
+        const max = Math.min(420, box - (readerOpen ? startReader : 0) - midFloor);
+        setFacetWidth(clampSplit(startFacet + dx, 160, Math.max(160, max)));
+      } else {
+        const max = Math.min(Math.round(box * 0.72), box - (facetOpen ? startFacet : 0) - midFloor);
+        setReaderWidth(clampSplit(startReader - dx, 320, Math.max(320, max)));
+      }
+    };
+    const up = (): void => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  };
 
   const [collectionDialog, setCollectionDialog] = useState<{
     open: boolean;
@@ -344,18 +395,30 @@ export default function LibraryApp() {
   const hasFilter = debouncedSearch.trim() !== "" || view.kind !== "all";
 
   return (
-    <div style={{ height: "100%", display: "flex", minWidth: 0 }}>
-      <div style={{ width: 216, flexShrink: 0, height: "100%" }}>
-        <FacetSidebar
-          facets={facets}
-          view={view}
-          onView={(v) => {
-            setView(v);
-            setSelected(null);
-          }}
-          onNewCollection={() => setCollectionDialog({ open: true, target: null })}
-        />
-      </div>
+    <div ref={rootRef} style={{ height: "100%", display: "flex", minWidth: 0 }}>
+      {facetOpen && (
+        <>
+          <div style={{ width: facetWidth, flexShrink: 0, height: "100%" }}>
+            <FacetSidebar
+              facets={facets}
+              view={view}
+              onView={(v) => {
+                setView(v);
+                setSelected(null);
+              }}
+              onNewCollection={() => setCollectionDialog({ open: true, target: null })}
+            />
+          </div>
+          <div
+            className="z-tool-splitter zbt-vsplit"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="筛选面板边线：拖动调宽，双击向左归拢"
+            onMouseDown={(e) => startPaneDrag(e, "facet")}
+            onDoubleClick={() => setFacetOpen(false)}
+          />
+        </>
+      )}
 
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
         {/* 工具条 */}
@@ -376,6 +439,17 @@ export default function LibraryApp() {
           <Text type="secondary" style={{ fontSize: 12 }}>
             {entries.length} 本
           </Text>
+
+          {!facetOpen && (
+            <Tooltip title="展开筛选面板">
+              <Button
+                size="small"
+                icon={<MenuUnfoldOutlined />}
+                aria-label="展开筛选面板"
+                onClick={() => setFacetOpen(true)}
+              />
+            </Tooltip>
+          )}
 
           <div style={{ flex: 1 }} />
 
@@ -462,18 +536,31 @@ export default function LibraryApp() {
       </div>
 
       {readerOpen && (
-        <div style={{ width: "46%", minWidth: 360, flexShrink: 0, height: "100%" }}>
-          <ReaderPane
-            entry={selected}
-            onReadProgress={handleReadProgress}
-            onClose={() => {
+        <>
+          <div
+            className="z-tool-splitter zbt-vsplit"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="阅读器边线：拖动调宽，双击归拢"
+            onMouseDown={(e) => startPaneDrag(e, "reader")}
+            onDoubleClick={() => {
               setReaderOpen(false);
               setSelected(null);
             }}
-            onOpenExternal={(e) => void handleAction("open-external", e)}
-            onReveal={(e) => void handleAction("reveal", e)}
           />
-        </div>
+          <div style={{ width: readerWidth || "46%", minWidth: 320, flexShrink: 0, height: "100%" }}>
+            <ReaderPane
+              entry={selected}
+              onReadProgress={handleReadProgress}
+              onClose={() => {
+                setReaderOpen(false);
+                setSelected(null);
+              }}
+              onOpenExternal={(e) => void handleAction("open-external", e)}
+              onReveal={(e) => void handleAction("reveal", e)}
+            />
+          </div>
+        </>
       )}
 
       <CollectionDialog

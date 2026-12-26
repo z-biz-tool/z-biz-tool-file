@@ -186,7 +186,8 @@ function scanTsxs(dir = "src"): { total: number; bad: string[] } {
 // 222 → 219：解冻 terminal 板块 + 修 textChild 的 \p{L} 缺 u 标志误判。
 // 豁免在 Windows 上从未生效（反斜杠路径），terminal 的 19 个按钮其实一直被扫进 222；
 // \p{L} 修复让 3 个带拉丁文字 children 的按钮（TerminalApp 的 SFTP 等）不再被算成纯图标。
-const TOTAL_ICON_ONLY = 219;
+// 219 → 220：图书馆分栏归拢后工具栏新增「展开筛选面板」图标按钮（带 aria-label）。
+const TOTAL_ICON_ONLY = 220;
 
 describe("图标按钮的可及名称", () => {
   it("确实扫到了全站绝大多数 tsx 与足够多的图标按钮", () => {
