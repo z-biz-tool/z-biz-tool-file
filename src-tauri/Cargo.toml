@@ -243,12 +243,14 @@ quick-xml = "0.42.0"
 # release 仍关调试符号、剥符号表；增量编译重新打开：本地打包高频化后迭代速度
 # 优先（小改动重建从 ~9 分钟降到 1-3 分钟）。代价是 target 增量缓存会慢慢变大
 # （家族仓历史教训 80GB+），D:/cargo-target/zbt-shared 定期手动清一次即可。
-# 依赖统一走 opt-level 3 保住 sqlite/pdf/图片解码的运行性能，本仓业务代码 2 换编译速度。
+# 依赖统一走 opt-level 3 保住 sqlite/pdf/图片解码的运行性能。本仓业务代码
+# 降到 1：2026-12-26 起 16GB 机的提交额度撑不住 opt-2 的 LLVM 峰值内存
+# （rustc-LLVM OOM / 0xc0000409），业务代码是 IO 胶水层，opt-1 无感。
 [profile.release]
 debug = false
 incremental = true
 strip = "symbols"
-opt-level = 2
+opt-level = 1
 
 [profile.release.package."*"]
 opt-level = 3
