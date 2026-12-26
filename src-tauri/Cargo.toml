@@ -251,6 +251,9 @@ debug = false
 incremental = true
 strip = "symbols"
 opt-level = 1
+# CGU 拆小：LLVM 的内存峰值由最大的 codegen 单元决定，256 路细粒度
+# 单元让单次 codegen 的峰值内存缩一个量级（OOME 于 2026-12-26 实测两连）
+codegen-units = 256
 
 [profile.release.package."*"]
 opt-level = 3
