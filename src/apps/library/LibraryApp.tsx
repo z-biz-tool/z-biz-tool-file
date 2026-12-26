@@ -172,6 +172,32 @@ export default function LibraryApp() {
     void refreshFacets();
   }, [refreshFacets]);
 
+  // 统一搜索的图书深链：挂载后先收 sessionStorage 兜底，再听即时事件。
+  // 事件可能在 entries 就绪前到（板块懒挂载竞态），所以依赖 entries 重放一遍。
+  useEffect(() => {
+    const openById = (id: string) => {
+      const hit = entries.find((e) => e.id === id);
+      if (hit) {
+        setSelected(hit);
+        setReaderOpen(true);
+        return true;
+      }
+      return false;
+    };
+    try {
+      const pending = sessionStorage.getItem("zbt-library-pending-open");
+      if (pending && openById(pending)) sessionStorage.removeItem("zbt-library-pending-open");
+    } catch {
+      /* sessionStorage 不可用就只走事件 */
+    }
+    const onOpen = (ev: Event) => {
+      const id = (ev as CustomEvent<string>).detail;
+      if (typeof id === "string") openById(id);
+    };
+    window.addEventListener("zbt-library-open", onOpen);
+    return () => window.removeEventListener("zbt-library-open", onOpen);
+  }, [entries]);
+
   /** 改完数据之后统一走这里，保证「列表」和「侧栏计数」不会各说各话 */
   const reload = useCallback(async () => {
     await Promise.all([refreshFacets()]);

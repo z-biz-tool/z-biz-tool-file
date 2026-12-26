@@ -349,6 +349,7 @@ const SftpModal = lazyModal(() => import("./components/SftpModal"));
 const StorageAnalyzerModal = lazyModal(() => import("./components/StorageAnalyzerModal"));
 const QuickActionsModal = lazyModal(() => import("./components/QuickActionsModal"));
 const ClipboardHistoryModal = lazyModal(() => import("./components/ClipboardHistoryModal"));
+const UnifiedSearchModal = lazyModal(() => import("./components/UnifiedSearchModal"));
 const ShortcutHelp = lazyModal(() => import("./components/ShortcutHelp"));
 const NewFileTemplate = lazyModal(() => import("./components/NewFileTemplate"));
 const ArchiveExplorer = lazyModal(() => import("./components/ArchiveExplorer"));
@@ -458,6 +459,7 @@ function AppShellInner() {
   const [tagEditOpen, setTagEditOpen] = useState(false);
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [clipboardHistoryOpen, setClipboardHistoryOpen] = useState(false);
+  const [unifiedSearchOpen, setUnifiedSearchOpen] = useState(false);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
 
   // 账户区那颗状态点读的是后端判据；任一设置入口保存后广播一次，立刻重读。
@@ -943,6 +945,19 @@ function AppShellInner() {
       stop = un;
     });
     return () => stop();
+  }, []);
+
+  // 统一搜索（Ctrl+Shift+K）：主窗内任何板块都唤起；再按一次收起。
+  // 不走 shortcutSpecs —— 那套只在 files 板块启用，这里要全板块生效。
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setUnifiedSearchOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   // 初始化：定位到当前登录用户的主目录（跨平台解析，不硬编码）
@@ -2131,6 +2146,7 @@ function AppShellInner() {
     mediaLibrary: mediaLibraryOpen,
     quickActions: quickActionsOpen,
     clipboardHistory: clipboardHistoryOpen,
+    unifiedSearch: unifiedSearchOpen,
     tagEdit: tagEditOpen,
     archiveCreate: archiveCreateOpen,
     pdfTools: pdfToolsOpen,
@@ -2293,6 +2309,7 @@ function AppShellInner() {
         mediaLibrary: () => setMediaLibraryOpen(false),
         quickActions: () => setQuickActionsOpen(false),
         clipboardHistory: () => setClipboardHistoryOpen(false),
+        unifiedSearch: () => setUnifiedSearchOpen(false),
         tagEdit: () => setTagEditOpen(false),
         archiveCreate: () => { setArchiveCreateOpen(false); setArchiveCreateSources([]); },
         pdfTools: () => { setPdfToolsOpen(false); setPdfToolsPath(null); },
@@ -3708,6 +3725,23 @@ function AppShellInner() {
         <ClipboardHistoryModal
           open={clipboardHistoryOpen}
           onClose={() => setClipboardHistoryOpen(false)}
+        />
+      )}
+      {unifiedSearchOpen && (
+        <UnifiedSearchModal
+          open={unifiedSearchOpen}
+          onClose={() => setUnifiedSearchOpen(false)}
+          onOpenBook={(id) => {
+            // sessionStorage 先落兜底（板块懒挂载收不到即时事件），事件给已挂载的窗口
+            try {
+              sessionStorage.setItem("zbt-library-pending-open", id);
+            } catch {
+              /* 隐私模式存不进就只走事件 */
+            }
+            setActiveApp("library");
+            window.dispatchEvent(new CustomEvent("zbt-library-open", { detail: { id } }));
+          }}
+          onNavigate={(app) => setActiveApp(app)}
         />
       )}
       <ShortcutHelp

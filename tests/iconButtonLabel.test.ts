@@ -188,8 +188,8 @@ function scanTsxs(dir = "src"): { total: number; bad: string[] } {
 // \p{L} 修复让 3 个带拉丁文字 children 的按钮（TerminalApp 的 SFTP 等）不再被算成纯图标。
 // 219 → 220：图书馆分栏归拢后工具栏新增「展开筛选面板」图标按钮（带 aria-label）。
 // 220 → 222：媒体库卡片化——浏览工具栏「返回文件夹卡片」+ 卡片「移除卡片」。
-// 222 → 223：剪贴板历史面板的条目删除按钮。
-const TOTAL_ICON_ONLY = 223;
+// 222 → 223：剪贴板历史面板的条目删除按钮。223 → 224：统一搜索的「在资源管理器中显示」。
+const TOTAL_ICON_ONLY = 224;
 
 describe("图标按钮的可及名称", () => {
   it("确实扫到了全站绝大多数 tsx 与足够多的图标按钮", () => {
