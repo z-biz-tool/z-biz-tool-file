@@ -281,6 +281,27 @@ export default function ProviderSettings() {
             title={draft.providerId ? `编辑：${draft.name || draft.providerId}` : "新增服务商"}
           >
             <Space orientation="vertical" style={{ width: "100%" }}>
+              {/* 本地模型零门槛入口：Ollama 兼容 OpenAI /v1 协议、免密钥，
+                  一键把表单填好，模型清单留给用户按自己拉过的模型填 */}
+              <Space size={8} wrap>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  快速填充：
+                </Text>
+                <Button
+                  size="small"
+                  onClick={() =>
+                    setDraft({
+                      ...draft,
+                      name: draft.name.trim() || "本地 Ollama",
+                      baseUrl: "http://localhost:11434/v1",
+                      apiKey: "",
+                      capabilities: ["text"],
+                    })
+                  }
+                >
+                  本地 Ollama
+                </Button>
+              </Space>
               <Input
                 placeholder="名称，例如 OpenAI / MiniMax"
                 value={draft.name}
