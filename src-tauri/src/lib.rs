@@ -355,6 +355,7 @@ pub fn run() {
             library::library_stats,
             library::library_add_scan_dir,
             library::library_remove_scan_dir,
+            library::library_save_cover,
             library::library_scan_media,
             library::library_scan_books,
             library::library_query_media,

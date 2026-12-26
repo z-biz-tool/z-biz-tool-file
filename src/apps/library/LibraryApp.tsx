@@ -37,6 +37,7 @@ import CollectionDialog from "./components/CollectionDialog";
 import BookMetaDialog from "./components/BookMetaDialog";
 import { libraryApi, type Collection, type LibraryEntry, type LibraryFacets } from "./libraryClient";
 import { viewTitle, viewToFilter, type LibraryView } from "./facets";
+import { renderPdfCover } from "../../utils/pdfCover";
 
 const { Text } = Typography;
 
@@ -183,6 +184,36 @@ export default function LibraryApp() {
       setLoading(false);
     }
   }, [refreshFacets, view, debouncedSearch, sort, message]);
+
+  // ───────────────────────── PDF 封面补齐 ─────────────────────────
+  // PDF 没有内置封面可抽（后端两条路都只认 epub/mobi 家族），改由前端
+  // pdf.js 渲染首页落盘。扫到有 PDF 缺封面就后台逐本补，凑齐一次刷新；
+  // 生成失败的 id 记账不重试，避免「失败 → 刷新 → 再失败」的死循环。
+  const coverTriedRef = useRef<Set<string>>(new Set());
+  const coverBusyRef = useRef(false);
+  useEffect(() => {
+    if (coverBusyRef.current) return;
+    const targets = entries.filter(
+      (e) => !e.cover_url && !coverTriedRef.current.has(e.id) && e.format === "pdf",
+    );
+    if (targets.length === 0) return;
+    coverBusyRef.current = true;
+    void (async () => {
+      let saved = 0;
+      for (const entry of targets) {
+        coverTriedRef.current.add(entry.id);
+        try {
+          const dataUrl = await renderPdfCover(entry.path);
+          await libraryApi.saveCover(entry.id, dataUrl);
+          saved += 1;
+        } catch (e) {
+          console.warn("[library] PDF 封面生成失败（不再重试）:", entry.title, e);
+        }
+      }
+      coverBusyRef.current = false;
+      if (saved > 0) void reload();
+    })();
+  }, [entries, reload]);
 
   // =============== 交互 ===============
 

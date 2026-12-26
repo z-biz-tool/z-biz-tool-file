@@ -101,6 +101,8 @@ export const libraryApi = {
   facets: () => invoke<LibraryFacets>("library_facets"),
 
   query: (filter: LibraryFilter) => invoke<LibraryEntry[]>("library_query", { filter }),
+  /** 前端渲染的封面落盘（PDF 首页走这条），返回落盘路径 */
+  saveCover: (id: string, dataUrl: string) => invoke<string>("library_save_cover", { id, dataUrl }),
 
   listCollections: () => invoke<Collection[]>("library_list_collections"),
 

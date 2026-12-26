@@ -407,6 +407,41 @@ pub async fn library_scan_books() -> Result<LibraryStats, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// 前端渲染的封面落盘（PDF 首页走这条：pdf.js 画 canvas → dataURL 传回）。
+/// 写 covers/{id}.{ext} 并回填条目 cover_url；条目不存在时文件照存、不回填。
+#[tauri::command]
+pub fn library_save_cover(id: String, data_url: String) -> Result<String, String> {
+    let Some(b64) = data_url.split_once("base64,").map(|(_, b)| b) else {
+        return Err("dataURL 缺少 base64 段".to_string());
+    };
+    let ext = if data_url.contains("image/png") {
+        "png"
+    } else if data_url.contains("image/jpeg") {
+        "jpg"
+    } else if data_url.contains("image/webp") {
+        "webp"
+    } else {
+        return Err(format!("不支持的封面格式: {}", &data_url[..data_url.len().min(40)]));
+    };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|e| format!("封面 base64 解码失败: {e}"))?;
+    if bytes.is_empty() {
+        return Err("封面数据为空".to_string());
+    }
+    let dir = covers_dir();
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let out = dir.join(format!("{}.{}", id, ext));
+    fs::write(&out, &bytes).map_err(|e| e.to_string())?;
+    let saved = out.to_string_lossy().into_owned();
+    let mut db = LibraryDb::load();
+    if let Some(entry) = db.library.get_mut(&id) {
+        entry.cover_url = Some(saved.clone());
+        db.save().map_err(|e| e.to_string())?;
+    }
+    Ok(saved)
+}
+
 pub fn library_scan_books_blocking() -> Result<LibraryStats, String> {
     let mut db = LibraryDb::load();
     let now = Utc::now().timestamp();
@@ -441,8 +476,14 @@ pub fn library_scan_books_blocking() -> Result<LibraryStats, String> {
                     existing.file_size = file_size;
                     existing.modified_at = modified_at;
                     // 老条目补封面：封面功能上线前入库的书 cover_url 是空的，
-                    // 重扫（列表「刷新」）时给它们补上，只补一次
-                    if existing.cover_url.is_none() && existing.format.as_deref() == Some("epub") {
+                    // 重扫（列表「刷新」）时给它们补上，只补一次。mobi 家族的
+                    // 内置封面也一并补。
+                    if existing.cover_url.is_none()
+                        && matches!(
+                            existing.format.as_deref(),
+                            Some("epub") | Some("mobi") | Some("azw3") | Some("azw") | Some("prc")
+                        )
+                    {
                         existing.cover_url = extract_cover_to_disk(&path, &id);
                     }
                     continue;
@@ -1221,9 +1262,16 @@ fn extract_cover_to_disk(path: &str, id: &str) -> Option<String> {
 }
 
 fn write_cover_file(dir: &std::path::Path, path: &str, id: &str) -> Option<String> {
-    let b64 = cap_doc::get_epub_cover(path).ok()?;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(b64.as_bytes()).ok()?;
-    let ext = img_ext(&bytes)?;
+    // epub 走 zip 内「cover」名抽取；不是 epub（或抽不到）再试 mobi 家族的
+    // EXTH 内置封面。两条都拿不到就 None，列表照旧占位。
+    let bytes = match cap_doc::get_epub_cover(path) {
+        Ok(b64) => base64::engine::general_purpose::STANDARD.decode(b64.as_bytes()).ok(),
+        Err(_) => None,
+    };
+    let (bytes, ext) = match bytes.and_then(|b| img_ext(&b).map(|e| (b, e))) {
+        Some(pair) => pair,
+        None => cap_doc::mobi_read_cover(path)?,
+    };
     fs::create_dir_all(dir).ok()?;
     let out = dir.join(format!("{}.{}", id, ext));
     if !out.exists() {
