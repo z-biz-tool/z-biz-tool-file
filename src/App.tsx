@@ -60,6 +60,7 @@ import {
   BulbFilled,
   ShareAltOutlined,
   RobotOutlined,
+  HistoryOutlined,
 } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -350,6 +351,7 @@ const StorageAnalyzerModal = lazyModal(() => import("./components/StorageAnalyze
 const QuickActionsModal = lazyModal(() => import("./components/QuickActionsModal"));
 const ClipboardHistoryModal = lazyModal(() => import("./components/ClipboardHistoryModal"));
 const UnifiedSearchModal = lazyModal(() => import("./components/UnifiedSearchModal"));
+const SnapshotModal = lazyModal(() => import("./components/SnapshotModal"));
 const ShortcutHelp = lazyModal(() => import("./components/ShortcutHelp"));
 const NewFileTemplate = lazyModal(() => import("./components/NewFileTemplate"));
 const ArchiveExplorer = lazyModal(() => import("./components/ArchiveExplorer"));
@@ -460,6 +462,8 @@ function AppShellInner() {
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [clipboardHistoryOpen, setClipboardHistoryOpen] = useState(false);
   const [unifiedSearchOpen, setUnifiedSearchOpen] = useState(false);
+  const [snapshotOpen, setSnapshotOpen] = useState(false);
+  const [snapshotPath, setSnapshotPath] = useState<string | null>(null);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
 
   // 账户区那颗状态点读的是后端判据；任一设置入口保存后广播一次，立刻重读。
@@ -1601,6 +1605,8 @@ function AppShellInner() {
       }]),
       ...(!isDir ? [{
         key: "hash", label: "计算哈希", icon: <SafetyCertificateOutlined />, onClick: () => { setSelectedFile(record); setHashFiles([]); setHashCalcOpen(true); },
+      }, {
+        key: "snapshot", label: "版本快照", icon: <HistoryOutlined />, onClick: () => { setSnapshotPath(record.path); setSnapshotOpen(true); },
       }] : []),
       ...(isDir ? [{
         key: "duplicate-scan", label: "查找重复文件", icon: <CopyOutlined />, onClick: () => { setSelectedFile(record); setDuplicateRoot(record.path); setDuplicateFinderOpen(true); },
@@ -2147,6 +2153,7 @@ function AppShellInner() {
     quickActions: quickActionsOpen,
     clipboardHistory: clipboardHistoryOpen,
     unifiedSearch: unifiedSearchOpen,
+    snapshot: snapshotOpen,
     tagEdit: tagEditOpen,
     archiveCreate: archiveCreateOpen,
     pdfTools: pdfToolsOpen,
@@ -2310,6 +2317,7 @@ function AppShellInner() {
         quickActions: () => setQuickActionsOpen(false),
         clipboardHistory: () => setClipboardHistoryOpen(false),
         unifiedSearch: () => setUnifiedSearchOpen(false),
+        snapshot: () => setSnapshotOpen(false),
         tagEdit: () => setTagEditOpen(false),
         archiveCreate: () => { setArchiveCreateOpen(false); setArchiveCreateSources([]); },
         pdfTools: () => { setPdfToolsOpen(false); setPdfToolsPath(null); },
@@ -3743,6 +3751,9 @@ function AppShellInner() {
           }}
           onNavigate={(app) => setActiveApp(app)}
         />
+      )}
+      {snapshotOpen && (
+        <SnapshotModal open={snapshotOpen} onClose={() => setSnapshotOpen(false)} path={snapshotPath} />
       )}
       <ShortcutHelp
         open={shortcutHelpOpen}
