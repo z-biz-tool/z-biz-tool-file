@@ -192,6 +192,9 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
   // 漫画章节（图占绝对主体）：切整页适高布局，文本分栏对图没有任何意义
   const isManga = useMemo(() => isImageChapterHtml(chapterHtml), [chapterHtml]);
   const mangaSrcs = useMemo(() => (isManga ? chapterImgSrcs(chapterHtml) : []), [isManga, chapterHtml]);
+  // 漫画章一律按分页交互走：持久化的 scroll 设置不该废掉漫画的翻页
+  // （87cd0cd 只修了渲染分支，turn()/键盘/底栏还各自读原始 mode，点哪都不翻页）
+  const paged = isManga || settings.mode === "paged";
   /** 书里正文常自己带 h1；带了就不再重复渲染章节名 */
   const chapterHasHeading = useMemo(() => /<h[1-3][\s>]/i.test(chapterHtml), [chapterHtml]);
 
@@ -245,7 +248,7 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
     const spot = pendingSpot.current;
     if (!spot || spot.chapter !== chapter) return;
     pendingSpot.current = null;
-    if (settings.mode === "paged") {
+    if (!paged) {
       setInstant(true);
       setPage(ratioToPage(spot.ratio, total));
       return;
@@ -260,7 +263,7 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
         if (max > 0) el.scrollTo({ top: spot.ratio * max, behavior: "instant" });
       });
     });
-  }, [total, chapter, settings.mode]);
+  }, [total, chapter, paged]);
 
   // 瞬时跳转只生效一帧：这一帧不播滑动动画，下一帧恢复
   useLayoutEffect(() => {
@@ -271,7 +274,7 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
 
   // ── 进度上报 / 位置记忆 ─────────────────────────────────
   // 滚动模式没有"页"，章内比例只能从滚动位置来；否则一路滚到底进度条都停在章首
-  const ratio = settings.mode === "paged" ? pageRatio(page, total) : scrollRatio;
+  const ratio = paged ? pageRatio(page, total) : scrollRatio;
   useEffect(() => {
     if (!book) return;
     const id = window.setTimeout(() => {
@@ -297,7 +300,7 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
 
   const turn = useCallback(
     (dir: 1 | -1) => {
-      if (settings.mode !== "paged") {
+      if (!paged) {
         scrollRef.current?.scrollBy({ top: dir * (vp.h || 400) * 0.86, behavior: "smooth" });
         return;
       }
@@ -309,7 +312,7 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
         else if (chapter > 0) goChapter(chapter - 1, 1);
       }
     },
-    [settings.mode, page, total, chapter, chapters.length, goChapter, vp.h],
+    [paged, page, total, chapter, chapters.length, goChapter, vp.h],
   );
 
   const patch = useCallback((p: Partial<ReaderSettings>) => {
@@ -364,28 +367,28 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
         case "ArrowRight":
         case "PageDown":
           e.preventDefault();
-          turn(1);
+          turn(isManga ? -1 : 1);
           break;
         case "ArrowLeft":
         case "PageUp":
           e.preventDefault();
-          turn(-1);
+          turn(isManga ? 1 : -1);
           break;
         case " ":
-          // 分页模式才把空格当翻页；滚动模式留给浏览器做"向下翻一屏"
-          if (settings.mode === "paged") {
+          // 分页（含漫画）才把空格当翻页；滚动模式留给浏览器做"向下翻一屏"
+          if (paged) {
             e.preventDefault();
             turn(e.shiftKey ? -1 : 1);
           }
           break;
         case "ArrowDown":
-          if (settings.mode === "paged") {
+          if (paged) {
             e.preventDefault();
             turn(1);
           }
           break;
         case "ArrowUp":
-          if (settings.mode === "paged") {
+          if (paged) {
             e.preventDefault();
             turn(-1);
           }
@@ -405,7 +408,7 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
           break;
       }
     },
-    [bumpFont, turn, goChapter, chapters.length, settings.mode, immersive, toggleImmersive],
+    [bumpFont, turn, goChapter, chapters.length, paged, isManga, immersive, toggleImmersive],
   );
 
   // 挂载后把焦点放到阅读区，键盘翻页才生效；又不抢全局快捷键（只有焦点在内时才响应）
@@ -657,23 +660,13 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
 
         <div className="epub-main">
           {/* 漫画章节强制分页：滚动模式对整页图没有意义，还会绕过全部翻页交互 */}
-          {(isManga || settings.mode === "paged") ? (
+          {paged ? (
             <div
               className="epub-viewport"
               ref={viewportRef}
               tabIndex={0}
               role="group"
               aria-label="正文"
-              onKeyDown={(e) => {
-                // 方向键翻页：漫画 RTL（左/下=下一页，右/上=上一页），文字 LTR 反之
-                if (e.key === "ArrowDown" || e.key === "ArrowLeft") {
-                  e.preventDefault();
-                  turn(isManga ? 1 : e.key === "ArrowLeft" ? -1 : 1);
-                } else if (e.key === "ArrowUp" || e.key === "ArrowRight") {
-                  e.preventDefault();
-                  turn(isManga ? -1 : e.key === "ArrowRight" ? 1 : -1);
-                }
-              }}
             >
               {/* 漫画（RTL）：左侧=下一页，右侧=上一页，与日漫翻页习惯一致 */}
               <button
@@ -779,9 +772,9 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
                 type="text"
                 size="small"
                 aria-label="上一页"
-                disabled={settings.mode === "paged" ? page === 0 && chapter === 0 : chapter === 0}
+                disabled={paged ? page === 0 && chapter === 0 : chapter === 0}
                 icon={<LeftOutlined />}
-                onClick={() => (settings.mode === "paged" ? turn(-1) : goChapter(chapter - 1, 0))}
+                onClick={() => (paged ? turn(-1) : goChapter(chapter - 1, 0))}
               />
             </Tooltip>
             <Slider
@@ -804,16 +797,16 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
                 size="small"
                 aria-label="下一页"
                 disabled={
-                  settings.mode === "paged"
+                  paged
                     ? page >= total - 1 && chapter >= chapters.length - 1
                     : chapter >= chapters.length - 1
                 }
                 icon={<RightOutlined />}
-                onClick={() => (settings.mode === "paged" ? turn(1) : goChapter(chapter + 1, 0))}
+                onClick={() => (paged ? turn(1) : goChapter(chapter + 1, 0))}
               />
             </Tooltip>
             <span className="epub-foot__label">
-              {settings.mode === "paged"
+              {paged
                 ? `${page + 1}/${total} · ${(progress * 100).toFixed(1)}%`
                 : `${chapter + 1}/${chapters.length} 章 · ${(progress * 100).toFixed(1)}%`}
             </span>
