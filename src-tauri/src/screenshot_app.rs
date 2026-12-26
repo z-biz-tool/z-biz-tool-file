@@ -24,6 +24,7 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 /// 会话态：最近一次抓屏的文件与屏幕参数，遮罩窗口用 [`screenshot_info`] 取
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ShotInfo {
     pub path: String,
     /// 抓屏图像物理像素宽高
