@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
+use base64::Engine as _;
+
 // =============== 数据模型 ===============
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -438,10 +440,16 @@ pub fn library_scan_books_blocking() -> Result<LibraryStats, String> {
                 if let Some(existing) = db.library.get_mut(&id) {
                     existing.file_size = file_size;
                     existing.modified_at = modified_at;
+                    // 老条目补封面：封面功能上线前入库的书 cover_url 是空的，
+                    // 重扫（列表「刷新」）时给它们补上，只补一次
+                    if existing.cover_url.is_none() && existing.format.as_deref() == Some("epub") {
+                        existing.cover_url = extract_cover_to_disk(&path, &id);
+                    }
                     continue;
                 }
 
                 let book = extract_book_meta(&path);
+                let cover_url = extract_cover_to_disk(&path, &id);
                 let title = book
                     .title
                     .filter(|t| !t.trim().is_empty())
@@ -461,7 +469,7 @@ pub fn library_scan_books_blocking() -> Result<LibraryStats, String> {
                     tags: Vec::new(),
                     rating: None,
                     description: None,
-                    cover_url: None,
+                    cover_url,
                     added_at: now,
                     last_read_at: None,
                     read_progress: None,
@@ -733,6 +741,7 @@ pub fn library_add_paths_to_collection_blocking(
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| path.clone());
             let meta = extract_book_meta(&path);
+            let cover_url = extract_cover_to_disk(&path, &id);
             let meta_fs = fs::metadata(&path).ok();
             let title = meta
                 .title
@@ -755,7 +764,7 @@ pub fn library_add_paths_to_collection_blocking(
                     tags: Vec::new(),
                     rating: None,
                     description: None,
-                    cover_url: None,
+                    cover_url,
                     added_at: now,
                     last_read_at: None,
                     read_progress: None,
@@ -1197,6 +1206,43 @@ struct BookMeta {
     series_index: Option<u32>,
 }
 
+/// 封面落盘目录：AppData/Local/z-biz-tool-file/covers/（asset 白名单 $HOME/** 覆盖）
+fn covers_dir() -> std::path::PathBuf {
+    let mut p = LibraryDb::path();
+    p.pop();
+    p.join("covers")
+}
+
+/// 抽书封面写成文件（epub 起步）：covers/{id}.{jpg|png}，返回绝对路径。
+/// 同一本书重扫直接复用已有文件；抽不到/写不进一律 None —— 封面缺失不是
+/// 错误，列表照旧走格式色块占位。base64 来自 cap_doc::get_epub_cover。
+fn extract_cover_to_disk(path: &str, id: &str) -> Option<String> {
+    write_cover_file(&covers_dir(), path, id)
+}
+
+fn write_cover_file(dir: &std::path::Path, path: &str, id: &str) -> Option<String> {
+    let b64 = cap_doc::get_epub_cover(path).ok()?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64.as_bytes()).ok()?;
+    let ext = img_ext(&bytes)?;
+    fs::create_dir_all(dir).ok()?;
+    let out = dir.join(format!("{}.{}", id, ext));
+    if !out.exists() {
+        fs::write(&out, &bytes).ok()?;
+    }
+    Some(out.to_string_lossy().into_owned())
+}
+
+/// 靠魔数认格式：get_epub_cover 只可能吐出 jpeg/png
+fn img_ext(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("jpg")
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Some("png")
+    } else {
+        None
+    }
+}
+
 /// 从文件本身抽元数据。抽不到就返回空 —— 调用方用文件名兜底。
 ///
 /// 只做「读几个小文件」的活：EPUB 走 container.xml → OPF（不解章节正文），
@@ -1457,5 +1503,33 @@ fn detect_library_kind(path: &str) -> Option<LibraryKind> {
         "mp3" | "flac" | "ogg" | "m4a" | "opus" => Some(LibraryKind::Music),
         "mp4" | "mkv" | "avi" | "mov" | "webm" => Some(LibraryKind::Movie),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod cover_tests {
+    use super::*;
+
+    #[test]
+    fn img_ext_sniffs_magic() {
+        assert_eq!(img_ext(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("jpg"));
+        assert_eq!(img_ext(&[0x89, b'P', b'N', b'G']), Some("png"));
+        assert_eq!(img_ext(b"GIF89a"), None);
+        assert_eq!(img_ext(b""), None);
+    }
+
+    /// 真书探针：EPUB_PROBE 指向本地 epub 时才有内容。验证 get_epub_cover
+    /// 的 base64 能解、魔数能认、落盘文件存在且非空。
+    #[test]
+    fn probe_real_cover_when_env_set() {
+        let Ok(path) = std::env::var("EPUB_PROBE") else {
+            return;
+        };
+        let dir = std::env::temp_dir().join("zbt-cover-probe");
+        let out = write_cover_file(&dir, &path, "probe-id").expect("封面应能抽出");
+        let meta = fs::metadata(&out).expect("封面文件应存在");
+        println!("probe: cover={} bytes={}", out, meta.len());
+        assert!(meta.len() > 0);
+        assert!(out.ends_with(".jpg") || out.ends_with(".png"));
     }
 }

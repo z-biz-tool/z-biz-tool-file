@@ -5,14 +5,61 @@
  * 逐个来会把列表拖住好几秒，而其中大半封面本来就缺失。这里用「格式色块 + 书名
  * 首字」当占位 —— 加载成本为零、不会失败，浏览时靠颜色和首字就能定位。
  */
+import { useState } from "react";
 import { Button, Dropdown, Progress, Rate, theme, Tooltip, Typography } from "antd";
 import type { MenuProps } from "antd";
 import { MoreOutlined } from "@ant-design/icons";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import type { LibraryEntry } from "../libraryClient";
 import { formatLabel, progressText, readStatusOf, resolveReaderKind, STATUS_LABEL } from "../facets";
 import { EmptyState, LoadingState } from "../../../_shared";
 
 const { Text } = Typography;
+
+/**
+ * 封面：有条目封面文件就渲染真图（asset 协议），加载失败/没封面回落到
+ * 「格式色块 + 书名首字」占位。图挂了记住 failed，不再反复请求。
+ */
+function BookCover({ entry, fmt }: { entry: LibraryEntry; fmt: string }) {
+  const { token } = theme.useToken();
+  const [failed, setFailed] = useState(false);
+  const src = entry.cover_url && !failed ? convertFileSrc(entry.cover_url) : null;
+  return (
+    <>
+      {src ? (
+        <img
+          src={src}
+          alt={entry.title}
+          loading="lazy"
+          onError={() => setFailed(true)}
+          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+        />
+      ) : (
+        <span
+          aria-hidden
+          style={{
+            fontSize: 40,
+            fontWeight: 700,
+            color: "rgba(255,255,255,0.92)",
+            fontFamily: "serif",
+          }}
+        >
+          {(entry.title.trim()[0] ?? "书").toUpperCase()}
+        </span>
+      )}
+      {/* 占位渐变永远垫底：图在加载时也不露白 */}
+      <span
+        aria-hidden
+        style={{
+          position: "absolute",
+          inset: 0,
+          zIndex: -1,
+          background: `linear-gradient(160deg, ${formatColor(fmt)} 0%, ${token.colorFill} 220%)`,
+        }}
+      />
+    </>
+  );
+}
 
 export type BookAction =
   | "open-external"
@@ -216,9 +263,24 @@ export default function BookList({
                     alignItems: "center",
                     justifyContent: "center",
                     fontWeight: 600,
+                    overflow: "hidden",
+                    position: "relative",
                   }}
                 >
-                  {fmt.slice(0, 4)}
+                  {e.cover_url ? (
+                    <img
+                      src={convertFileSrc(e.cover_url)}
+                      alt=""
+                      loading="lazy"
+                      onError={(ev) => {
+                        // 缩略图挂了就露出底下的格式色块
+                        (ev.currentTarget as HTMLImageElement).style.display = "none";
+                      }}
+                      style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                    />
+                  ) : (
+                    fmt.slice(0, 4)
+                  )}
                 </span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -300,7 +362,7 @@ export default function BookList({
                 outline: active ? `1px solid ${token.colorPrimaryBorder}` : "none",
               }}
             >
-              {/* 封面：格式色块 + 书名首字 */}
+              {/* 封面：真图优先，缺失回落格式色块 + 书名首字 */}
               <div
                 style={{
                   position: "relative",
@@ -313,17 +375,7 @@ export default function BookList({
                   overflow: "hidden",
                 }}
               >
-                <span
-                  aria-hidden
-                  style={{
-                    fontSize: 40,
-                    fontWeight: 700,
-                    color: "rgba(255,255,255,0.92)",
-                    fontFamily: "serif",
-                  }}
-                >
-                  {(e.title.trim()[0] ?? "书").toUpperCase()}
-                </span>
+                <BookCover entry={e} fmt={fmt} />
                 <span
                   style={{
                     position: "absolute",
