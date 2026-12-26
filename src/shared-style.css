@@ -2,6 +2,21 @@
    z-biz-tool-file 共享样式
    ============================================ */
 
+/* 主窗标题栏分界线（App.tsx 根在渲染 .zbt-titlebar-rule）：
+   主窗是原生标题栏，webview 顶边跟它同色无分界，标题行和内容糊成一片。
+   定高 1px fixed 顶层不挤布局；颜色读 ant token（元素在 ConfigProvider
+   wrapper 内变量可取），亮暗主题自动跟随。z-index 压在 antd 弹层(1000+)之下。 */
+.zbt-titlebar-rule {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--ant-color-border);
+  z-index: 999;
+  pointer-events: none;
+}
+
 /* 表格行拖动列宽时的热区指示（App.tsx 在用）
    原来写死 rgba(24,144,255,.3) —— antd 默认蓝，跟「墨青」主色不是一套色。 */
 .z-tool-col-resizer:hover {

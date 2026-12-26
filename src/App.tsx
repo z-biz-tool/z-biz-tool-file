@@ -3751,11 +3751,12 @@ export default function App() {
   return (
     <ThemeProvider>
       <AntdApp>
-        {/*
-          更新中心挂在 AppShellInner 内部（见那里的 UpdateCenterProvider）：
-          原先这里有个从 terminal 搬来的 UpdaterGate 自己弹窗，与顶栏红点用的
-          GitHub Releases 静默检查是两套状态 —— 已收敛成一条官方 updater 通道。
-        */}
+        {/* 主窗是原生标题栏，webview 顶上跟它没有任何分界；补一条 1px 定线。
+            放这层（ConfigProvider wrapper 内）--ant-* 变量才可读，亮暗自动跟随。
+            更新中心挂在 AppShellInner 内部（见那里的 UpdateCenterProvider）：
+            原先这里有个从 terminal 搬来的 UpdaterGate 自己弹窗，与顶栏红点用的
+            GitHub Releases 静默检查是两套状态 —— 已收敛成一条官方 updater 通道。 */}
+        <div className="zbt-titlebar-rule" />
         <AppShellInner />
       </AntdApp>
     </ThemeProvider>
