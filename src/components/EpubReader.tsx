@@ -21,7 +21,7 @@
  *   翻一页平移 pageW + GAP。GAP > 2*GUTTER 才能保证窗口里只看得到当前这一列。
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Button, Popover, Slider, Tooltip, Typography, theme } from "antd";
+import { Button, Popover, Segmented, Slider, Tooltip, Typography, theme } from "antd";
 import {
   BgColorsOutlined,
   ColumnHeightOutlined,
@@ -35,6 +35,8 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { useTheme, LoadingState, EmptyState, ErrorState } from "../_shared";
 import {
+  chapterImgSrcs,
+  isImageChapterHtml,
   LINE_LABELS,
   LINE_STEPS,
   MEASURE_LABELS,
@@ -185,12 +187,15 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
     () => sanitizeChapter(chapters[chapter]?.content ?? ""),
     [chapters, chapter],
   );
+  // 漫画章节（图占绝对主体）：切整页适高布局，文本分栏对图没有任何意义
+  const isManga = useMemo(() => isImageChapterHtml(chapterHtml), [chapterHtml]);
+  const mangaSrcs = useMemo(() => (isManga ? chapterImgSrcs(chapterHtml) : []), [isManga, chapterHtml]);
   /** 书里正文常自己带 h1；带了就不再重复渲染章节名 */
   const chapterHasHeading = useMemo(() => /<h[1-3][\s>]/i.test(chapterHtml), [chapterHtml]);
 
   // ── 量页数 ──────────────────────────────────────────────
   useLayoutEffect(() => {
-    if (settings.mode !== "paged" || !ready) return;
+    if (isManga || settings.mode !== "paged" || !ready) return;
     const flow = flowRef.current;
     if (!flow) return;
     const measured = pageTotal(flow.scrollWidth, pageW, GAP);
@@ -218,6 +223,20 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
   useEffect(() => {
     setPage((p) => (p > total - 1 ? Math.max(0, total - 1) : p));
   }, [total]);
+
+  // ── 漫画布局：单/双页与总页数 ──────────────────────────
+  // 双页按窗口宽自动：容得下两张「适高页」才开（页宽约 = 0.72 × 高）
+  const mangaPer = useMemo(() => {
+    if (!isManga) return 1;
+    if (settings.spread === "one") return 1;
+    if (settings.spread === "two") return 2;
+    return ready && vp.h > 0 && vp.w >= 2 * vp.h * settings.zoom * 0.72 ? 2 : 1;
+  }, [isManga, settings.spread, settings.zoom, ready, vp.w, vp.h]);
+  useEffect(() => {
+    if (!isManga) return;
+    setTotal(Math.max(1, Math.ceil(mangaSrcs.length / mangaPer)));
+    setPage((p) => Math.min(p, Math.max(0, Math.ceil(mangaSrcs.length / mangaPer) - 1)));
+  }, [isManga, mangaSrcs.length, mangaPer]);
 
   // ── 落位 ────────────────────────────────────────────────
   useEffect(() => {
@@ -516,27 +535,65 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
         </div>
 
         <div className="epub-bar__group">
-          <Button
-            type="text"
-            size="small"
-            aria-label="缩小字号"
-            disabled={!canStepFont(settings.fontSize, -1)}
-            onClick={() => bumpFont(-1)}
-            style={{ fontSize: 11, padding: "0 4px" }}
-          >
-            A-
-          </Button>
-          <span className="epub-fontsize">{settings.fontSize}</span>
-          <Button
-            type="text"
-            size="small"
-            aria-label="放大字号"
-            disabled={!canStepFont(settings.fontSize, 1)}
-            onClick={() => bumpFont(1)}
-            style={{ fontSize: 13, padding: "0 4px" }}
-          >
-            A+
-          </Button>
+          {isManga ? (
+            <>
+              <Segmented
+                size="small"
+                value={settings.spread}
+                aria-label="页排版"
+                options={[
+                  { label: "单页", value: "one" },
+                  { label: "双页", value: "two" },
+                  { label: "自动", value: "auto" },
+                ]}
+                onChange={(v) => patch({ spread: v as ReaderSettings["spread"] })}
+              />
+              <Slider
+                style={{ width: 96 }}
+                min={0.5}
+                max={3}
+                step={0.1}
+                value={settings.zoom}
+                aria-label="缩放倍率"
+                tooltip={{ formatter: (v) => `${Math.round((v ?? 1) * 100)}%` }}
+                onChange={(v) => patch({ zoom: v })}
+              />
+              <span className="epub-fontsize">{Math.round(settings.zoom * 100)}%</span>
+              <Button
+                type="text"
+                size="small"
+                aria-label="重置为适高"
+                style={{ fontSize: 11, padding: "0 4px" }}
+                onClick={() => patch({ zoom: 1 })}
+              >
+                适高
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="text"
+                size="small"
+                aria-label="缩小字号"
+                disabled={!canStepFont(settings.fontSize, -1)}
+                onClick={() => bumpFont(-1)}
+                style={{ fontSize: 11, padding: "0 4px" }}
+              >
+                A-
+              </Button>
+              <span className="epub-fontsize">{settings.fontSize}</span>
+              <Button
+                type="text"
+                size="small"
+                aria-label="放大字号"
+                disabled={!canStepFont(settings.fontSize, 1)}
+                onClick={() => bumpFont(1)}
+                style={{ fontSize: 13, padding: "0 4px" }}
+              >
+                A+
+              </Button>
+            </>
+          )}
           <Popover content={typePanel} trigger="click" placement="bottomRight">
             <Button
               className="epub-icon-btn"
@@ -605,22 +662,38 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
               role="group"
               aria-label="正文"
             >
+              {/* 漫画（RTL）：左侧=下一页，右侧=上一页，与日漫翻页习惯一致 */}
               <button
                 type="button"
                 className="epub-hit epub-hit--l"
-                aria-label="上一页"
-                disabled={page === 0 && chapter === 0}
-                onClick={() => turn(-1)}
+                aria-label={isManga ? "下一页" : "上一页"}
+                disabled={isManga ? page >= total - 1 && chapter >= chapters.length - 1 : page === 0 && chapter === 0}
+                onClick={() => turn(isManga ? 1 : -1)}
               />
               <button
                 type="button"
                 className="epub-hit epub-hit--r"
-                aria-label="下一页"
-                disabled={page >= total - 1 && chapter >= chapters.length - 1}
-                onClick={() => turn(1)}
+                aria-label={isManga ? "上一页" : "下一页"}
+                disabled={isManga ? page === 0 && chapter === 0 : page >= total - 1 && chapter >= chapters.length - 1}
+                onClick={() => turn(isManga ? -1 : 1)}
               />
 
-              {ready && (
+              {ready && (isManga ? (
+                <div className="epub-stage epub-stage--manga" style={{ width: vp.w, height: pageH }}>
+                  {/* 整页适高：页高 × zoom，双页并排时右起（行内反转） */}
+                  <div className={`epub-manga${mangaPer === 2 ? " epub-manga--two" : ""}`}>
+                    {mangaSrcs.slice(page * mangaPer, page * mangaPer + mangaPer).map((src) => (
+                      <img
+                        key={src}
+                        src={src}
+                        alt=""
+                        draggable={false}
+                        style={{ height: Math.round(pageH * settings.zoom) }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ) : (
                 <div className="epub-stage" style={{ width: stageW, height: pageH }}>
                   <div
                     className={`epub-track${instant ? " epub-track--instant" : ""}`}
@@ -648,7 +721,7 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
                     </div>
                   </div>
                 </div>
-              )}
+              ))}
             </div>
           ) : (
             <div

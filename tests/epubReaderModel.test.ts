@@ -5,8 +5,12 @@
  * 进度按章等分就每章末尾跳一下，位置存了页码而不是比例就改完字号跳回开头。
  * 所以每条都按"会怎么错"来写，而不是只测正常路径。
  */
-import { describe, expect, it } from "vitest";
 import {
+  chapterImgSrcs,
+  isImageChapterHtml, describe, expect, it } from "vitest";
+import {
+  chapterImgSrcs,
+  isImageChapterHtml,
   DEFAULT_FONT,
   FONT_STEPS,
   LINE_STEPS,
@@ -245,6 +249,8 @@ describe("设置归一化", () => {
       toc: true,
     });
     expect(s).toEqual({
+      zoom: 1,
+      spread: "auto",
       fontSize: 20,
       lineHeight: LINE_STEPS[2],
       measure: MEASURE_STEPS[0],
@@ -280,5 +286,20 @@ describe("主题解析", () => {
   it("手动选的主题不受应用明暗影响", () => {
     expect(resolveTheme("sepia", true)).toBe("sepia");
     expect(resolveTheme("night", false)).toBe("night");
+  });
+});
+
+describe("漫画章节识别与图片抽取", () => {
+  it("抽全 img src 且按出现顺序", () => {
+    const html = '<div><img src="http://a/1.jpg" alt="x" /><p>字</p><img src="http://a/2.jpg" /></div>';
+    expect(chapterImgSrcs(html)).toEqual(["http://a/1.jpg", "http://a/2.jpg"]);
+    expect(chapterImgSrcs("<p>没有图</p>")).toEqual([]);
+  });
+
+  it("纯图章节判定为漫画页，文字章节不是", () => {
+    expect(isImageChapterHtml('<div><img src="http://a/1.jpg" /></div>')).toBe(true);
+    expect(isImageChapterHtml('<div><img src="http://a/1.jpg" /></div>'.repeat(3))).toBe(true);
+    expect(isImageChapterHtml("<p>" + "字".repeat(120) + "</p><img src=\"http://a/1.jpg\" />")).toBe(false);
+    expect(isImageChapterHtml("<p>纯文字章节</p>")).toBe(false);
   });
 });

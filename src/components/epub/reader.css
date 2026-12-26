@@ -464,3 +464,26 @@
     display: none;
   }
 }
+
+/* ── 漫画布局（图片章节）：整页适高、双页右起、缩放可横滚 ── */
+.epub-stage--manga {
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.epub-manga {
+  display: flex;
+  gap: 12px;
+  /* 双页 = 右起：页对 [i, i+1] 里 i 摆右边，符合日漫从右往左的阅读顺序 */
+  flex-direction: row-reverse;
+}
+.epub-manga--two {
+  flex-direction: row-reverse;
+}
+.epub-manga img {
+  width: auto;
+  object-fit: contain;
+  user-select: none;
+  border-radius: 2px;
+}

@@ -58,6 +58,10 @@ export interface ReaderSettings {
   theme: ReaderThemeKey;
   mode: ReaderMode;
   toc: boolean;
+  /** 漫画页缩放倍率（1 = 适高） */
+  zoom: number;
+  /** 漫画页排版：单页 / 双页并排 / 按窗口宽自动 */
+  spread: "one" | "two" | "auto";
 }
 
 export const DEFAULT_SETTINGS: ReaderSettings = {
@@ -67,6 +71,8 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   theme: "auto",
   mode: "paged",
   toc: false,
+  zoom: 1,
+  spread: "auto",
 };
 
 function oneOf<T>(value: unknown, allowed: readonly T[], fallback: T): T {
@@ -99,7 +105,34 @@ export function normalizeSettings(raw: unknown): ReaderSettings {
     ),
     mode: oneOf<ReaderMode>(r.mode, ["paged", "scroll"], DEFAULT_SETTINGS.mode),
     toc: typeof r.toc === "boolean" ? r.toc : DEFAULT_SETTINGS.toc,
+    zoom:
+      typeof r.zoom === "number" && Number.isFinite(r.zoom)
+        ? Math.min(3, Math.max(0.5, r.zoom))
+        : DEFAULT_SETTINGS.zoom,
+    spread: oneOf<"one" | "two" | "auto">(r.spread, ["one", "two", "auto"], DEFAULT_SETTINGS.spread),
   };
+}
+
+// ───────────────────────── 漫画章节 ─────────────────────────
+
+/** 抽出章节里全部 <img> 的 src（后端已把 src 改写成 asset URL） */
+export function chapterImgSrcs(html: string): string[] {
+  const out: string[] = [];
+  const re = /<img\b[^>]*?\ssrc\s*=\s*"([^"]+)"/gi;
+  for (const m of html.matchAll(re)) out.push(m[1]);
+  return out;
+}
+
+/** 图片章节（漫画页）：有图且正文文字几乎为零 —— 这类章节用文本分栏排版
+ *  会得到一条窄细的图列，要切到整页适高的漫画布局 */
+export function isImageChapterHtml(html: string): boolean {
+  if (!/<img\b/i.test(html)) return false;
+  const text = html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&[a-z]+;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length < 80;
 }
 
 // ───────────────────────── 进度 ─────────────────────────
