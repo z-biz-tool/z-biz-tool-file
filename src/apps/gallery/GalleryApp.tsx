@@ -33,6 +33,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { MediaGallery } from "../../components/MediaGallery";
 import VideoPlayer from "../../components/VideoPlayer";
+import AudioPlayer from "../../components/AudioPlayer";
 import { EmptyState, ErrorState } from "../../_shared/States";
 import { getFileType, type FileEntry } from "../../stores/fileStore";
 import {
@@ -93,7 +94,9 @@ function FolderCard({
 }) {
   const { token } = theme.useToken();
   const [cover, setCover] = useState<string | null>(null);
-  const [counts, setCounts] = useState<{ imgs: number; vids: number } | null>(null);
+  const [counts, setCounts] = useState<{ imgs: number; vids: number; auds: number } | null>(
+    null,
+  );
   const [broken, setBroken] = useState(false);
 
   useEffect(() => {
@@ -104,7 +107,8 @@ function FolderCard({
         if (cancelled) return;
         const imgs = files.filter((f) => !f.is_dir && getFileType(f.name) === "image");
         const vids = files.filter((f) => !f.is_dir && getFileType(f.name) === "video");
-        setCounts({ imgs: imgs.length, vids: vids.length });
+        const auds = files.filter((f) => !f.is_dir && getFileType(f.name) === "audio");
+        setCounts({ imgs: imgs.length, vids: vids.length, auds: auds.length });
         // 封面：首图优先，没图的纯视频目录拿视频帧垫上
         const firstImg = imgs[0];
         if (firstImg) {
@@ -134,7 +138,11 @@ function FolderCard({
   const countLabel =
     counts === null
       ? ""
-      : [counts.imgs > 0 ? `${counts.imgs} 图` : null, counts.vids > 0 ? `${counts.vids} 视频` : null]
+      : [
+          counts.imgs > 0 ? `${counts.imgs} 图` : null,
+          counts.vids > 0 ? `${counts.vids} 视频` : null,
+          counts.auds > 0 ? `${counts.auds} 音频` : null,
+        ]
           .filter(Boolean)
           .join(" · ");
 
@@ -231,10 +239,12 @@ export default function GalleryApp() {
   const [size, setSize] = useState<MediaGallerySize>(
     () => (localStorage.getItem(PREF + "size") as MediaGallerySize) || "medium",
   );
-  // 浏览层看哪类媒体：图片 / 视频。卡片层两类都算。
-  const [browseType, setBrowseType] = useState<"image" | "video">("image");
-  // 应用内播放中的视频（null = 关闭）
-  const [playing, setPlaying] = useState<{ path: string; name: string } | null>(null);
+  // 浏览层看哪类媒体：图片 / 视频 / 音频。卡片层三类都算。
+  const [browseType, setBrowseType] = useState<"image" | "video" | "audio">("image");
+  // 应用内播放中的媒体（null = 关闭）；视频走 VideoPlayer，音频走 AudioPlayer
+  const [playing, setPlaying] = useState<{ path: string; name: string; kind: "video" | "audio" } | null>(
+    null,
+  );
   // 换目录 / 删图后要重新 list。MediaGallery 的 effect 依赖 `directory`，
   // 但同一个目录刷新时它感知不到 —— 用一个自增的 key 强制它重挂。
   const [reloadKey, setReloadKey] = useState(0);
@@ -289,11 +299,12 @@ export default function GalleryApp() {
     }
   }, [addFolder, message]);
 
-  /** 双击打开：视频走应用内播放器，其余交给系统默认应用 */
+  /** 双击打开：视频/音频走应用内播放器，其余交给系统默认应用 */
   const openItem = useCallback(
     (item: { path: string; name: string }) => {
-      if (getFileType(item.name) === "video") {
-        setPlaying({ path: item.path, name: item.name });
+      const kind = getFileType(item.name);
+      if (kind === "video" || kind === "audio") {
+        setPlaying({ path: item.path, name: item.name, kind });
         return;
       }
       invoke("open_with_default_app", { path: item.path }).catch((e) =>
@@ -449,6 +460,7 @@ export default function GalleryApp() {
           options={[
             { label: "图片", value: "image" },
             { label: "视频", value: "video" },
+            { label: "音频", value: "audio" },
           ]}
           aria-label="切换媒体类型"
         />
@@ -534,7 +546,7 @@ export default function GalleryApp() {
           {folders.length === 0 ? (
             <EmptyState
               title="还没有圈定文件夹"
-              description="把常用的图片 / 视频文件夹收进来，下次从卡片直接进"
+              description="把常用的图片 / 视频 / 音频文件夹收进来，下次从卡片直接进"
               action={
                 <Button type="primary" icon={<FolderAddOutlined />} onClick={pickDir}>
                   添加文件夹
@@ -623,11 +635,14 @@ export default function GalleryApp() {
         width="min(92vw, 1100px)"
         destroyOnHidden
       >
-        {playing && (
-          <div style={{ background: "#000" }}>
-            <VideoPlayer filePath={playing.path} fileName={playing.name} />
-          </div>
-        )}
+        {playing &&
+          (playing.kind === "video" ? (
+            <div style={{ background: "#000" }}>
+              <VideoPlayer filePath={playing.path} fileName={playing.name} />
+            </div>
+          ) : (
+            <AudioPlayer filePath={playing.path} fileName={playing.name} />
+          ))}
       </Modal>
     </div>
   );
