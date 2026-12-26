@@ -10518,6 +10518,7 @@ version = "0.2.7"
 dependencies = [
  "aes-gcm",
  "anyhow",
+ "arboard",
  "async-trait",
  "base64 0.22.1",
  "brotli",

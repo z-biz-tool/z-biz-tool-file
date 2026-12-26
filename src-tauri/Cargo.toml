@@ -48,6 +48,9 @@ cap-glossary = { path = "../../z-biz-tool-capability/crates/cap-glossary", versi
 # path 依赖只在本地能编，发出去的包在别人机器上装不上。
 cap-hash = "0.1.0"
 tauri-plugin-clipboard-manager = "2"
+# 剪贴板历史：直接用 arboard 轮询读取（clipboard-manager 插件只管写入/权限）。
+# 版本 3 对齐依赖树里已有的 3.6（零增量编译）。
+arboard = "3"
 tauri-plugin-dialog = "2"
 # 全局截图：快捷键注册（Rust 侧调用不走 ACL，无需前端权限）
 tauri-plugin-global-shortcut = "2"

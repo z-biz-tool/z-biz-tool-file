@@ -52,6 +52,7 @@ mod trash;
 // 看图器的桌面集成：设为桌面壁纸 / 打印图片（Windows 官方通道，见模块头注释）。
 mod viewer_cmds;
 // 图片关联打开：双击 .jpg/.png… 进全屏看图器（通道与 mind_app::openfile 同款）。
+mod clipboard_history;
 mod shell_menu;
 mod snapshots;
 mod viewer_openfile;
@@ -214,16 +215,30 @@ pub fn run() {
                     // global-hotkey 的 Display 输出 "shift+control+x"（修饰键固定顺序
                     // shift→control→alt→super、且用全称 control），拿 to_string 比对
                     // "ctrl+shift+x" 永远不等、handler 永不触发；改用 parse 后的结构相等。
-                    let want: Option<tauri_plugin_global_shortcut::Shortcut> =
+                    let want_x: Option<tauri_plugin_global_shortcut::Shortcut> =
                         "ctrl+shift+x".parse().ok();
-                    if event.state() == ShortcutState::Pressed && want.as_ref() == Some(shortcut) {
+                    let want_v: Option<tauri_plugin_global_shortcut::Shortcut> =
+                        "ctrl+shift+v".parse().ok();
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    if want_x.as_ref() == Some(shortcut) {
                         if let Err(e) = screenshot_app::capture_and_show(app) {
                             eprintln!("[screenshot] 启动失败: {}", e);
                         }
+                    } else if want_v.as_ref() == Some(shortcut) {
+                        // 剪贴板历史：聚焦主窗并通知前端开面板
+                        if let Some(main) = app.get_webview_window("main") {
+                            let _ = main.unminimize();
+                            let _ = main.show();
+                            let _ = main.set_focus();
+                        }
+                        let _ = tauri::Emitter::emit(app, "clipboard-history-toggle", ());
                     }
                 })
                 .build(),
         )
+        .manage(clipboard_history::HistoryState::default())
         .manage(shell_menu::Pending::default())
         .manage(viewer_openfile::Pending::default())
         .manage(WatcherState::default())
@@ -333,6 +348,11 @@ pub fn run() {
             doc_cmd::fill_pdf_form_fields,
             viewer_cmds::set_desktop_wallpaper,
             viewer_cmds::print_image,
+            clipboard_history::clipboard_history_list,
+            clipboard_history::clipboard_history_write,
+            clipboard_history::clipboard_history_remove,
+            clipboard_history::clipboard_history_clear,
+            clipboard_history::clipboard_history_image,
             snapshots::snapshot_create,
             snapshots::snapshot_list,
             snapshots::snapshot_restore,
@@ -858,6 +878,8 @@ pub fn run() {
             viewer_openfile::seed_from_args(app.handle());
             // 外壳右键菜单参数（--zbt-browse / --zbt-media，NSIS 注册表条目带进来的）
             shell_menu::seed_from_args(app.handle());
+            // 剪贴板历史轮询线程
+            clipboard_history::spawn_watcher();
             // 全局截图快捷键（Rust 侧注册，不走 ACL）
             #[cfg(desktop)]
             {
@@ -865,6 +887,9 @@ pub fn run() {
                 app.global_shortcut()
                     .register("ctrl+shift+x")
                     .map_err(|e| format!("注册全局截图快捷键失败: {}", e))?;
+                app.global_shortcut()
+                    .register("ctrl+shift+v")
+                    .map_err(|e| format!("注册剪贴板历史快捷键失败: {}", e))?;
             }
             // AI 内容工厂板块（2026-11-19 搬入）：启动即从加密存储载入服务商配置，
             // 渲染进程不主动调用也能生成。配置损坏只告警、不阻止应用启动。
