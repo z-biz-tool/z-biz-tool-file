@@ -121,7 +121,7 @@ fn sanitize_file_name(raw: &str) -> String {
     if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
         "未命名".to_string()
     } else {
-        trimmed
+        trimmed.to_string()
     }
 }
 
@@ -223,7 +223,6 @@ pub fn spawn_service(app: tauri::AppHandle) {
 
     // TCP 接收线程
     std::thread::spawn(move || {
-        use std::io::BufRead as _;
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
             let app = app.clone();
@@ -397,9 +396,8 @@ pub fn lan_transfer_send(
                 })),
             }
         }
-        let _ = total;
     });
-    Ok(paths.len())
+    Ok(total)
 }
 
 #[cfg(test)]
