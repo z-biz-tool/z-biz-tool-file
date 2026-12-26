@@ -348,6 +348,7 @@ const TrashModal = lazyModal(() => import("./components/TrashModal"));
 const SftpModal = lazyModal(() => import("./components/SftpModal"));
 const StorageAnalyzerModal = lazyModal(() => import("./components/StorageAnalyzerModal"));
 const QuickActionsModal = lazyModal(() => import("./components/QuickActionsModal"));
+const ClipboardHistoryModal = lazyModal(() => import("./components/ClipboardHistoryModal"));
 const ShortcutHelp = lazyModal(() => import("./components/ShortcutHelp"));
 const NewFileTemplate = lazyModal(() => import("./components/NewFileTemplate"));
 const ArchiveExplorer = lazyModal(() => import("./components/ArchiveExplorer"));
@@ -456,6 +457,7 @@ function AppShellInner() {
   const [storageOpen, setStorageOpen] = useState(false);
   const [tagEditOpen, setTagEditOpen] = useState(false);
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
+  const [clipboardHistoryOpen, setClipboardHistoryOpen] = useState(false);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
 
   // 账户区那颗状态点读的是后端判据；任一设置入口保存后广播一次，立刻重读。
@@ -930,6 +932,14 @@ function AppShellInner() {
     void takeShellRequests();
     let stop = () => {};
     void listen("shell-menu-request", () => void takeShellRequests()).then((un) => {
+      stop = un;
+    });
+    return () => stop();
+  }, []);
+  // 全局剪贴板历史（Ctrl+Shift+V）：后端快捷键聚焦主窗并广播这条事件
+  useEffect(() => {
+    let stop = () => {};
+    void listen("clipboard-history-toggle", () => setClipboardHistoryOpen(true)).then((un) => {
       stop = un;
     });
     return () => stop();
@@ -2120,6 +2130,7 @@ function AppShellInner() {
     shortcutHelp: shortcutHelpOpen,
     mediaLibrary: mediaLibraryOpen,
     quickActions: quickActionsOpen,
+    clipboardHistory: clipboardHistoryOpen,
     tagEdit: tagEditOpen,
     archiveCreate: archiveCreateOpen,
     pdfTools: pdfToolsOpen,
@@ -2281,6 +2292,7 @@ function AppShellInner() {
         shortcutHelp: () => setShortcutHelpOpen(false),
         mediaLibrary: () => setMediaLibraryOpen(false),
         quickActions: () => setQuickActionsOpen(false),
+        clipboardHistory: () => setClipboardHistoryOpen(false),
         tagEdit: () => setTagEditOpen(false),
         archiveCreate: () => { setArchiveCreateOpen(false); setArchiveCreateSources([]); },
         pdfTools: () => { setPdfToolsOpen(false); setPdfToolsPath(null); },
@@ -3692,6 +3704,12 @@ function AppShellInner() {
         onClose={() => setQuickActionsOpen(false)}
         suggestedPath={selectedFile?.path || currentPath}
       />
+      {clipboardHistoryOpen && (
+        <ClipboardHistoryModal
+          open={clipboardHistoryOpen}
+          onClose={() => setClipboardHistoryOpen(false)}
+        />
+      )}
       <ShortcutHelp
         open={shortcutHelpOpen}
         onClose={() => setShortcutHelpOpen(false)}
