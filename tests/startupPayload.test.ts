@@ -50,7 +50,10 @@ const DIST = `${ROOT}/dist`;
  */
 // 2026-11-18 知识库板块接入：活动栏新增一个 lazy 引用 + 条目，首屏闭包多出
 // ~2KB 的加载器接线（KnowledgeApp 本体仍在独立 chunk 里），上限随之放宽。
-const MAX_STARTUP_BYTES = 1_480_000;
+// 2026-12-26 截图钉图加了 pin 独立入口：多入口共享的 core/preload-helper
+// 被拆成独立小 chunk 进了首屏闭包（各 1~3KB，不是应用被打成一坨），
+// 字节上限与文件数各放宽一档。
+const MAX_STARTUP_BYTES = 1_485_000;
 
 /**
  * 这些组件是「点开才用」的重型功能组件，不许出现在首屏可达集里。
@@ -160,7 +163,7 @@ describe("首屏加载的体积", () => {
   it.skipIf(!html)("首屏只加载少量文件（不是把整个应用打成一坨）", () => {
     const files = staticClosure(entryPoints(html as string));
     // 入口 + 共享核心 + 图标集 —— 超过这个数说明拆分策略失效了
-    expect(files.length).toBeLessThanOrEqual(6);
+    expect(files.length).toBeLessThanOrEqual(7);
   });
 });
 
