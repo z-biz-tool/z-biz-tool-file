@@ -72,11 +72,20 @@ fn capture_screen_blocking() -> Result<ShotInfo, String> {
     image
         .save(&path)
         .map_err(|e| format!("截图落盘失败: {}", e))?;
+    // scale 自标定：物理宽 / 逻辑宽。crate 报的 scale_factor 在 Tauri
+    // 进程里实测会返回 1（150% 缩放的机器上整条裁剪链随之全偏），
+    // 不能信；抓屏 PNG 宽 / 显示器逻辑宽是构造上就对的比例。
+    let display_logical_w = screen.display_info.width as f64;
+    let scale = if display_logical_w > 0.0 {
+        image.width() as f64 / display_logical_w
+    } else {
+        screen.display_info.scale_factor as f64
+    };
     Ok(ShotInfo {
         path: path.to_string_lossy().into_owned(),
         width: image.width(),
         height: image.height(),
-        scale: screen.display_info.scale_factor as f64,
+        scale,
     })
 }
 

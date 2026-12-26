@@ -36,6 +36,9 @@ const undoBtn = $<HTMLButtonElement>("undo");
 const redoBtn = $<HTMLButtonElement>("redo");
 
 let info: ShotInfo | null = null;
+// 逻辑 → 物理的换算系数。boot 时用 PNG 物理宽 / 视口逻辑宽自标定；
+// crate 报的 scale_factor 在 Tauri 进程里不可信（150% 屏实测报 1）
+let scale = 1;
 // 拖选阶段（逻辑坐标）
 let startX = 0;
 let startY = 0;
@@ -81,7 +84,7 @@ function drawSelection(x: number, y: number, w: number, h: number): void {
   sel.style.width = `${w}px`;
   sel.style.height = `${h}px`;
   sizeLabel.style.display = "block";
-  sizeLabel.textContent = `${Math.round(w * (info ? info.scale : 1))} × ${Math.round(h * (info ? info.scale : 1))}`;
+  sizeLabel.textContent = `${Math.round(w * scale)} × ${Math.round(h * scale)}`;
   const labelY = y - 26 < 0 ? y + 4 : y - 26;
   sizeLabel.style.left = `${x}px`;
   sizeLabel.style.top = `${labelY}px`;
@@ -137,7 +140,6 @@ function isAnnotating(): boolean {
 /** 选区确定：建标注画布（物理分辨率），底图裁剪画进去作为第 0 层 */
 function enterAnnotate(): void {
   if (!rect || !info) return;
-  const scale = info.scale;
   const pw = Math.round(rect.w * scale);
   const ph = Math.round(rect.h * scale);
   anno.width = pw;
@@ -230,8 +232,7 @@ function restore(dataUrl: string): void {
 // 事件坐标 → 物理画布坐标
 function physPoint(e: MouseEvent): { x: number; y: number } {
   const r = anno.getBoundingClientRect();
-  const scale = info ? info.scale : 1;
-  return {
+    return {
     x: Math.round((e.clientX - r.left) * scale),
     y: Math.round((e.clientY - r.top) * scale),
   };
@@ -240,7 +241,7 @@ function physPoint(e: MouseEvent): { x: number; y: number } {
 function applyStyle(ctx: CanvasRenderingContext2D): void {
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
-  ctx.lineWidth = lineWidth * (info ? info.scale : 1);
+  ctx.lineWidth = lineWidth * scale;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 }
@@ -320,7 +321,7 @@ function drawShape(ctx: CanvasRenderingContext2D, from: { x: number; y: number }
     );
     ctx.stroke();
   } else if (tool === "arrow") {
-    const head = 12 * (info ? info.scale : 1);
+    const head = 12 * scale;
     const angle = Math.atan2(to.y - from.y, to.x - from.x);
     ctx.beginPath();
     ctx.moveTo(from.x, from.y);
@@ -339,8 +340,7 @@ function drawShape(ctx: CanvasRenderingContext2D, from: { x: number; y: number }
 function mosaicAt(p: { x: number; y: number }): void {
   const ctx = anno.getContext("2d");
   if (!ctx || !baseCanvas) return;
-  const scale = info ? info.scale : 1;
-  const size = 24 * scale;
+    const size = 24 * scale;
   const pixel = 8 * scale;
   const sx = Math.max(0, p.x - size / 2);
   const sy = Math.max(0, p.y - size / 2);
@@ -382,8 +382,8 @@ function commitText(): void {
   }
   pushUndo();
   applyStyle(ctx);
-  ctx.font = `bold ${Math.round(16 * (info ? info.scale : 1))}px system-ui, sans-serif`;
-  ctx.fillText(value, textPhys.x, textPhys.y + Math.round(14 * (info ? info.scale : 1)));
+  ctx.font = `bold ${Math.round(16 * scale)}px system-ui, sans-serif`;
+  ctx.fillText(value, textPhys.x, textPhys.y + Math.round(14 * scale));
   textInput.value = "";
   textInput.style.display = "none";
   textPhys = null;
@@ -623,6 +623,7 @@ function demoImage(): string {
 async function boot(): Promise<void> {
   if (isDemo()) {
     info = { path: "", width: 1920, height: 1080, scale: 1 };
+    scale = 1;
     shot.src = demoImage();
     return;
   }
@@ -634,6 +635,12 @@ async function boot(): Promise<void> {
       shot.addEventListener("load", () => resolve());
       shot.addEventListener("error", () => resolve());
     });
+    // scale 二次自标定：PNG 物理宽 / 视口逻辑宽。后端已自算一遍，这里用
+    // 真实显示宽再校一次 —— 整条裁剪/标注链都乘这个值，宁可多一道保险。
+    const logicalW = document.documentElement.clientWidth;
+    if (shot.naturalWidth > 0 && logicalW > 0) {
+      scale = shot.naturalWidth / logicalW;
+    }
   } catch {
     finish();
   }
