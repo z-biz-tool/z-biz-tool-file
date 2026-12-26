@@ -31,6 +31,9 @@ pub struct ShotInfo {
     pub height: u32,
     /// 主屏缩放比（前端逻辑选区 × scale = 物理裁剪区）
     pub scale: f64,
+    /// 抓屏 PNG 的 dataURL。底图必须走 data: —— asset 协议对页面是跨源，
+    /// 画进 canvas 会把画布污染，toBlob 直接 SecurityError（复制/钉图全废）
+    pub data_url: String,
 }
 
 static SESSION: Mutex<Option<ShotInfo>> = Mutex::new(None);
@@ -72,6 +75,12 @@ fn capture_screen_blocking() -> Result<ShotInfo, String> {
     image
         .save(&path)
         .map_err(|e| format!("截图落盘失败: {}", e))?;
+    // 底图 dataURL：不走 asset 协议，避免 canvas 污染（见 ShotInfo 注释）
+    let raw = std::fs::read(&path).map_err(|e| format!("读抓屏失败: {}", e))?;
+    let data_url = format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(raw)
+    );
     // scale 自标定：物理宽 / 逻辑宽。crate 报的 scale_factor 在 Tauri
     // 进程里实测会返回 1（150% 缩放的机器上整条裁剪链随之全偏），
     // 不能信；抓屏 PNG 宽 / 显示器逻辑宽是构造上就对的比例。
@@ -86,6 +95,7 @@ fn capture_screen_blocking() -> Result<ShotInfo, String> {
         width: image.width(),
         height: image.height(),
         scale,
+        data_url,
     })
 }
 

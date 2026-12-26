@@ -7,13 +7,14 @@
 // canvas.toBlob 产出 —— 裁剪和标注合成一步到位，复制走前端剪贴板，
 // 保存/上传经 screenshot_commit 把 dataURL 落盘再走文件链路。
 import { invoke } from "@tauri-apps/api/core";
-import { convertFileSrc } from "@tauri-apps/api/core";
 
 interface ShotInfo {
   path: string;
   width: number;
   height: number;
   scale: number;
+  // 底图走 dataURL：asset 协议跨源会把 canvas 污染，toBlob 直接 SecurityError
+  dataUrl: string;
 }
 
 type Tool = "rect" | "ellipse" | "brush" | "arrow" | "text" | "mosaic";
@@ -622,14 +623,14 @@ function demoImage(): string {
 
 async function boot(): Promise<void> {
   if (isDemo()) {
-    info = { path: "", width: 1920, height: 1080, scale: 1 };
+    info = { path: "", width: 1920, height: 1080, scale: 1, dataUrl: "" };
     scale = 1;
     shot.src = demoImage();
     return;
   }
   try {
     info = await invoke<ShotInfo>("screenshot_info");
-    shot.src = convertFileSrc(info.path);
+    shot.src = info.dataUrl;
     await new Promise<void>((resolve) => {
       if (shot.complete) return resolve();
       shot.addEventListener("load", () => resolve());
