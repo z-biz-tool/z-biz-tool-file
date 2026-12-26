@@ -352,6 +352,7 @@ const QuickActionsModal = lazyModal(() => import("./components/QuickActionsModal
 const ClipboardHistoryModal = lazyModal(() => import("./components/ClipboardHistoryModal"));
 const UnifiedSearchModal = lazyModal(() => import("./components/UnifiedSearchModal"));
 const SnapshotModal = lazyModal(() => import("./components/SnapshotModal"));
+const BatchImageModal = lazyModal(() => import("./components/BatchImageModal"));
 const ShortcutHelp = lazyModal(() => import("./components/ShortcutHelp"));
 const NewFileTemplate = lazyModal(() => import("./components/NewFileTemplate"));
 const ArchiveExplorer = lazyModal(() => import("./components/ArchiveExplorer"));
@@ -464,6 +465,8 @@ function AppShellInner() {
   const [unifiedSearchOpen, setUnifiedSearchOpen] = useState(false);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
   const [snapshotPath, setSnapshotPath] = useState<string | null>(null);
+  const [batchImageOpen, setBatchImageOpen] = useState(false);
+  const [batchImageFiles, setBatchImageFiles] = useState<{ path: string; name: string }[]>([]);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
 
   // 账户区那颗状态点读的是后端判据；任一设置入口保存后广播一次，立刻重读。
@@ -1729,6 +1732,15 @@ function AppShellInner() {
         },
       }] : []),
       ...(allImages ? [{
+        key: "batch-image",
+        label: `批量图片处理（${count} 张）`,
+        icon: <PictureOutlined />,
+        onClick: () => {
+          setBatchImageFiles(records.map((r) => ({ path: r.path, name: r.name })));
+          setBatchImageOpen(true);
+        },
+      }] : []),
+      ...(allImages ? [{
         key: "batch-ocr",
         label: `批量 OCR 识别（${count} 张图）`,
         icon: <ScanOutlined />,
@@ -2154,6 +2166,7 @@ function AppShellInner() {
     clipboardHistory: clipboardHistoryOpen,
     unifiedSearch: unifiedSearchOpen,
     snapshot: snapshotOpen,
+    batchImage: batchImageOpen,
     tagEdit: tagEditOpen,
     archiveCreate: archiveCreateOpen,
     pdfTools: pdfToolsOpen,
@@ -2318,6 +2331,7 @@ function AppShellInner() {
         clipboardHistory: () => setClipboardHistoryOpen(false),
         unifiedSearch: () => setUnifiedSearchOpen(false),
         snapshot: () => setSnapshotOpen(false),
+        batchImage: () => setBatchImageOpen(false),
         tagEdit: () => setTagEditOpen(false),
         archiveCreate: () => { setArchiveCreateOpen(false); setArchiveCreateSources([]); },
         pdfTools: () => { setPdfToolsOpen(false); setPdfToolsPath(null); },
@@ -3754,6 +3768,13 @@ function AppShellInner() {
       )}
       {snapshotOpen && (
         <SnapshotModal open={snapshotOpen} onClose={() => setSnapshotOpen(false)} path={snapshotPath} />
+      )}
+      {batchImageOpen && (
+        <BatchImageModal
+          open={batchImageOpen}
+          onClose={() => setBatchImageOpen(false)}
+          files={batchImageFiles}
+        />
       )}
       <ShortcutHelp
         open={shortcutHelpOpen}
