@@ -65,6 +65,22 @@ fn fingerprint(bytes: &[u8]) -> String {
     format!("{:016x}", hasher.finish())
 }
 
+/// 剪贴板序列号：系统级、每次内容变更自增。读取它**不需要打开剪贴板**，
+/// 是「内容变了才去开」的闸门 —— 轮询线程靠它与 WebView2 写剪贴板互不干扰。
+#[cfg(windows)]
+fn clipboard_sequence() -> u32 {
+    // GetClipboardSequenceNumber 无需 OpenClipboard，永不阻塞
+    unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() }
+}
+
+#[cfg(not(windows))]
+fn clipboard_sequence() -> u32 {
+    // 非 Windows 没有 cheap 的序列号：退回无条件轮询（让闸门恒"变"）
+    let mut hasher = DefaultHasher::new();
+    now_ms().hash(&mut hasher);
+    hasher.finish() as u32
+}
+
 fn load() -> Vec<ClipboardEntry> {
     let Ok(text) = std::fs::read_to_string(store_file()) else {
         return Vec::new();
@@ -113,13 +129,29 @@ fn push_new(entries: &mut Vec<ClipboardEntry>, entry: ClipboardEntry, fp: &str) 
 pub fn spawn_watcher() {
     std::thread::spawn(|| {
         let mut last_fp = String::new();
+        let mut last_seq: u32 = 0;
+        // 复用同一个 Clipboard：Windows 上它内部有自己的消息窗口，
+        // 反复 new/丢弃既浪费又放大「打开剪贴板」的窗口期
+        let mut clipboard: Option<arboard::Clipboard> = arboard::Clipboard::new().ok();
         loop {
             std::thread::sleep(POLL_INTERVAL);
-            let Ok(mut clipboard) = arboard::Clipboard::new() else {
+            // 剪贴板没变就绝不打开。GetClipboardSequenceNumber 不需要打开剪贴板，
+            // 不会和 WebView2 写剪贴板（截图「复制」）互斥 —— 曾经无脑每 1.2s
+            // new 一次，撞上用户点复制就把人家的写掐掉了。
+            let seq = clipboard_sequence();
+            if seq == last_seq {
+                continue;
+            }
+            last_seq = seq;
+            if clipboard.is_none() {
+                // 上次没建起来（剪贴板被占用等），这个周期再试一次
+                clipboard = arboard::Clipboard::new().ok();
+            }
+            let Some(cl) = clipboard.as_mut() else {
                 continue;
             };
             // 文本优先
-            if let Ok(text) = clipboard.get_text() {
+            if let Ok(text) = cl.get_text() {
                 let text = text.trim_end_matches(['\r', '\n']).to_string();
                 if text.is_empty() {
                     continue;
@@ -149,7 +181,7 @@ pub fn spawn_watcher() {
                 continue;
             }
             // 图片次之：落盘 PNG，条目只存路径
-            if let Ok(img) = clipboard.get_image() {
+            if let Ok(img) = cl.get_image() {
                 let (w, h) = (img.width as usize, img.height as usize);
                 if w == 0 || h == 0 || w * h > 4096 * 4096 {
                     continue;

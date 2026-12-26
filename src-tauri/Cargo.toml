@@ -221,6 +221,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_Shell",
   "Win32_System_Registry",
+  "Win32_System_DataExchange",
 ] }
 
 # OCR 的 CoreML 加速只在 macOS ARM 可用（ort-sys 只提供 aarch64 的 xcframework）。

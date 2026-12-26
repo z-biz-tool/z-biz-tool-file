@@ -475,13 +475,29 @@ function blobToDataURL(blob: Blob): Promise<string> {
   });
 }
 
+async function writeClipboardPng(blob: Blob): Promise<void> {
+  // WebView2 写剪贴板要独占打开；系统里其它读剪贴板的进程（包括自己的
+  // 剪贴板历史）偶尔占住那一瞬 → NotAllowedError/IO 失败。300ms 间隔重试
+  // 两次基本吃掉所有碰撞窗口。
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      return;
+    } catch (err) {
+      if (attempt >= 3) throw err;
+      console.warn(`[screenshot] 剪贴板写入第 ${attempt} 次失败，重试:`, err);
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+}
+
 async function doCopy(): Promise<void> {
   if (busy || !isAnnotating()) return;
   busy = true;
   toastMsg("正在复制…", true);
   try {
     const blob = await getBlob();
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+    await writeClipboardPng(blob);
     toastMsg("已复制到剪贴板");
     setTimeout(finish, 500);
   } catch (err) {
