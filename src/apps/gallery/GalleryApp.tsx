@@ -18,18 +18,21 @@
  * **目录导航**（MediaGallery 只 `list_directory` 单个目录，不递归也没有子目录）。
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { App as AntdApp, Button, Segmented, Space, Tooltip, Typography, theme } from "antd";
+import { App as AntdApp, Button, Modal, Segmented, Space, Tooltip, Typography, theme } from "antd";
 import {
   AppstoreOutlined,
   ArrowUpOutlined,
   CloseOutlined,
+  ExportOutlined,
   FolderAddOutlined,
   FolderOpenOutlined,
   ReloadOutlined,
 } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { MediaGallery } from "../../components/MediaGallery";
+import VideoPlayer from "../../components/VideoPlayer";
 import { EmptyState, ErrorState } from "../../_shared/States";
 import { getFileType, type FileEntry } from "../../stores/fileStore";
 import {
@@ -78,7 +81,7 @@ function basenameOf(dir: string): string {
   return parts[parts.length - 1] ?? dir;
 }
 
-/** 文件夹卡片：封面 = 目录里第一张图的缩略图，角标 = 图片数。 */
+/** 文件夹卡片：封面 = 首图缩略图（没图用视频缩略图垫），角标 = 图片数 · 视频数。 */
 function FolderCard({
   dir,
   onEnter,
@@ -90,7 +93,7 @@ function FolderCard({
 }) {
   const { token } = theme.useToken();
   const [cover, setCover] = useState<string | null>(null);
-  const [count, setCount] = useState<number | null>(null);
+  const [counts, setCounts] = useState<{ imgs: number; vids: number } | null>(null);
   const [broken, setBroken] = useState(false);
 
   useEffect(() => {
@@ -100,14 +103,25 @@ function FolderCard({
         const files = await invoke<FileEntry[]>("list_directory", { path: dir });
         if (cancelled) return;
         const imgs = files.filter((f) => !f.is_dir && getFileType(f.name) === "image");
-        setCount(imgs.length);
-        const first = imgs[0];
-        if (!first) return;
-        const t = await invoke<{ data: string }>("get_image_thumbnail", {
-          path: first.path,
-          maxSize: 300,
-        });
-        if (!cancelled) setCover(`data:image/png;base64,${t.data}`);
+        const vids = files.filter((f) => !f.is_dir && getFileType(f.name) === "video");
+        setCounts({ imgs: imgs.length, vids: vids.length });
+        // 封面：首图优先，没图的纯视频目录拿视频帧垫上
+        const firstImg = imgs[0];
+        if (firstImg) {
+          const t = await invoke<{ data: string }>("get_image_thumbnail", {
+            path: firstImg.path,
+            maxSize: 300,
+          });
+          if (!cancelled) setCover(`data:image/png;base64,${t.data}`);
+          return;
+        }
+        const firstVid = vids[0];
+        if (firstVid) {
+          const t = await invoke<{ thumb_path: string }>("get_video_thumbnail", {
+            path: firstVid.path,
+          });
+          if (!cancelled && t.thumb_path) setCover(convertFileSrc(t.thumb_path));
+        }
       } catch {
         if (!cancelled) setBroken(true);
       }
@@ -117,11 +131,18 @@ function FolderCard({
     };
   }, [dir]);
 
+  const countLabel =
+    counts === null
+      ? ""
+      : [counts.imgs > 0 ? `${counts.imgs} 图` : null, counts.vids > 0 ? `${counts.vids} 视频` : null]
+          .filter(Boolean)
+          .join(" · ");
+
   return (
     <div
       role="listitem"
       tabIndex={0}
-      aria-label={`文件夹 ${basenameOf(dir)}${count !== null ? `，${count} 张图` : ""}`}
+      aria-label={`文件夹 ${basenameOf(dir)}${countLabel ? `，${countLabel}` : ""}`}
       onClick={onEnter}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -160,7 +181,7 @@ function FolderCard({
             style={{ fontSize: 34, color: broken ? token.colorTextQuaternary : token.colorTextTertiary }}
           />
         )}
-        {count !== null && count > 0 && (
+        {countLabel && (
           <span
             style={{
               position: "absolute",
@@ -173,7 +194,7 @@ function FolderCard({
               padding: "1px 6px",
             }}
           >
-            {count} 张
+            {countLabel}
           </span>
         )}
         <Button
@@ -210,6 +231,10 @@ export default function GalleryApp() {
   const [size, setSize] = useState<MediaGallerySize>(
     () => (localStorage.getItem(PREF + "size") as MediaGallerySize) || "medium",
   );
+  // 浏览层看哪类媒体：图片 / 视频。卡片层两类都算。
+  const [browseType, setBrowseType] = useState<"image" | "video">("image");
+  // 应用内播放中的视频（null = 关闭）
+  const [playing, setPlaying] = useState<{ path: string; name: string } | null>(null);
   // 换目录 / 删图后要重新 list。MediaGallery 的 effect 依赖 `directory`，
   // 但同一个目录刷新时它感知不到 —— 用一个自增的 key 强制它重挂。
   const [reloadKey, setReloadKey] = useState(0);
@@ -256,7 +281,7 @@ export default function GalleryApp() {
       const picked = await openDialog({
         directory: true,
         multiple: false,
-        title: "选择要浏览的图片文件夹",
+        title: "选择要浏览的文件夹",
       });
       if (typeof picked === "string" && picked) addFolder(picked);
     } catch (e) {
@@ -264,8 +289,13 @@ export default function GalleryApp() {
     }
   }, [addFolder, message]);
 
+  /** 双击打开：视频走应用内播放器，其余交给系统默认应用 */
   const openItem = useCallback(
-    (item: { path: string }) => {
+    (item: { path: string; name: string }) => {
+      if (getFileType(item.name) === "video") {
+        setPlaying({ path: item.path, name: item.name });
+        return;
+      }
       invoke("open_with_default_app", { path: item.path }).catch((e) =>
         message.error("打开失败: " + String(e)),
       );
@@ -414,6 +444,16 @@ export default function GalleryApp() {
       <Space size={8}>
         <Segmented
           size="small"
+          value={browseType}
+          onChange={(v) => setBrowseType(v as "image" | "video")}
+          options={[
+            { label: "图片", value: "image" },
+            { label: "视频", value: "video" },
+          ]}
+          aria-label="切换媒体类型"
+        />
+        <Segmented
+          size="small"
           value={viewMode}
           onChange={(v) => setViewMode(v as MediaViewMode)}
           options={[
@@ -424,7 +464,7 @@ export default function GalleryApp() {
         />
         <Tooltip
           title={
-            sizeControlEnabled(viewMode, "image")
+            sizeControlEnabled(viewMode, browseType)
               ? "缩略图尺寸"
               : "列表视图没有缩略图尺寸可调；切回「画廊」后可选"
           }
@@ -433,7 +473,7 @@ export default function GalleryApp() {
           <span style={{ display: "inline-flex" }}>
             <Segmented
               size="small"
-              disabled={!sizeControlEnabled(viewMode, "image")}
+              disabled={!sizeControlEnabled(viewMode, browseType)}
               value={size}
               onChange={(v) => setSize(v as MediaGallerySize)}
               options={[
@@ -494,7 +534,7 @@ export default function GalleryApp() {
           {folders.length === 0 ? (
             <EmptyState
               title="还没有圈定文件夹"
-              description="把常用的图片文件夹收进来，下次从卡片直接进"
+              description="把常用的图片 / 视频文件夹收进来，下次从卡片直接进"
               action={
                 <Button type="primary" icon={<FolderAddOutlined />} onClick={pickDir}>
                   添加文件夹
@@ -552,9 +592,9 @@ export default function GalleryApp() {
           />
         ) : (
           <MediaGallery
-            key={`${dir}::${reloadKey}`}
+            key={`${dir}::${browseType}::${reloadKey}`}
             directory={dir}
-            mediaType="image"
+            mediaType={browseType}
             viewMode={viewMode}
             size={size}
             onOpen={openItem}
@@ -563,6 +603,32 @@ export default function GalleryApp() {
           />
         )}
       </div>
+
+      {/* 应用内播放：双击视频卡片弹出。编解码浏览器不认时（mkv/avi 等），
+          视频区会是黑的 —— 底部常驻「用默认应用打开」给条出路。 */}
+      <Modal
+        title={playing?.name}
+        open={playing !== null}
+        onCancel={() => setPlaying(null)}
+        footer={
+          <Button
+            icon={<ExportOutlined />}
+            onClick={() => {
+              if (playing) void invoke("open_with_default_app", { path: playing.path });
+            }}
+          >
+            用默认应用打开
+          </Button>
+        }
+        width="min(92vw, 1100px)"
+        destroyOnHidden
+      >
+        {playing && (
+          <div style={{ background: "#000" }}>
+            <VideoPlayer filePath={playing.path} fileName={playing.name} />
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
