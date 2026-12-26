@@ -656,7 +656,8 @@ export default function EpubReader({ filePath, fileName, onProgress }: EpubReade
         )}
 
         <div className="epub-main">
-          {settings.mode === "paged" ? (
+          {/* 漫画章节强制分页：滚动模式对整页图没有意义，还会绕过全部翻页交互 */}
+          {(isManga || settings.mode === "paged") ? (
             <div
               className="epub-viewport"
               ref={viewportRef}
