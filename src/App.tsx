@@ -232,7 +232,7 @@ const RAIL_APPS: ActivityBarApp[] = [
   // 图片库：紧贴图书馆。两者是同一类「按类型看内容」的视图（书 / 图），
   // 都独立于文件管理的目录树 —— 放在一起，用户找"换个方式看我的东西"时
   // 不用在两个相隔很远的位置之间跳。
-  { key: "gallery", label: "图片库", icon: <PictureOutlined /> },
+  { key: "gallery", label: "媒体库", icon: <PictureOutlined /> },
   // 数据库板块：2026-11-06 从 z-biz-tool-db 仓搬入（db 独立 app 废弃）。
   // 排在图书馆之后 —— 它和图书馆一样是「叠在主区上的独立工作台」，
   // 与文件管理的浏览树不是一回事。

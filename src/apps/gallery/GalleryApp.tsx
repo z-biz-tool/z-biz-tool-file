@@ -1,41 +1,37 @@
 /**
- * 图片库板块（2026-11-07）。
+ * 媒体库板块（原「图片库」；2026-12-26 升级为卡片式媒体库）。
  *
- * ## 为什么单独做成一个板块
+ * ## 两层结构
  *
- * 原来「看图片」只有一条路：在文件管理里右键某个图片 → 「加入图片库」，
- * 弹出一个 90vw × 80vh 的 Modal（照片馆）。那条路的两个问题：
+ * - **卡片层（home）**：刚进来看到的就是它 —— 每张卡片是一个圈定过的文件夹
+ *   （封面 = 文件夹里第一张图的缩略图，附带图片数），点卡片直接进。
+ *   「下次可以直接进」靠 localStorage 记住卡片列表，重开应用还在。
+ * - **浏览层（browse）**：原来的画廊本体（MediaGallery + 目录导航三件套），
+ *   原样保留；浏览里「选文件夹」圈定的目录也会自动变成一张卡片。
  *
- * 1. **它是弹窗，不是地方**。用户想「我就看看这周拍的图」时，得先找到一个
- *    图片文件、右键、选菜单，才能进到本该是一个独立目的地的视图里。
- * 2. **它挂在文件管理的 currentPath 上**。图片库是「按类型看内容」，
- *    和「当前站在哪个目录」是两件事 —— 用户从图书馆切回来，
- *    照片馆里的目录也跟着变了。
- *
- * 所以这里给它一个活动栏入口（图书馆下面），以及**自己的**浏览位置：
- * 默认 `~/Pictures`，之后记在 localStorage，不跟文件管理联动。
+ * 卡片只是快捷方式：移除卡片不动文件夹里的任何文件。
  *
  * ## 复用而不是重写
  *
  * 画廊本体还是 `components/MediaGallery`（678 行，画廊/列表两种版式 +
- * 三档缩略图尺寸 + 右键菜单都现成）。这个文件只补它没有的那一层 ——
- * **目录导航**：MediaGallery 只 `list_directory` 单个目录，不递归也没有子目录。
- * 所以这里加「上级 / 选文件夹 / 刷新」三件套，其余一行不碰。
- *
- * 视频馆 / 音乐馆仍留在文件管理的右键里：它们本来就是「找到某个文件顺手打开」
- * 的次级场景，一个活动栏图标换来的收益不如图片。
+ * 三档缩略图尺寸 + 右键菜单都现成）。这个文件补两层它没有的：**卡片层**和
+ * **目录导航**（MediaGallery 只 `list_directory` 单个目录，不递归也没有子目录）。
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { App as AntdApp, Button, Segmented, Space, Tooltip, Typography } from "antd";
+import { App as AntdApp, Button, Segmented, Space, Tooltip, Typography, theme } from "antd";
 import {
+  AppstoreOutlined,
   ArrowUpOutlined,
+  CloseOutlined,
+  FolderAddOutlined,
   FolderOpenOutlined,
   ReloadOutlined,
 } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { MediaGallery } from "../../components/MediaGallery";
-import { ErrorState } from "../../_shared/States";
+import { EmptyState, ErrorState } from "../../_shared/States";
+import { getFileType, type FileEntry } from "../../stores/fileStore";
 import {
   sizeControlEnabled,
   type MediaGallerySize,
@@ -46,13 +42,30 @@ import { homeDirSync } from "../../utils/homeDir";
 const { Text } = Typography;
 
 const PREF = "z-tool-gallery-";
+/** 媒体库卡片列表（string[]）：圈定过的文件夹，重开应用还在 */
+const FOLDERS_KEY = "z-tool-media-folders";
 
-/** 上次浏览的目录；没有就落到 `~/Pictures`（macOS 的标准图片位置）。 */
-function initialDir(): string {
+type LibraryView = { kind: "home" } | { kind: "browse"; dir: string };
+
+function loadFolders(): string[] {
+  try {
+    const raw = localStorage.getItem(FOLDERS_KEY);
+    if (raw) {
+      const arr: unknown = JSON.parse(raw);
+      if (Array.isArray(arr) && arr.every((x) => typeof x === "string") && arr.length > 0) {
+        return arr as string[];
+      }
+    }
+  } catch {
+    // 损坏了就走下面的首播种子
+  }
+  // 首次播种：上次浏览过的目录 + 标准图片目录。坏路径不拦 —— 卡片自己会显示读不了。
+  const seeded: string[] = [];
   const saved = localStorage.getItem(PREF + "dir");
-  if (saved) return saved;
+  if (saved) seeded.push(saved);
   const home = homeDirSync();
-  return home ? `${home}/Pictures` : "";
+  if (home) seeded.push(`${home}/Pictures`);
+  return [...new Set(seeded)];
 }
 
 function parentOf(path: string): string {
@@ -60,9 +73,137 @@ function parentOf(path: string): string {
   return i > 0 ? path.slice(0, i) : "/";
 }
 
+function basenameOf(dir: string): string {
+  const parts = dir.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? dir;
+}
+
+/** 文件夹卡片：封面 = 目录里第一张图的缩略图，角标 = 图片数。 */
+function FolderCard({
+  dir,
+  onEnter,
+  onRemove,
+}: {
+  dir: string;
+  onEnter: () => void;
+  onRemove: () => void;
+}) {
+  const { token } = theme.useToken();
+  const [cover, setCover] = useState<string | null>(null);
+  const [count, setCount] = useState<number | null>(null);
+  const [broken, setBroken] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const files = await invoke<FileEntry[]>("list_directory", { path: dir });
+        if (cancelled) return;
+        const imgs = files.filter((f) => !f.is_dir && getFileType(f.name) === "image");
+        setCount(imgs.length);
+        const first = imgs[0];
+        if (!first) return;
+        const t = await invoke<{ data: string }>("get_image_thumbnail", {
+          path: first.path,
+          maxSize: 300,
+        });
+        if (!cancelled) setCover(`data:image/png;base64,${t.data}`);
+      } catch {
+        if (!cancelled) setBroken(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [dir]);
+
+  return (
+    <div
+      role="listitem"
+      tabIndex={0}
+      aria-label={`文件夹 ${basenameOf(dir)}${count !== null ? `，${count} 张图` : ""}`}
+      onClick={onEnter}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onEnter();
+        }
+      }}
+      style={{
+        width: 216,
+        cursor: "pointer",
+        borderRadius: 10,
+        border: `1px solid ${token.colorBorderSecondary}`,
+        background: token.colorBgContainer,
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          position: "relative",
+          aspectRatio: "4 / 3",
+          background: token.colorFillQuaternary,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {cover ? (
+          <img
+            src={cover}
+            alt=""
+            style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+          />
+        ) : (
+          <FolderOpenOutlined
+            aria-hidden
+            style={{ fontSize: 34, color: broken ? token.colorTextQuaternary : token.colorTextTertiary }}
+          />
+        )}
+        {count !== null && count > 0 && (
+          <span
+            style={{
+              position: "absolute",
+              right: 6,
+              bottom: 6,
+              fontSize: 11,
+              color: "#fff",
+              background: "rgba(0,0,0,0.45)",
+              borderRadius: token.borderRadiusSM,
+              padding: "1px 6px",
+            }}
+          >
+            {count} 张
+          </span>
+        )}
+        <Button
+          size="small"
+          type="text"
+          icon={<CloseOutlined />}
+          aria-label={`移除卡片 ${basenameOf(dir)}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+          style={{ position: "absolute", top: 2, right: 2, color: "rgba(255,255,255,0.85)" }}
+        />
+      </div>
+      <div style={{ padding: "8px 10px" }}>
+        <Text strong ellipsis style={{ fontSize: 13, display: "block" }} title={dir}>
+          {basenameOf(dir)}
+        </Text>
+        <Text type="secondary" style={{ fontSize: 11 }} ellipsis title={dir}>
+          {broken ? "读不到这个文件夹" : dir}
+        </Text>
+      </div>
+    </div>
+  );
+}
+
 export default function GalleryApp() {
   const { message, modal } = AntdApp.useApp();
-  const [dir, setDir] = useState<string>(initialDir);
+  const [view, setView] = useState<LibraryView>({ kind: "home" });
+  const [folders, setFolders] = useState<string[]>(loadFolders);
   const [viewMode, setViewMode] = useState<MediaViewMode>(
     () => (localStorage.getItem(PREF + "view") as MediaViewMode) || "gallery",
   );
@@ -73,6 +214,11 @@ export default function GalleryApp() {
   // 但同一个目录刷新时它感知不到 —— 用一个自增的 key 强制它重挂。
   const [reloadKey, setReloadKey] = useState(0);
 
+  const dir = view.kind === "browse" ? view.dir : "";
+
+  useEffect(() => {
+    localStorage.setItem(FOLDERS_KEY, JSON.stringify(folders));
+  }, [folders]);
   useEffect(() => {
     if (dir) localStorage.setItem(PREF + "dir", dir);
   }, [dir]);
@@ -83,6 +229,28 @@ export default function GalleryApp() {
     localStorage.setItem(PREF + "size", size);
   }, [size]);
 
+  /** 圈定目录 = 收进卡片墙（提到最前）并进入浏览 */
+  const addFolder = useCallback((d: string) => {
+    setFolders((prev) => [d, ...prev.filter((x) => x !== d)]);
+    setView({ kind: "browse", dir: d });
+  }, []);
+
+  const removeFolder = useCallback(
+    (d: string) => {
+      modal.confirm({
+        title: "移除这个文件夹卡片？",
+        content: "只从媒体库移除快捷卡片，文件夹和里面的图片不受影响。",
+        okText: "移除",
+        cancelText: "取消",
+        onOk: () => {
+          setFolders((prev) => prev.filter((x) => x !== d));
+          setView((v) => (v.kind === "browse" && v.dir === d ? { kind: "home" } : v));
+        },
+      });
+    },
+    [modal],
+  );
+
   const pickDir = useCallback(async () => {
     try {
       const picked = await openDialog({
@@ -90,11 +258,11 @@ export default function GalleryApp() {
         multiple: false,
         title: "选择要浏览的图片文件夹",
       });
-      if (typeof picked === "string" && picked) setDir(picked);
+      if (typeof picked === "string" && picked) addFolder(picked);
     } catch (e) {
       message.error("选择文件夹失败: " + String(e));
     }
-  }, [message]);
+  }, [addFolder, message]);
 
   const openItem = useCallback(
     (item: { path: string }) => {
@@ -115,10 +283,7 @@ export default function GalleryApp() {
   );
 
   /**
-   * 删除一张图。
-   *
-   * 走「确认 → 移到回收站 → 通知画廊摘掉」，和文件管理那边同一个口径：
-   * 删图片不该比删文件更「重」（这里原来没有入口，用户只能回文件管理里删）。
+   * 删除一张图：确认 → 移到回收站 → 通知画廊摘掉，和文件管理同一个口径。
    * 用 context 的 modal，不用静态 Modal.confirm（主题/locale 才跟得上）。
    */
   const deleteItem = useCallback(
@@ -147,10 +312,7 @@ export default function GalleryApp() {
 
   /**
    * 这个目录读不了时给一句人话，而不是让画廊停在空白网格上。
-   *
-   * 以前不管后端为什么失败都只写「这个文件夹不存在或读不了」—— 权限被拒（macOS 首次访问
-   * 桌面 / 文稿 / 下载要在系统设置里授权）、目录已被移走、后端 IO 出错，用户看到的都是同一句，
-   * 只能自己猜。这里把后端给的原因带上，并列出常见可能与下一步。
+   * 默认的 ~/Pictures 在有些机器上根本不存在 —— 自动退回主目录。
    */
   const [dirMissing, setDirMissing] = useState(false);
   const [dirError, setDirError] = useState("");
@@ -169,12 +331,9 @@ export default function GalleryApp() {
       })
       .catch((e) => {
         if (cancelled) return;
-        // 默认的 ~/Pictures 在有些机器上根本不存在（从没存过图的用户）。
-        // 这种情况自动退回主目录，而不是一进来就让人看"文件夹不存在" ——
-        // 那个错误页只在用户**自己选错**目录时才该出现。
         const h = homeDirSync();
         if (h && dir === `${h}/Pictures`) {
-          setDir(h);
+          addFolder(h);
           return;
         }
         setDirMissing(true);
@@ -183,9 +342,191 @@ export default function GalleryApp() {
     return () => {
       cancelled = true;
     };
-  }, [dir]);
+  }, [dir, addFolder]);
 
   const home = useMemo(() => homeDirSync(), []);
+
+  const browseToolbar = (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        padding: "10px 14px",
+        borderBottom: "1px solid var(--ant-color-border-secondary)",
+        background: "var(--ant-color-bg-container)",
+        flexShrink: 0,
+      }}
+    >
+      <Tooltip title="返回文件夹卡片" placement="bottom">
+        <Button
+          size="small"
+          type="text"
+          icon={<AppstoreOutlined />}
+          onClick={() => setView({ kind: "home" })}
+          aria-label="返回文件夹卡片"
+        />
+      </Tooltip>
+      <Tooltip title="上级文件夹" placement="bottom">
+        <Button
+          size="small"
+          type="text"
+          icon={<ArrowUpOutlined />}
+          onClick={() =>
+            setView((v) =>
+              v.kind === "browse" && v.dir !== "/"
+                ? { kind: "browse", dir: v.dir && v.dir !== "/" ? parentOf(v.dir) : v.dir }
+                : v,
+            )
+          }
+          disabled={!dir || dir === "/"}
+          aria-label="上级文件夹"
+        />
+      </Tooltip>
+
+      <Tooltip title={dir || "还没有选目录"} placement="bottom">
+        <Text
+          style={{
+            fontSize: 13,
+            maxWidth: 420,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            direction: "rtl",
+            textAlign: "left",
+          }}
+        >
+          {dir || "—"}
+        </Text>
+      </Tooltip>
+
+      <Button size="small" icon={<FolderOpenOutlined />} onClick={pickDir}>
+        选文件夹
+      </Button>
+      {home && dir !== home && (
+        <Button size="small" type="text" onClick={() => addFolder(home)}>
+          回到主目录
+        </Button>
+      )}
+
+      <div style={{ flex: 1 }} />
+
+      <Space size={8}>
+        <Segmented
+          size="small"
+          value={viewMode}
+          onChange={(v) => setViewMode(v as MediaViewMode)}
+          options={[
+            { label: "画廊", value: "gallery" },
+            { label: "列表", value: "list" },
+          ]}
+          aria-label="切换版式"
+        />
+        <Tooltip
+          title={
+            sizeControlEnabled(viewMode, "image")
+              ? "缩略图尺寸"
+              : "列表视图没有缩略图尺寸可调；切回「画廊」后可选"
+          }
+          placement="bottom"
+        >
+          <span style={{ display: "inline-flex" }}>
+            <Segmented
+              size="small"
+              disabled={!sizeControlEnabled(viewMode, "image")}
+              value={size}
+              onChange={(v) => setSize(v as MediaGallerySize)}
+              options={[
+                { label: "小", value: "small" },
+                { label: "中", value: "medium" },
+                { label: "大", value: "large" },
+              ]}
+              aria-label="缩略图尺寸"
+            />
+          </span>
+        </Tooltip>
+        <Tooltip title="重新读取这个目录" placement="bottom">
+          <Button
+            size="small"
+            type="text"
+            icon={<ReloadOutlined />}
+            onClick={() => setReloadKey((k) => k + 1)}
+            aria-label="刷新"
+          />
+        </Tooltip>
+      </Space>
+    </div>
+  );
+
+  if (view.kind === "home") {
+    return (
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          height: "100%",
+          background: "var(--ant-color-bg-layout)",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "10px 14px",
+            borderBottom: "1px solid var(--ant-color-border-secondary)",
+            background: "var(--ant-color-bg-container)",
+            flexShrink: 0,
+          }}
+        >
+          <Text strong style={{ fontSize: 14 }}>
+            媒体库
+          </Text>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {folders.length} 个文件夹
+          </Text>
+          <div style={{ flex: 1 }} />
+          <Button size="small" icon={<FolderAddOutlined />} onClick={pickDir}>
+            添加文件夹
+          </Button>
+        </div>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+          {folders.length === 0 ? (
+            <EmptyState
+              title="还没有圈定文件夹"
+              description="把常用的图片文件夹收进来，下次从卡片直接进"
+              action={
+                <Button type="primary" icon={<FolderAddOutlined />} onClick={pickDir}>
+                  添加文件夹
+                </Button>
+              }
+            />
+          ) : (
+            <div
+              role="list"
+              aria-label="媒体库文件夹"
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 12,
+                padding: 16,
+                alignContent: "flex-start",
+              }}
+            >
+              {folders.map((d) => (
+                <FolderCard
+                  key={d}
+                  dir={d}
+                  onEnter={() => setView({ kind: "browse", dir: d })}
+                  onRemove={() => removeFolder(d)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -196,112 +537,9 @@ export default function GalleryApp() {
         background: "var(--ant-color-bg-layout)",
       }}
     >
-      {/* 工具条：目录导航 + 版式 + 刷新。
-          和文件管理那块「路径栏 + 视图切换」一样的分工，但**状态完全独立** ——
-          图片库有自己的浏览位置，不跟文件管理的 currentPath 联动。 */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          padding: "10px 14px",
-          borderBottom: "1px solid var(--ant-color-border-secondary)",
-          background: "var(--ant-color-bg-container)",
-          flexShrink: 0,
-        }}
-      >
-        <Tooltip title="上级文件夹" placement="bottom">
-          <Button
-            size="small"
-            type="text"
-            icon={<ArrowUpOutlined />}
-            onClick={() => setDir((d) => (d && d !== "/" ? parentOf(d) : d))}
-            disabled={!dir || dir === "/"}
-            aria-label="上级文件夹"
-          />
-        </Tooltip>
-
-        <Tooltip title={dir || "还没有选目录"} placement="bottom">
-          <Text
-            style={{
-              fontSize: 13,
-              maxWidth: 420,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-              direction: "rtl",
-              textAlign: "left",
-            }}
-          >
-            {dir || "—"}
-          </Text>
-        </Tooltip>
-
-        <Button size="small" icon={<FolderOpenOutlined />} onClick={pickDir}>
-          选文件夹
-        </Button>
-        {home && dir !== home && (
-          <Button size="small" type="text" onClick={() => setDir(home)}>
-            回到主目录
-          </Button>
-        )}
-
-        <div style={{ flex: 1 }} />
-
-        <Space size={8}>
-          <Segmented
-            size="small"
-            value={viewMode}
-            onChange={(v) => setViewMode(v as MediaViewMode)}
-            options={[
-              { label: "画廊", value: "gallery" },
-              { label: "列表", value: "list" },
-            ]}
-            aria-label="切换版式"
-          />
-          <Tooltip
-            // 禁用要有理由：尺寸只作用于网格，列表视图没有列宽可调 —— 不说的话
-            // 用户只会以为这个控件坏了
-            title={
-              sizeControlEnabled(viewMode, "image")
-                ? "缩略图尺寸"
-                : "列表视图没有缩略图尺寸可调；切回「画廊」后可选"
-            }
-            placement="bottom"
-          >
-            {/* disabled 的控件自身不派发指针事件，包一层 span 才吃得到 hover */}
-            <span style={{ display: "inline-flex" }}>
-              <Segmented
-                size="small"
-                // 尺寸只作用于网格；列表视图没有列宽可调
-                disabled={!sizeControlEnabled(viewMode, "image")}
-                value={size}
-                onChange={(v) => setSize(v as MediaGallerySize)}
-                options={[
-                  { label: "小", value: "small" },
-                  { label: "中", value: "medium" },
-                  { label: "大", value: "large" },
-                ]}
-                aria-label="缩略图尺寸"
-              />
-            </span>
-          </Tooltip>
-          <Tooltip title="重新读取这个目录" placement="bottom">
-            <Button
-              size="small"
-              type="text"
-              icon={<ReloadOutlined />}
-              onClick={() => setReloadKey((k) => k + 1)}
-              aria-label="刷新"
-            />
-          </Tooltip>
-        </Space>
-      </div>
-
+      {browseToolbar}
       <div style={{ flex: 1, overflow: "hidden", minHeight: 0 }}>
         {dirMissing ? (
-          // 复用仓级 ErrorState（家族一致性）：全站错误页一个长相，
-          // 不再是这块自己拼的一段灰字
           <ErrorState
             message={
               `读不到这个文件夹：${dir || "（还没有选目录）"}。` +
@@ -313,8 +551,6 @@ export default function GalleryApp() {
             onRetry={pickDir}
           />
         ) : (
-          // key 里带上 reloadKey：同一个目录点「刷新」时，MediaGallery 的
-          // useEffect 只依赖 directory，感知不到"还是这个目录但我要重读"。
           <MediaGallery
             key={`${dir}::${reloadKey}`}
             directory={dir}

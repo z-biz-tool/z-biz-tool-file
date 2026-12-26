@@ -187,7 +187,8 @@ function scanTsxs(dir = "src"): { total: number; bad: string[] } {
 // 豁免在 Windows 上从未生效（反斜杠路径），terminal 的 19 个按钮其实一直被扫进 222；
 // \p{L} 修复让 3 个带拉丁文字 children 的按钮（TerminalApp 的 SFTP 等）不再被算成纯图标。
 // 219 → 220：图书馆分栏归拢后工具栏新增「展开筛选面板」图标按钮（带 aria-label）。
-const TOTAL_ICON_ONLY = 220;
+// 220 → 222：媒体库卡片化——浏览工具栏「返回文件夹卡片」+ 卡片「移除卡片」。
+const TOTAL_ICON_ONLY = 222;
 
 describe("图标按钮的可及名称", () => {
   it("确实扫到了全站绝大多数 tsx 与足够多的图标按钮", () => {
