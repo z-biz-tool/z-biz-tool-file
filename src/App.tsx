@@ -903,6 +903,35 @@ function AppShellInner() {
     return () => stop();
   }, []);
 
+  // 外壳右键菜单请求（NSIS 注册表条目经命令行 --zbt-browse/--zbt-media 带进来）：
+  // browse = 主窗口直接定位到那个文件夹；media = 切到媒体库并收卡进入。
+  // 与看图器同一套「挂载即 take + 事件驱动」的两段式。
+  useEffect(() => {
+    const handleShellRequest = (r: { action: string; path: string }) => {
+      if (r.action === "browse") {
+        setRootPath(r.path);
+        setActiveApp("files");
+      } else if (r.action === "media") {
+        setActiveApp("gallery");
+        window.dispatchEvent(new CustomEvent("zbt-media-browse", { detail: r.path }));
+      }
+    };
+    const takeShellRequests = async () => {
+      try {
+        const requests = await invoke<{ action: string; path: string }[]>("shell_take_pending");
+        for (const r of requests) handleShellRequest(r);
+      } catch {
+        // 浏览器模式没有这条通道，安静跳过
+      }
+    };
+    void takeShellRequests();
+    let stop = () => {};
+    void listen("shell-menu-request", () => void takeShellRequests()).then((un) => {
+      stop = un;
+    });
+    return () => stop();
+  }, []);
+
   // 初始化：定位到当前登录用户的主目录（跨平台解析，不硬编码）
   useEffect(() => {
     let cancelled = false;

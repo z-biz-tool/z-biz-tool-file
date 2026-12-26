@@ -52,6 +52,7 @@ mod trash;
 // 看图器的桌面集成：设为桌面壁纸 / 打印图片（Windows 官方通道，见模块头注释）。
 mod viewer_cmds;
 // 图片关联打开：双击 .jpg/.png… 进全屏看图器（通道与 mind_app::openfile 同款）。
+mod shell_menu;
 mod viewer_openfile;
 // 系统监控 / 清理 / 大文件 / 进程管理：从 z-biz-tool-sys 仓整体搬入，
 // 作为 file 的第五个板块（活动栏「系统」图标）。
@@ -186,6 +187,8 @@ pub fn run() {
                     .filter(|a| !a.starts_with("zbiz://"))
                     .cloned(),
             );
+            // 外壳右键旗标参数（应用已在运行时，第二次启动从这里转进来）
+            shell_menu::push(app, argv.iter().cloned());
             cap_hub::receiver::handle_second_instance(app, &argv);
         }))
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -220,6 +223,7 @@ pub fn run() {
                 })
                 .build(),
         )
+        .manage(shell_menu::Pending::default())
         .manage(viewer_openfile::Pending::default())
         .manage(WatcherState::default())
         .manage(aria2::Aria2State::default())
@@ -328,6 +332,7 @@ pub fn run() {
             doc_cmd::fill_pdf_form_fields,
             viewer_cmds::set_desktop_wallpaper,
             viewer_cmds::print_image,
+            shell_menu::shell_take_pending,
             viewer_openfile::viewer_take_pending,
             screenshot_app::screenshot_start,
             screenshot_app::screenshot_info,
@@ -846,6 +851,8 @@ pub fn run() {
             mind_app::openfile::seed_from_args(app.handle());
             // 看图器：双击图片（删掉旧看图器后的默认打开器）同一条 argv 路。
             viewer_openfile::seed_from_args(app.handle());
+            // 外壳右键菜单参数（--zbt-browse / --zbt-media，NSIS 注册表条目带进来的）
+            shell_menu::seed_from_args(app.handle());
             // 全局截图快捷键（Rust 侧注册，不走 ACL）
             #[cfg(desktop)]
             {

@@ -269,6 +269,19 @@ export default function GalleryApp() {
     setFolders((prev) => [d, ...prev.filter((x) => x !== d)]);
     setView({ kind: "browse", dir: d });
   }, []);
+  // 外壳右键「加入媒体库」：主壳转发来的目录 → 收卡并直接进入浏览。
+  // 用 window 事件而不是 tauri 事件：App 壳负责切板块，进到本板块后的
+  // 动作归本组件，两层各管各的。
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const dir = (e as CustomEvent<string>).detail;
+      if (typeof dir === "string" && dir) {
+        addFolder(dir);
+      }
+    };
+    window.addEventListener("zbt-media-browse", handler);
+    return () => window.removeEventListener("zbt-media-browse", handler);
+  }, [addFolder]);
 
   const removeFolder = useCallback(
     (d: string) => {
