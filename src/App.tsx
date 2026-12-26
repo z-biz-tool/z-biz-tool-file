@@ -913,6 +913,9 @@ function AppShellInner() {
         setActiveApp("files");
       } else if (r.action === "media") {
         setActiveApp("gallery");
+        // GalleryApp 是懒挂载的：切板块的瞬间它还没监听。先把请求存进
+        // sessionStorage 兜底，再广播事件 —— 已挂载走事件，未挂载的挂载后读兜底。
+        sessionStorage.setItem("zbt-media-pending", r.path);
         window.dispatchEvent(new CustomEvent("zbt-media-browse", { detail: r.path }));
       }
     };

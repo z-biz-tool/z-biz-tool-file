@@ -276,11 +276,20 @@ export default function GalleryApp() {
     const handler = (e: Event) => {
       const dir = (e as CustomEvent<string>).detail;
       if (typeof dir === "string" && dir) {
+        sessionStorage.removeItem("zbt-media-pending"); // 事件已消费，清掉挂载兜底
         addFolder(dir);
       }
     };
     window.addEventListener("zbt-media-browse", handler);
     return () => window.removeEventListener("zbt-media-browse", handler);
+  }, [addFolder]);
+  // 挂载兜底：事件在挂载前广播过的话（懒挂载竞态），这里补收
+  useEffect(() => {
+    const dir = sessionStorage.getItem("zbt-media-pending");
+    if (dir) {
+      sessionStorage.removeItem("zbt-media-pending");
+      addFolder(dir);
+    }
   }, [addFolder]);
 
   const removeFolder = useCallback(
