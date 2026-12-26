@@ -3,7 +3,8 @@
 //! 流程（Rust 驱动，遮罩窗口只管选区 UI）：
 //! 1. 全局快捷键 / 前端命令触发 [`capture_and_show`]；遮罩窗口已存在则直接聚焦，
 //!    不重复抓屏。
-//! 2. 先隐藏主窗（避免把自身截进去），250ms 等合成器把窗口真正从屏幕拿掉再抓。
+//! 2. 主窗是前台焦点窗（用户想截软件自己）则保持可见；否则先隐藏主窗，
+//!    250ms 等合成器把窗口真正从屏幕拿掉再抓。
 //! 3. `screenshots` 抓主显示器**物理像素**存临时 PNG；物理尺寸与缩放比写进
 //!    [`SESSION`]，遮罩窗口 load 后用 [`screenshot_info`] 命令来取。
 //! 4. 选区在前端是**逻辑坐标**，裁剪前乘上 缩放比 转物理坐标，交给 `cap_img::crop`。
@@ -84,11 +85,20 @@ pub fn capture_and_show(app: &AppHandle) -> Result<(), String> {
         let _ = existing.set_focus();
         return Ok(());
     }
-    // 把主窗藏掉再抓，用户截的是"按下快捷键那一刻别的窗口"
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.hide();
+    // 主窗是前台焦点窗 → 用户想截软件自己，保持可见；焦点在别的应用 →
+    // 把主窗藏掉再抓，用户截的是"按下快捷键那一刻别的窗口"。全局键不抢焦点，
+    // handler 时刻的焦点就是用户按键时所在的应用。
+    let main = app.get_webview_window("main");
+    let main_is_foreground = main
+        .as_ref()
+        .map(|m| m.is_focused().unwrap_or(false))
+        .unwrap_or(false);
+    if !main_is_foreground {
+        if let Some(main) = main {
+            let _ = main.hide();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
     }
-    std::thread::sleep(std::time::Duration::from_millis(250));
 
     let info = capture_screen_blocking()?;
     session_set(info);
