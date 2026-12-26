@@ -53,6 +53,7 @@ mod trash;
 mod viewer_cmds;
 // 图片关联打开：双击 .jpg/.png… 进全屏看图器（通道与 mind_app::openfile 同款）。
 mod shell_menu;
+mod snapshots;
 mod viewer_openfile;
 // 系统监控 / 清理 / 大文件 / 进程管理：从 z-biz-tool-sys 仓整体搬入，
 // 作为 file 的第五个板块（活动栏「系统」图标）。
@@ -332,6 +333,10 @@ pub fn run() {
             doc_cmd::fill_pdf_form_fields,
             viewer_cmds::set_desktop_wallpaper,
             viewer_cmds::print_image,
+            snapshots::snapshot_create,
+            snapshots::snapshot_list,
+            snapshots::snapshot_restore,
+            snapshots::snapshot_delete,
             shell_menu::shell_take_pending,
             viewer_openfile::viewer_take_pending,
             screenshot_app::screenshot_start,
