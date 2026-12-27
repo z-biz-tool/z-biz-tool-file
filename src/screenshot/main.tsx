@@ -29,12 +29,19 @@ const app = $("app");
 const shot = $<HTMLImageElement>("shot");
 const anno = $<HTMLCanvasElement>("anno");
 const sel = $("sel");
+const mask = $("mask");
 const sizeLabel = $("size");
 const bar = $("bar");
 const textInput = $<HTMLInputElement>("textinput");
 const toast = $("toast");
 const undoBtn = $<HTMLButtonElement>("undo");
 const redoBtn = $<HTMLButtonElement>("redo");
+const hint = $("hint");
+const gx = $("gx");
+const gy = $("gy");
+const lensWrap = $("lensWrap");
+const lens = $<HTMLCanvasElement>("lens");
+const lensHex = $("lensHex");
 
 let info: ShotInfo | null = null;
 // 逻辑 → 物理的换算系数。boot 时用 PNG 物理宽 / 视口逻辑宽自标定；
@@ -84,6 +91,11 @@ function drawSelection(x: number, y: number, w: number, h: number): void {
   sel.style.top = `${y}px`;
   sel.style.width = `${w}px`;
   sel.style.height = `${h}px`;
+  drawSizeLabel(x, y, w, h);
+}
+
+/** 尺寸徽标：贴在选区上沿，太靠顶则翻到选区内侧 */
+function drawSizeLabel(x: number, y: number, w: number, h: number): void {
   sizeLabel.style.display = "block";
   sizeLabel.textContent = `${Math.round(w * scale)} × ${Math.round(h * scale)}`;
   const labelY = y - 26 < 0 ? y + 4 : y - 26;
@@ -91,23 +103,100 @@ function drawSelection(x: number, y: number, w: number, h: number): void {
   sizeLabel.style.top = `${labelY}px`;
 }
 
+// ───────────────────────── 放大镜（8x 逐像素 + 取色） ─────────────────────────
+
+const LENS_CSS = 144;
+const LENS_ZOOM = 8;
+
+function drawLens(cx: number, cy: number): void {
+  const dpr = window.devicePixelRatio || 1;
+  const backing = Math.round(LENS_CSS * dpr);
+  if (lens.width !== backing) {
+    lens.width = backing;
+    lens.height = backing;
+  }
+  const ctx = lens.getContext("2d");
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = false;
+  // 1 物理像素 = LENS_ZOOM 个 CSS 像素 → 源窗口按 backing 反推
+  const win = Math.max(2, Math.round(backing / (LENS_ZOOM * dpr)));
+  const px = cx * scale;
+  const py = cy * scale;
+  const sx = Math.max(0, Math.min(shot.naturalWidth - win, Math.round(px - win / 2)));
+  const sy = Math.max(0, Math.min(shot.naturalHeight - win, Math.round(py - win / 2)));
+  ctx.clearRect(0, 0, backing, backing);
+  ctx.drawImage(shot, sx, sy, win, win, 0, 0, backing, backing);
+  const cell = backing / win; // 单个物理像素占的 backing 像素
+  const half = backing / 2;
+  let hex = "#------";
+  try {
+    const d = ctx.getImageData(Math.round(half), Math.round(half), 1, 1).data;
+    hex = `#${[d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+  } catch {
+    // 读像素失败就只当纯放大镜
+  }
+  // 中心像素红框高亮
+  ctx.strokeStyle = "#ff4646";
+  ctx.lineWidth = Math.max(1, Math.round(dpr));
+  ctx.strokeRect(half - cell / 2, half - cell / 2, cell, cell);
+  lensHex.textContent = hex;
+  // 贴着光标，出屏时翻到另一侧
+  const off = 18;
+  let lx = cx + off;
+  let ly = cy + off;
+  if (lx + LENS_CSS > window.innerWidth - 4) lx = cx - LENS_CSS - off;
+  if (ly + LENS_CSS + 26 > window.innerHeight - 4) ly = cy - LENS_CSS - 26 - off;
+  lensWrap.style.left = `${lx}px`;
+  lensWrap.style.top = `${ly}px`;
+}
+
+function hideAimAids(): void {
+  lensWrap.style.display = "none";
+  gx.style.display = "none";
+  gy.style.display = "none";
+}
+
 window.addEventListener("contextmenu", (e) => e.preventDefault());
 
+/** 标注中点选区外 = 推倒重来 */
+function resetToSelect(): void {
+  anno.style.display = "none";
+  bar.style.display = "none";
+  textInput.style.display = "none";
+  textPhys = null;
+  drawing = false;
+  rect = null;
+}
+
 app.addEventListener("mousedown", (e) => {
-  if (busy || isAnnotating()) return; // 标注模式里画布自己处理
-  if (e.button === 2) {
+  if (busy) return;
+  const target = e.target instanceof Element ? e.target : null;
+  if (target?.closest("#bar, #textinput, #anno")) return;
+  if (isAnnotating()) {
+    // 标注中选区外左键 = 重新框选；右键不作为（Esc 是退路）
+    if (e.button !== 0) return;
+    resetToSelect();
+  } else if (e.button === 2) {
     // 框选前右键 = 取消（此时工具条未出，Esc/右键是唯一退路）
     finish();
     return;
+  } else if (e.button !== 0) {
+    return;
   }
-  if (e.button !== 0) return;
   dragging = true;
   rect = null;
   bar.style.display = "none";
   anno.style.display = "none";
+  hint.style.display = "none";
+  // 整屏暗化交棒给 #sel 的巨型投影（选区内亮、外暗）
+  mask.style.background = "none";
+  gx.style.display = "block";
+  gy.style.display = "block";
+  lensWrap.style.display = "block";
   startX = e.clientX;
   startY = e.clientY;
   drawSelection(startX, startY, 0, 0);
+  drawLens(e.clientX, e.clientY);
 });
 
 window.addEventListener("mousemove", (e) => {
@@ -118,15 +207,22 @@ window.addEventListener("mousemove", (e) => {
   const h = Math.abs(e.clientY - startY);
   rect = { x, y, w, h };
   drawSelection(x, y, w, h);
+  gx.style.top = `${e.clientY}px`;
+  gy.style.left = `${e.clientX}px`;
+  drawLens(e.clientX, e.clientY);
 });
 
 window.addEventListener("mouseup", () => {
   if (!dragging) return;
   dragging = false;
+  hideAimAids();
   if (!rect || rect.w < 4 || rect.h < 4) {
     rect = null;
     sel.style.display = "none";
     sizeLabel.style.display = "none";
+    // 没选成 → 回到整屏暗化的待选态
+    mask.style.background = "rgba(0, 0, 0, 0.35)";
+    hint.style.display = "block";
     return;
   }
   enterAnnotate();
@@ -162,8 +258,9 @@ function enterAnnotate(): void {
   redoStack.length = 0;
   snapImg.src = anno.toDataURL("image/png");
   updateUndoButtons();
-  sel.style.display = "none";
-  sizeLabel.style.display = "none";
+  // 关键：#sel（选区外暗化 + 边框）保持显示 —— 标注画布的像素和底图一模一样，
+  // 没有这层边界，用户根本看不出裁剪区在哪。尺寸徽标也留着。
+  drawSizeLabel(rect.x, rect.y, rect.w, rect.h);
   bar.style.display = "flex";
   setTool(tool);
   moveBar();

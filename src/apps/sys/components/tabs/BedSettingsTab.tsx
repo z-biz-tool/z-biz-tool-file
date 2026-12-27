@@ -1,5 +1,5 @@
 // 图床配置 tab：PicGo 最小口径——sm.ms / GitHub / 自定义 multipart 端点。
-// 截图（Ctrl+Shift+A）工具条的「传图床」走这里保存的配置，URL 自动进剪贴板。
+// 截图（Ctrl+Shift+X）工具条的「传图床」走这里保存的配置，URL 自动进剪贴板。
 import { useCallback, useEffect, useState } from "react";
 import { App as AntdApp, Button, Form, Input, Radio, Space, Typography } from "antd";
 import { invoke } from "@tauri-apps/api/core";
@@ -63,7 +63,7 @@ export function BedSettingsTab() {
   return (
     <div style={{ maxWidth: 640 }}>
       <Typography.Paragraph type="secondary">
-        全局快捷键 <Typography.Text code>Ctrl+Shift+A</Typography.Text> 截图，
+        全局快捷键 <Typography.Text code>Ctrl+Shift+X</Typography.Text> 截图，
         拖选后在工具条点「传图床」，可访问 URL 会自动写进剪贴板。
         配置保存于 <Typography.Text code>~/.z-biz-tool/screenshot/config.json</Typography.Text>。
       </Typography.Paragraph>

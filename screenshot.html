@@ -9,11 +9,26 @@
     html, body { margin: 0; padding: 0; overflow: hidden; background: transparent; }
     #app { position: fixed; inset: 0; user-select: none; cursor: crosshair; }
     #shot { position: absolute; inset: 0; width: 100vw; height: 100vh; object-fit: fill; pointer-events: none; }
-    #mask { position: absolute; inset: 0; pointer-events: none; }
+    /* 遮罩默认整屏暗化：遮罩窗一出现就知道处于截图模式；开始拖选后由 #sel 的巨型投影接管 */
+    #mask { position: absolute; inset: 0; pointer-events: none; background: rgba(0, 0, 0, 0.35); }
     #anno { position: absolute; display: none; cursor: crosshair; }
-    #sel { position: absolute; box-shadow: 0 0 0 100000px rgba(0, 0, 0, 0.32); border: 1px solid #2f88ff; display: none; pointer-events: none; }
-    #size { position: absolute; background: rgba(31, 41, 55, 0.85); color: #fff; font: 12px/1.4 system-ui, sans-serif;
-            padding: 2px 8px; border-radius: 4px; display: none; pointer-events: none; white-space: nowrap; }
+    /* 选区双色边框（外蓝内白）+ 选区外暗化；标注阶段保持显示，边界始终可见 */
+    #sel { position: absolute; box-shadow: 0 0 0 100000px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.85);
+           border: 2px solid #2f88ff; display: none; pointer-events: none; }
+    #size { position: absolute; background: rgba(31, 41, 55, 0.85); color: #fff; font: bold 13px/1.4 system-ui, sans-serif;
+            padding: 3px 10px; border-radius: 4px; display: none; pointer-events: none; white-space: nowrap; z-index: 15; }
+    /* 拖选瞄准：全屏十字线 */
+    #gx { position: absolute; left: 0; width: 100vw; height: 1px; background: rgba(255, 255, 255, 0.45); display: none; pointer-events: none; z-index: 10; }
+    #gy { position: absolute; top: 0; height: 100vh; width: 1px; background: rgba(255, 255, 255, 0.45); display: none; pointer-events: none; z-index: 10; }
+    /* 放大镜：8x 逐像素 + 中心像素取色 */
+    #lensWrap { position: absolute; display: none; pointer-events: none; z-index: 20; }
+    #lens { display: block; width: 144px; height: 144px; border-radius: 50%; border: 2px solid #2f88ff; background: #000; }
+    #lensHex { margin-top: 4px; background: rgba(17, 24, 39, 0.85); color: #fff; font: 11px/1.4 Consolas, monospace;
+               padding: 1px 8px; border-radius: 4px; width: max-content; }
+    /* 待选提示：遮罩出现即显示，落拖选后隐藏 */
+    #hint { position: absolute; left: 50%; top: 56%; transform: translateX(-50%); background: rgba(17, 24, 39, 0.78);
+            color: #fff; font: 13px/1.6 system-ui, sans-serif; padding: 8px 18px; border-radius: 8px;
+            pointer-events: none; z-index: 15; }
     #bar { position: absolute; display: none; background: #1f2937; border: 1px solid #3b4559; border-radius: 8px;
            padding: 6px 8px; pointer-events: auto; align-items: center; gap: 6px; }
     #bar .group { display: flex; align-items: center; gap: 3px; }
@@ -43,7 +58,14 @@
     <div id="mask"></div>
     <canvas id="anno"></canvas>
     <div id="sel"></div>
+    <div id="gx"></div>
+    <div id="gy"></div>
     <div id="size"></div>
+    <div id="hint">按住左键拖拽框选 · Esc / 右键 取消</div>
+    <div id="lensWrap">
+      <canvas id="lens" width="216" height="216"></canvas>
+      <div id="lensHex">#------</div>
+    </div>
     <div id="bar">
       <div class="group" id="tools">
         <button data-tool="rect" title="矩形 (R)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3.5" width="11" height="9" rx="1"/></svg></button>
