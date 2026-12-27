@@ -88,7 +88,7 @@ const MUST_NOT_BE_FIRST_SCREEN: { file: string; declaredIn: string }[] = [
   { file: "components/LibraryView.tsx", declaredIn: "src/App.tsx" },
   { file: "components/MediaGallery.tsx", declaredIn: "src/App.tsx" },
   { file: "components/Updater.tsx", declaredIn: "src/App.tsx" },
-  { file: "components/SettingsModal.tsx", declaredIn: "src/App.tsx" },
+  { file: "components/SettingsPage.tsx", declaredIn: "src/App.tsx" },
   // ── FileContentPreview.tsx 里的阅读器（每种文件类型一个）──
   { file: "components/ImageEditor.tsx", declaredIn: "src/components/FileContentPreview.tsx" },
   { file: "components/EpubReader.tsx", declaredIn: "src/components/FileContentPreview.tsx" },
@@ -215,6 +215,7 @@ describe("点开才用的组件不许回到首屏", () => {
       "TagEditModal",      // 纯函数/类型同文件，default 导出单独取
       "ArchiveCreateDialog",
       "WindowControls",    // chromeReady 首帧后才挂进顶栏（自绘窗口三键）
+      "SettingsPage",      // activeApp === "settings" 才渲染（整页设置视图）
       // 四个「板块 app」：活动栏点哪个才渲染哪个
       "TerminalApp",
       "LibraryApp",

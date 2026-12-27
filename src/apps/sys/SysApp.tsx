@@ -7,8 +7,8 @@ import {
   Popconfirm,
   Select,
   Space,
-  Tabs,
   Tooltip,
+  Tree,
   Typography,
   // 提示通道全站一条：用 App.useApp() 拿到的局部实例（跟着 file 的 ConfigProvider 走，
   // 才能吃到主题与 locale）。静态 `message.xxx` 会渲染到 body 上，主题是默认的亮色。
@@ -804,6 +804,45 @@ export default function SysApp() {
     alerts.refreshHistory();
   }, [alerts]);
 
+  /** 左侧目录树：分组只影响展示，key 与 tabItems 一一对应，热键按序切换不受影响 */
+  const SYS_TREE = [
+    {
+      title: "监控",
+      selectable: false,
+      children: [
+        { title: "概览", key: "overview" },
+        { title: "诊断助手", key: "agent" },
+        { title: "进程", key: "processes" },
+        { title: "网络", key: "network" },
+      ],
+    },
+    {
+      title: "磁盘与文件",
+      selectable: false,
+      children: [
+        { title: "磁盘", key: "disk" },
+        { title: "大文件", key: "largefiles" },
+        { title: "系统清理", key: "cleanup" },
+      ],
+    },
+    {
+      title: "系统",
+      selectable: false,
+      children: [
+        { title: "启动项", key: "startup" },
+        { title: "系统信息", key: "system" },
+      ],
+    },
+    {
+      title: "服务",
+      selectable: false,
+      children: [
+        { title: "局域网互传", key: "lan" },
+        { title: "图床", key: "bed" },
+      ],
+    },
+  ];
+
   const tabItems = useMemo(
     () => [
     {
@@ -1349,13 +1388,44 @@ export default function SysApp() {
               description="后端在多个周期内没有推送新数据，当前数值停留在最后一帧；不会显示模拟数据。"
             />
           )}
-          <Tabs
-            activeKey={activeKey}
-            onChange={setActiveTab}
-            size="large"
-            style={{ background: cardBgGradient, borderRadius: 12, overflow: "hidden" }}
-            items={tabItems}
-          />
+          {/* 左树 + 右面板：一排大 Tab 换成树形目录，内容随选中项换 ——
+              页面会越来越多，横排 Tab 既挤又没有层次 */}
+          <div style={{ display: "flex", gap: 12, flex: 1, minHeight: 0, alignItems: "stretch" }}>
+            <nav
+              aria-label="系统板块目录"
+              style={{
+                width: 200,
+                flexShrink: 0,
+                background: cardBgGradient,
+                borderRadius: 12,
+                padding: "10px 6px",
+                overflowY: "auto",
+              }}
+            >
+              <Tree
+                blockNode
+                defaultExpandAll
+                selectedKeys={[activeKey]}
+                onSelect={(keys) => {
+                  const k = keys[0];
+                  if (typeof k === "string") setActiveTab(k);
+                }}
+                treeData={SYS_TREE}
+              />
+            </nav>
+            <section
+              style={{
+                flex: 1,
+                minWidth: 0,
+                overflowY: "auto",
+                background: cardBgGradient,
+                borderRadius: 12,
+                padding: "12px 14px",
+              }}
+            >
+              {tabItems.find((it) => it.key === activeKey)?.children}
+            </section>
+          </div>
             </>
           )}
         </Content>

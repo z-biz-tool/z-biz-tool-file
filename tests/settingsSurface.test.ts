@@ -7,7 +7,8 @@
  *
  * 现在的口径：
  * 1. 入口只有一个 —— 主壳活动栏左下角的账户/设置区，切板块不换位置；
- * 2. 弹窗只有一个形态 —— 分组下拉 + 固定高度滚动 + 常驻动作条；
+ * 2. 2026-12-27 起设置是**整页视图**（左树右面板），不再是弹窗；表单形态
+ *    仍是分组下拉 + 固定高度滚动 + 常驻动作条；
  * 3. 判据仍只有一份 —— 继续调 shared 的 draftNeedsApiKey / draftIsConfigured。
  */
 import { readFileSync } from "node:fs";
@@ -20,7 +21,7 @@ const read = (p: string) => readFileSync(`${ROOT}/${p}`, "utf8");
 describe("设置界面与左下角账户区", () => {
   it("数据库板块与设置中心共用紧凑表单，卡片墙已退役", () => {
     const db = read("src/apps/db/DbApp.tsx");
-    const settings = read("src/components/SettingsModal.tsx");
+    const settings = read("src/components/SettingsPage.tsx");
     expect(db).toContain("<AiSettingsDialog");
     expect(db).not.toContain("DbAiSettingsPanel");
     expect(db).not.toContain('title="AI 助手配置"');

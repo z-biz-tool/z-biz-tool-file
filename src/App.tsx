@@ -348,7 +348,8 @@ const FileProperties = lazyModal(() => import("./components/FileProperties"));
 const DuplicateFinder = lazyModal(() => import("./components/DuplicateFinder"));
 const HashCalculator = lazyModal(() => import("./components/HashCalculator"));
 const DirectorySync = lazyModal(() => import("./components/DirectorySync"));
-const SettingsModal = lazyModal(() => import("./components/SettingsModal"));
+// 设置是整页视图（不再是弹窗）：点设置直接把主区换成设置面板
+const SettingsPage = lazy(() => import("./components/SettingsPage"));
 const TrashModal = lazyModal(() => import("./components/TrashModal"));
 const SftpModal = lazyModal(() => import("./components/SftpModal"));
 const StorageAnalyzerModal = lazyModal(() => import("./components/StorageAnalyzerModal"));
@@ -454,7 +455,7 @@ function AppShellInner() {
   const [aria2Open, setAria2Open] = useState(false);
     const [updaterOpen, setUpdaterOpen] = useState(false);
   const [newFileTemplateOpen, setNewFileTemplateOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // 设置走整页视图：settingsTab 只决定初始落在哪个节点，开关心交给 activeApp
   const [settingsTab, setSettingsTab] = useState<"llm" | "about">("llm");
   // 左下角状态点：AI 配置整窗一份，由后端判「能不能用」，界面不自己猜。
   // 三态：读取失败是「状态未知」，不是「未配置」—— 契约六.3 不许把没采到的状态编成确定值。
@@ -535,6 +536,12 @@ function AppShellInner() {
   useEffect(() => {
     if (typeof window !== "undefined") localStorage.setItem("z-tool-active-app", activeApp);
   }, [activeApp]);
+
+  // 设置走整页视图：settingsTab 只决定初始落在哪个节点，开关心交给 activeApp
+  const openSettings = useCallback((tab: "llm" | "about" = "llm") => {
+    setSettingsTab(tab);
+    setActiveApp("settings");
+  }, []);
 
   /**
    * 图书集列表：文件管理右键的「加入图书集」子菜单要用。
@@ -2196,7 +2203,6 @@ function AppShellInner() {
     ocr: ocrOpen,
     aria2: aria2Open,
     updater: updaterOpen,
-    settings: settingsOpen,
     trash: trashOpen,
     sftp: sftpOpen,
     storage: storageOpen,
@@ -2361,7 +2367,6 @@ function AppShellInner() {
         ocr: () => setOcrOpen(false),
         aria2: () => setAria2Open(false),
         updater: () => setUpdaterOpen(false),
-        settings: () => setSettingsOpen(false),
         trash: () => setTrashOpen(false),
         sftp: () => setSftpOpen(false),
         storage: () => setStorageOpen(false),
@@ -2732,19 +2737,10 @@ function AppShellInner() {
                 aiStatus={aiStatus}
                 connectionLabel={activeApp === "db" ? connectionLabel : undefined}
                 themeLabel={mode === "dark" ? "深色" : "亮色"}
-                onOpenAiSettings={() => {
-                  setSettingsTab("llm");
-                  setSettingsOpen(true);
-                }}
-                onOpenGeneralSettings={() => {
-                  setSettingsTab("llm");
-                  setSettingsOpen(true);
-                }}
+                onOpenAiSettings={() => openSettings("llm")}
+                onOpenGeneralSettings={() => openSettings("llm")}
                 onToggleTheme={toggleTheme}
-                onAbout={() => {
-                  setSettingsTab("about");
-                  setSettingsOpen(true);
-                }}
+                onAbout={() => openSettings("about")}
               />
             </>
           }
@@ -2753,11 +2749,27 @@ function AppShellInner() {
       railPanel={activeApp === "files" ? railPanel : undefined}
       railPanelWidth={280}
     >
-      {/* 应用切换的落点：主区渲染哪个板块由 activeApp 决定。
-          当前只注册了 files 一个应用，所以永远走第一支 —— 点活动栏顶部的
-          文件管理图标是恒等的。第二个应用接进来时在这里加分支，
-          不用回头改 ActivityBar。 */}
-      {activeApp === "files" ? (
+      {/* 设置整页视图：左树右面板，点设置 gear 时主区直接换成它（不再弹窗） */}
+      {activeApp === "settings" ? (
+        <Suspense
+          fallback={
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                height: "100%",
+                color: "var(--ant-color-text-tertiary)",
+                fontSize: 13,
+              }}
+            >
+              正在打开设置…
+            </div>
+          }
+        >
+          <SettingsPage initialTab={settingsTab} />
+        </Suspense>
+      ) : activeApp === "files" ? (
       <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
         {/* 多标签页（同时也是窗口的顶栏：路径栏 + 窗口级动作全在这一条，
             标签条中段与路径栏右侧原本各有一大块空白，两条并一条后互相吃掉） */}
@@ -2922,7 +2934,7 @@ function AppShellInner() {
                 { key: "epubclean", icon: <ClearOutlined />, label: "清理 EPUB 临时缓存", onClick: confirmEpubClean },
                 { key: "qa", icon: <ThunderboltOutlined />, label: "快速操作（脚本）", onClick: () => setQuickActionsOpen(true) },
                 { type: "divider" },
-                { key: "settings", icon: <SettingOutlined />, label: "设置 (AI / LLM / 通用)", onClick: () => setSettingsOpen(true) },
+                { key: "settings", icon: <SettingOutlined />, label: "设置 (AI / LLM / 通用)", onClick: () => openSettings("llm") },
               ],
             }}
           >
@@ -3616,11 +3628,7 @@ function AppShellInner() {
         currentPath={currentPath}
         onRefresh={() => loadDirectory(currentPath)}
       />
-      <SettingsModal
-        open={settingsOpen}
-        initialTab={settingsTab}
-        onClose={() => setSettingsOpen(false)}
-      />
+      {/* 设置整页视图（不再弹窗）：主区分支在 activeApp === "settings" */}
       {/* 媒体库视图 */}
       {mediaLibraryOpen && (
         <Modal

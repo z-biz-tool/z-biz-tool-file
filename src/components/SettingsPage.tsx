@@ -1,19 +1,24 @@
 /**
- * 设置中心。
+ * 设置页（整页视图，不再是弹窗）。
  *
- * ## 2026-12-26 改造：左树 + 右内容
+ * ## 2026-12-27 从 Modal 改成页面
  *
- * 之前的 560px 双 Tab（AI 服务 / 关于）装不下越来越多的配置：图床配置
- * 孤零零藏在系统板块页签里，设置中心反而看不到。改成桌面软件常见的
- * 结构 —— 左边一棵配置树（分组可展开），点节点右边换面板。大模型配置
- * 沿用 AiSettingsForm；图床配置直接复用系统板块的 BedSettingsTab，
+ * 设置的东西会越来越多，弹窗装不下也盖住了上下文。现在点「设置」直接把
+ * 主区换成这一页：左边配置树（分组可展开），点节点右边换面板。
+ * 大模型配置沿用 AiSettingsForm；图床配置复用系统板块的 BedSettingsTab，
  * 两处读写同一份后端真源（llm_config / screenshot config）。
+ *
+ * ## 2026-11-09 与数据库板块共用同一份紧凑表单
+ *
+ * 两边都渲染 `AiSettingsForm`：分组下拉 + 密钥 / 模型 / 高级折叠 +
+ * 固定高度滚动区 + 不随内容滚走的动作条。判据仍然只有 shared 一份
+ * （要不要密钥、算不算配好、切厂商时地址怎么变），本文件只负责壳。
  *
  * 配置真源是家族统一落点（Rust `llm_config`），密钥不回显、只存本机。
  */
 
-import { useRef, useState } from "react";
-import { Modal, Tree, theme } from "antd";
+import { useEffect, useRef, useState } from "react";
+import { Tree, theme } from "antd";
 import {
   CloudUploadOutlined,
   InfoCircleOutlined,
@@ -33,13 +38,10 @@ import { APP_VERSION, BUILD_TIME, GIT_HASH } from "../_shared/version";
 type SettingsNode = "llm" | "bed" | "about";
 
 interface Props {
-  open: boolean;
-  onClose: () => void;
-  /** 左下角账户区「关于」直接落到关于页。 */
   initialTab?: "llm" | "about";
 }
 
-export default function SettingsModal({ open, onClose, initialTab = "llm" }: Props) {
+export default function SettingsPage({ initialTab = "llm" }: Props) {
   const { token } = theme.useToken();
   const [active, setActive] = useState<SettingsNode>(initialTab);
   const [view, setView] = useState<FileAiConfigView | null>(null);
@@ -52,6 +54,10 @@ export default function SettingsModal({ open, onClose, initialTab = "llm" }: Pro
       .then(setView)
       .catch(() => setView(null));
   };
+  // 挂载即拉配置视图（页面态没有 open 时机）
+  // refresh 每次渲染都是新引用，依赖它会让页面反复拉配置
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => refresh(), []);
 
   const treeData = [
     {
@@ -70,35 +76,28 @@ export default function SettingsModal({ open, onClose, initialTab = "llm" }: Pro
   ];
 
   return (
-    <Modal
-      open={open}
-      afterOpenChange={(nextOpen) => {
-        if (nextOpen) {
-          setActive(initialTab);
-          refresh();
-        }
+    <div
+      style={{
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        background: "var(--ant-color-bg-container)",
       }}
-      onCancel={onClose}
-      footer={null}
-      width={880}
-      centered
-      destroyOnHidden
-      styles={{
-        body: { padding: 0 },
-        header: {
-          marginBottom: 0,
-          padding: "14px 20px",
-          borderBottom: `1px solid ${token.colorBorderSecondary}`,
-        },
-      }}
-      title={
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-          <SettingOutlined style={{ color: token.colorPrimary }} />
-          设置
-        </span>
-      }
     >
-      <div style={{ display: "flex", height: 560 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          padding: "12px 16px",
+          borderBottom: `1px solid ${token.colorBorderSecondary}`,
+          flexShrink: 0,
+        }}
+      >
+        <SettingOutlined style={{ color: token.colorPrimary }} />
+        <span style={{ fontWeight: 600, fontSize: 14 }}>设置</span>
+      </div>
+      <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
         <nav
           aria-label="设置目录"
           style={{
@@ -134,7 +133,7 @@ export default function SettingsModal({ open, onClose, initialTab = "llm" }: Pro
               view={view}
               actions={actionsRef.current!}
               onSaved={refresh}
-              scrollMax="500px"
+              scrollMax="calc(100vh - 220px)"
             />
           ) : active === "bed" ? (
             <div style={{ padding: "16px 20px 24px" }}>
@@ -163,6 +162,6 @@ export default function SettingsModal({ open, onClose, initialTab = "llm" }: Pro
           )}
         </section>
       </div>
-    </Modal>
+    </div>
   );
 }
