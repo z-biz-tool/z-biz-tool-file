@@ -8,6 +8,7 @@ import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 
 import {
   SearchOutlined,
   ReloadOutlined,
+  DownOutlined,
   DeleteOutlined,
   EditOutlined,
   FolderOpenOutlined,
@@ -2394,6 +2395,36 @@ function AppShellInner() {
     shortcutHintMap,
   ]);
 
+  // EPUB 临时缓存清理：收进工具栏「工具」菜单后的入口。进行中不能并发两次。
+  const confirmEpubClean = useCallback(() => {
+    modal.confirm({
+      title: "清理 EPUB 临时缓存？",
+      content:
+        "将删除 /tmp 下所有 z-tool-epub-* 临时目录（EPUB 阅读器留下的解压缓存），不可恢复。正在阅读的 EPUB 可能需要重新打开。",
+      okText: "清理",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      focusable: { autoFocusButton: "cancel" },
+      onOk: async () => {
+        if (epubCleaning) return;
+        setEpubCleaning(true);
+        try {
+          const r = await invoke<{ dirs: number; bytes_freed: number }>("cleanup_epub_temp");
+          const mb = (r.bytes_freed / 1024 / 1024).toFixed(1);
+          if (r.dirs === 0) {
+            message.info("没有可清理的 EPUB 临时缓存");
+          } else {
+            message.success(`已清理 ${r.dirs} 个临时目录，释放 ${mb} MB`);
+          }
+        } catch (err) {
+          message.error(`清理失败：${errorText(err)}`);
+        } finally {
+          setEpubCleaning(false);
+        }
+      },
+    });
+  }, [modal, message, epubCleaning]);
+
   // ——— 活动栏（左侧窄图标栏）———
   //
   // 形态变化：从「280px 常驻宽侧栏」改成「48px 图标栏 + 按需展开的面板区」。
@@ -2730,140 +2761,116 @@ function AppShellInner() {
             style={{ width: 180 }}
             aria-label="快速过滤当前目录"
           />
-          <Tooltip title={`新建文件${hint("新建文件")}`}>
-            <Button
-              size="small"
-              icon={<FileAddOutlined />}
-              onClick={() => { setCreateModal({ visible: true, type: "file" }); setCreateName(""); }}
-            >
-              新建文件
+          {/* 新建三兄弟合一个下拉：文件 / 模板 / 文件夹都是低频组合动作 */}
+          <Dropdown
+            menu={{
+              items: [
+                {
+                  key: "file",
+                  icon: <FileAddOutlined />,
+                  label: `新建文件${hint("新建文件")}`,
+                  onClick: () => { setCreateModal({ visible: true, type: "file" }); setCreateName(""); },
+                },
+                {
+                  key: "template",
+                  icon: <FileTextOutlined />,
+                  label: "新建文件（模板）",
+                  onClick: () => setNewFileTemplateOpen(true),
+                },
+                {
+                  key: "dir",
+                  icon: <FolderAddOutlined />,
+                  label: `新建文件夹${hint("新建文件夹")}`,
+                  onClick: () => { setCreateModal({ visible: true, type: "dir" }); setCreateName(""); },
+                },
+              ],
+            }}
+          >
+            <Button size="small" icon={<FileAddOutlined />}>
+              新建 <DownOutlined style={{ fontSize: 10 }} />
             </Button>
-          </Tooltip>
-          <Tooltip title="新建文件（模板）">
-            <Button
-              size="small"
-              icon={<FileTextOutlined />}
-              onClick={() => setNewFileTemplateOpen(true)}
-              aria-label="新建文件（模板）"
-            />
-          </Tooltip>
-          <Tooltip title={`新建文件夹${hint("新建文件夹")}`}>
-            <Button
-              size="small"
-              icon={<FolderAddOutlined />}
-              onClick={() => { setCreateModal({ visible: true, type: "dir" }); setCreateName(""); }}
-            >
-              新建文件夹
-            </Button>
-          </Tooltip>
-          <Tooltip title="清理 EPUB 临时缓存（/tmp/z-tool-epub-*）">
-            <Button
-              size="small"
-              icon={<ClearOutlined />}
-              // 契约二：进行中要 loading 且不能并发两次 —— 原来点下去没有任何在途反馈，
-              // 连点两下就是两轮删除 /tmp 下的目录。
-              loading={epubCleaning}
-              onClick={() => {
-                modal.confirm({
-                  title: "清理 EPUB 临时缓存？",
-                  content:
-                    "将删除 /tmp 下所有 z-tool-epub-* 临时目录（EPUB 阅读器留下的解压缓存），不可恢复。正在阅读的 EPUB 可能需要重新打开。",
-                  okText: "清理",
-                  okButtonProps: { danger: true },
-                  cancelText: "取消",
-                  focusable: { autoFocusButton: "cancel" },
-                  onOk: async () => {
-                    if (epubCleaning) return;
-                    setEpubCleaning(true);
-                    try {
-                      const r = await invoke<{ dirs: number; bytes_freed: number }>(
-                        "cleanup_epub_temp"
-                      );
-                      const mb = (r.bytes_freed / 1024 / 1024).toFixed(1);
-                      if (r.dirs === 0) {
-                        message.info("没有可清理的 EPUB 临时缓存");
-                      } else {
-                        message.success(`已清理 ${r.dirs} 个临时目录，释放 ${mb} MB`);
-                      }
-                    } catch (err) {
-                      message.error(`清理失败：${errorText(err)}`);
-                    } finally {
-                      setEpubCleaning(false);
-                    }
+          </Dropdown>
+          {/* 低频工具收进一个下拉：媒体馆 / 文档工具 / 网络 / 系统维护，分组排布。
+              这一排原先平铺 17 个按钮，大屏撑不满、小屏折两行，两侧全是空白。 */}
+          <Dropdown
+            menu={{
+              items: [
+                {
+                  key: "media",
+                  type: "group",
+                  label: "媒体",
+                  children: [
+                    {
+                      key: "photo",
+                      icon: <PictureOutlined />,
+                      label: "照片馆（图片媒体库）",
+                      onClick: () => {
+                        setMediaLibraryType("image");
+                        setMediaLibraryPath(currentPath);
+                        setMediaLibraryOpen(true);
+                      },
+                    },
+                    {
+                      key: "video",
+                      icon: <VideoCameraOutlined />,
+                      label: "视频馆（视频媒体库）",
+                      onClick: () => {
+                        setMediaLibraryType("video");
+                        setMediaLibraryPath(currentPath);
+                        setMediaLibraryOpen(true);
+                      },
+                    },
+                    {
+                      key: "music",
+                      icon: <AudioOutlined />,
+                      label: "音乐馆（音频媒体库）",
+                      onClick: () => {
+                        setMediaLibraryType("audio");
+                        setMediaLibraryPath(currentPath);
+                        setMediaLibraryOpen(true);
+                      },
+                    },
+                    {
+                      key: "library",
+                      icon: <BookOutlined />,
+                      label: "图书馆（新标签页）",
+                      onClick: () => openTab("library://main", "library"),
+                    },
+                  ],
+                },
+                { type: "divider" },
+                {
+                  key: "pdf",
+                  icon: <FilePdfOutlined />,
+                  label: "PDF 工具集（合并/拆分/水印/压缩）",
+                  onClick: () => {
+                    // 选中的就是那个 PDF 时直接带进去：右键菜单那条入口本来就这么做
+                    setPdfToolsPath(selectedFile?.path ?? null);
+                    setPdfToolsOpen(true);
                   },
-                });
-              }}
-              aria-label="清理 EPUB 临时缓存"
-            />
-          </Tooltip>
-          <Tooltip title="设置 (AI / LLM / 通用)">
-            <Button
-              size="small"
-              icon={<SettingOutlined />}
-              onClick={() => setSettingsOpen(true)}
-              aria-label="打开设置"
-            />
-          </Tooltip>
-          <Tooltip title="照片馆 (图片媒体库)">
-            <Button
-              size="small"
-              icon={<PictureOutlined />}
-              onClick={() => {
-                setMediaLibraryType("image");
-                setMediaLibraryPath(currentPath);
-                setMediaLibraryOpen(true);
-              }}
-              aria-label="打开照片馆"
-            />
-          </Tooltip>
-          <Tooltip title="视频馆 (视频媒体库)">
-            <Button
-              size="small"
-              icon={<VideoCameraOutlined />}
-              onClick={() => {
-                setMediaLibraryType("video");
-                setMediaLibraryPath(currentPath);
-                setMediaLibraryOpen(true);
-              }}
-              aria-label="打开视频馆"
-            />
-          </Tooltip>
-          <Tooltip title="音乐馆 (音频媒体库)">
-            <Button
-              size="small"
-              icon={<AudioOutlined />}
-              onClick={() => {
-                setMediaLibraryType("audio");
-                setMediaLibraryPath(currentPath);
-                setMediaLibraryOpen(true);
-              }}
-              aria-label="打开音乐馆"
-            />
-          </Tooltip>
-          <Tooltip title="SSH / SFTP 远程浏览">
-            <Button
-              size="small"
-              icon={<CloudServerOutlined />}
-              onClick={() => setSftpOpen(true)}
-              aria-label="打开 SSH / SFTP"
-            />
-          </Tooltip>
-          <Tooltip title="存储分析（磁盘占用）">
-            <Button
-              size="small"
-              icon={<PieChartOutlined />}
-              onClick={() => setStorageOpen(true)}
-              aria-label="打开存储分析"
-            />
-          </Tooltip>
-          <Tooltip title="快速操作（脚本/Quick Actions）">
-            <Button
-              size="small"
-              icon={<ThunderboltOutlined />}
-              onClick={() => setQuickActionsOpen(true)}
-              aria-label="打开快速操作"
-            />
-          </Tooltip>
+                },
+                { key: "diff", icon: <SwapOutlined />, label: "文件对比（Diff / 目录对比）", onClick: () => setDiffOpen(true) },
+                { key: "ocr", icon: <ScanOutlined />, label: "OCR 文字识别（图片/PDF）", onClick: () => setOcrOpen(true) },
+                { type: "divider" },
+                { key: "ssh", icon: <CloudServerOutlined />, label: "SSH / SFTP 远程浏览", onClick: () => setSftpOpen(true) },
+                { key: "aria2", icon: <CloudDownloadOutlined />, label: "离线下载（HTTP/FTP/magnet/BT）", onClick: () => setAria2Open(true) },
+                { type: "divider" },
+                { key: "storage", icon: <PieChartOutlined />, label: "存储分析（磁盘占用）", onClick: () => setStorageOpen(true) },
+                { key: "trash", icon: <DeleteOutlined />, label: "回收站", onClick: () => setTrashOpen(true) },
+                { key: "dup", icon: <CopyFilled />, label: "重复文件查找", onClick: () => setDuplicateFinderOpen(true) },
+                { key: "dirsync", icon: <SwapOutlined />, label: "目录同步", onClick: () => setDirSyncOpen(true) },
+                { key: "dualpanel", icon: <ColumnHeightOutlined />, label: "双面板模式", onClick: () => setDualPanelOpen(true) },
+                { key: "epubclean", icon: <ClearOutlined />, label: "清理 EPUB 临时缓存", onClick: confirmEpubClean },
+                { key: "qa", icon: <ThunderboltOutlined />, label: "快速操作（脚本）", onClick: () => setQuickActionsOpen(true) },
+                { type: "divider" },
+                { key: "settings", icon: <SettingOutlined />, label: "设置 (AI / LLM / 通用)", onClick: () => setSettingsOpen(true) },
+              ],
+            }}
+          >
+            <Button size="small" icon={<AppstoreOutlined />}>
+              工具 <DownOutlined style={{ fontSize: 10 }} />
+            </Button>
+          </Dropdown>
           {selectedArchives.length > 0 ? (
             <Tooltip title={`解压到压缩包旁边的文件夹${hint("解压选中项")}`}>
               <Button
@@ -2890,71 +2897,8 @@ function AppShellInner() {
               </Button>
             </Tooltip>
           )}
-          <Tooltip title="PDF 工具集（合并/拆分/水印/压缩/提取图片）">
-            <Button
-              size="small"
-              icon={<FilePdfOutlined />}
-              onClick={() => {
-                // 选中的就是那个 PDF 时直接带进去：右键菜单那条入口本来就这么做，
-                // 工具栏这里原先一律塞 null，等于逼用户再挑一次同一个文件
-                setPdfToolsPath(selectedFile?.path ?? null);
-                setPdfToolsOpen(true);
-              }}
-              aria-label="打开 PDF 工具集"
-            >
-              PDF
-            </Button>
-          </Tooltip>
-          <Tooltip title="文件对比（Diff / 目录对比）">
-            <Button
-              size="small"
-              icon={<SwapOutlined />}
-              onClick={() => setDiffOpen(true)}
-              aria-label="打开文件对比"
-            >
-              对比
-            </Button>
-          </Tooltip>
-          <Tooltip title="OCR 文字识别（图片/PDF）">
-            <Button
-              size="small"
-              icon={<ScanOutlined />}
-              onClick={() => setOcrOpen(true)}
-              aria-label="打开 OCR"
-            >
-              OCR
-            </Button>
-          </Tooltip>
-          <Tooltip title="离线下载 Aria2（HTTP/FTP/magnet/BT）">
-            <Button
-              size="small"
-              icon={<CloudDownloadOutlined />}
-              onClick={() => setAria2Open(true)}
-              aria-label="打开离线下载"
-            >
-              下载
-            </Button>
-          </Tooltip>
-          <Tooltip title="图书馆 & 媒体库（Calibre 风格，新标签页打开）">
-            <Button
-              size="small"
-              icon={<BookOutlined />}
-              onClick={() => openTab("library://main", "library")}
-              aria-label="打开图书馆"
-            >
-              图书馆
-            </Button>
-          </Tooltip>
           {/* 有新版才出现；与左下角入口共用 UpdateCenter 的同一份状态 */}
           <UpdateTopButton />
-          <Tooltip title="回收站（已删除的文件）">
-            <Button
-              size="small"
-              icon={<DeleteOutlined />}
-              onClick={() => setTrashOpen(true)}
-              aria-label="打开回收站"
-            />
-          </Tooltip>
           <Tooltip
             title={
               selectedFiles.length === 0 ? "先选中要复制的文件" : `复制${hint("复制选中")}`
@@ -3028,14 +2972,6 @@ function AppShellInner() {
             </span>
           </Tooltip>
           <FileTagsPanel filePath={selectedFile?.path || null} />
-          <Tooltip title="双面板模式">
-            <Button
-              size="small"
-              icon={<ColumnHeightOutlined />}
-              onClick={() => setDualPanelOpen(true)}
-              aria-label="双面板模式"
-            />
-          </Tooltip>
           <Tooltip title={autoWatch ? "文件监听已开启，点此关闭" : "文件监听已关闭，点此开启"}>
             <Button
               size="small"
@@ -3054,22 +2990,6 @@ function AppShellInner() {
               onClick={() => setRailActive((v) => (v === "terminal" ? "" : "terminal"))}
               type={railActive === "terminal" ? "primary" : "text"}
               aria-label="切换内置终端"
-            />
-          </Tooltip>
-          <Tooltip title="重复文件查找">
-            <Button
-              size="small"
-              icon={<CopyFilled />}
-              onClick={() => setDuplicateFinderOpen(true)}
-              aria-label="重复文件查找"
-            />
-          </Tooltip>
-          <Tooltip title="目录同步">
-            <Button
-              size="small"
-              icon={<SwapOutlined />}
-              onClick={() => setDirSyncOpen(true)}
-              aria-label="目录同步"
             />
           </Tooltip>
           <WorkspaceManager
