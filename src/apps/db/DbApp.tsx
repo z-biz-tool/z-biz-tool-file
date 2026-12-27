@@ -3300,10 +3300,14 @@ function App() {
           setEditingConnection(null);
           form.resetFields();
         }}
+        width={560}
       >
         <Form
           form={form}
-          layout="vertical"
+          // K-V 左右布局 + 短字段并排：之前纯竖排一栏到底，弹窗被拉得老长
+          layout="horizontal"
+          labelCol={{ span: 6 }}
+          wrapperCol={{ span: 18 }}
           onFinish={saveConnection}
           // T-025：默认就是最安全的一档（校验证书）。不设默认值的话，
           // 新建连接时这个下拉是空的，用户不选就等于"没配" —— 后端虽然会兜到安全档，
@@ -3343,30 +3347,36 @@ function App() {
               return (
                 <>
                   {!isSqlite && (
-                    <Form.Item name="host" label="主机地址">
-                      <Input placeholder="例如：localhost（SQLite 可留空）" />
-                    </Form.Item>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 150px", gap: "0 12px" }}>
+                      <Form.Item name="host" label="主机" labelCol={{ span: 8 }} wrapperCol={{ span: 16 }}>
+                        <Input placeholder="localhost" />
+                      </Form.Item>
+                      <Form.Item name="port" label="端口" labelCol={{ span: 6 }} wrapperCol={{ span: 18 }}>
+                        <Input type="number" placeholder="3306" />
+                      </Form.Item>
+                    </div>
                   )}
                   {!isSqlite && (
-                    <Form.Item name="port" label="端口">
-                      <Input type="number" placeholder="例如：3306（SQLite 可留空）" />
-                    </Form.Item>
-                  )}
-                  {!isSqlite && (
-                    <Form.Item name="username" label="用户名" rules={[{ required: !isSqlite }]}>
-                      <Input placeholder="例如：root" />
-                    </Form.Item>
-                  )}
-                  {!isSqlite && (
-                    <Form.Item name="password" label="密码">
-                      <Input.Password placeholder="输入密码" />
-                    </Form.Item>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 12px" }}>
+                      <Form.Item
+                        name="username"
+                        label="用户名"
+                        labelCol={{ span: 8 }}
+                        wrapperCol={{ span: 16 }}
+                        rules={[{ required: !isSqlite }]}
+                      >
+                        <Input placeholder="例如：root" />
+                      </Form.Item>
+                      <Form.Item name="password" label="密码" labelCol={{ span: 8 }} wrapperCol={{ span: 16 }}>
+                        <Input.Password placeholder="输入密码" />
+                      </Form.Item>
+                    </div>
                   )}
                   {/* T-025：TLS 档位。SQLite 是本地文件，没有 TLS 这回事。 */}
                   {!isSqlite && (
                     <Form.Item
                       name="tlsMode"
-                      label="TLS 校验方式"
+                      label="TLS 校验"
                       extra={
                         TLS_MODE_OPTIONS.find(
                           (o) => o.value === form.getFieldValue("tlsMode")
@@ -3385,7 +3395,7 @@ function App() {
                   {!isSqlite && form.getFieldValue("tlsMode") === "verify_full" && (
                     <Form.Item
                       name="tlsCaPath"
-                      label="私有 CA 证书路径（可选）"
+                      label="私有 CA"
                       extra="内置根证书集是 Mozilla 公共 CA；企业自签 CA 请填写 .pem 文件的绝对路径。"
                     >
                       <Input placeholder="例如：/etc/ssl/certs/corp-root-ca.pem" />
@@ -3400,7 +3410,7 @@ function App() {
                       placeholder={
                         isSqlite
                           ? "选择或填写 .sqlite / .db 文件绝对路径"
-                          : "例如：my_database（SQLite 填文件路径）"
+                          : "例如：my_database"
                       }
                     />
                   </Form.Item>
