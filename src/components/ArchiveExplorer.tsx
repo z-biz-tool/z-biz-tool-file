@@ -89,6 +89,12 @@ export interface ArchiveExplorerProps {
   currentPath: string;
   /** 解压任务起来之后调用，让文件列表把新建的目录显示出来 */
   onRefresh: () => void;
+  /**
+   * 外壳右键直通：压缩包一加载完就自动整体解压。
+   * "here" = 解到压缩包所在目录；"subdir" = 解到「同名文件夹」。
+   * 撞重名仍走原有的询问弹窗，进度照常落右下角任务面板。
+   */
+  autoExtract?: "here" | "subdir" | null;
 }
 
 /** 表格的一行。浏览模式来自树节点，搜索模式来自扁平条目，两者归一到这个形状。 */
@@ -156,6 +162,7 @@ export default function ArchiveExplorer({
   archivePath,
   currentPath,
   onRefresh,
+  autoExtract,
 }: ArchiveExplorerProps) {
   const { token } = theme.useToken();
   const { message, modal } = AntdApp.useApp();
@@ -261,6 +268,7 @@ export default function ArchiveExplorer({
     setProbe(null);
     setAskPassword(false);
     setSelectedKeys([]);
+    autoDoneRef.current = null; // 重开同包也要能再触发右键的自动解压
   }, [open]);
 
   // 焦点要落在列表容器上，Backspace / Enter 这两个键才有地方冒泡。
@@ -430,6 +438,26 @@ export default function ArchiveExplorer({
       handleFailure(err);
     }
   }, [currentPath, extractSelectedOrAll, handleFailure]);
+
+  // 外壳右键直通（--zbt-extract-here/--zbt-extract-sub）：包加载成功即自动整体
+  // 解压一次。info 就绪才算成功——坏包不动、要密码的等密码通过后再触发，
+  // 密码自然流进 pwRef。同一 (包, 模式) 只跑一次，重开不重放。
+  const autoDoneRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open || !archivePath || !autoExtract || !info) return;
+    const key = `${archivePath}|${autoExtract}`;
+    if (autoDoneRef.current === key) return;
+    autoDoneRef.current = key;
+    const sep = archivePath.includes("\\") ? "\\" : "/";
+    const base = archivePath.slice(archivePath.lastIndexOf(sep) + 1);
+    const parent = archivePath.slice(0, archivePath.length - base.length);
+    // a.tar.gz → a.tar → a；单流包（a.gz）只剥一层 → a
+    const stem =
+      base.replace(/\.[^.]+$/, "").replace(/\.(tar|tgz|tbz2|txz)$/i, "") ||
+      base.replace(/\.[^.]+$/, "");
+    const dest = autoExtract === "here" ? parent : `${parent}${stem}${sep}`;
+    void extractTo(dest, null);
+  }, [open, archivePath, autoExtract, info, extractTo]);
 
   const openEntry = useCallback(
     async (entryPath: string) => {

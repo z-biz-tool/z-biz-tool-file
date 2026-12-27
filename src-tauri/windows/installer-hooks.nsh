@@ -4,6 +4,42 @@
 ; 双击图片仍然归旧看图器。这里用同目录宏库补上：
 ; POSTINSTALL 注册（HKCU\Software\Classes，免管理员），PREUNINSTALL 还原
 ; APP_ASSOCIATE 写下的 _backup 备份键（360/其它软件的原关联）。
+; 压缩包子菜单：每个支持的格式挂一个「z-biz-tool 压缩包」父项
+; （MUIVerb + SubCommands），7-Zip 同款静态子菜单做法；
+; 扩展名清单与 archive 模块的探测范围一致。
+!macro ZBT_ARCH_MENUS
+  !insertmacro ZBT_ARCH_MENU "zip"
+  !insertmacro ZBT_ARCH_MENU "7z"
+  !insertmacro ZBT_ARCH_MENU "rar"
+  !insertmacro ZBT_ARCH_MENU "tar"
+  !insertmacro ZBT_ARCH_MENU "tgz"
+  !insertmacro ZBT_ARCH_MENU "gz"
+  !insertmacro ZBT_ARCH_MENU "bz2"
+  !insertmacro ZBT_ARCH_MENU "xz"
+  !insertmacro ZBT_ARCH_MENU "zst"
+  !insertmacro ZBT_ARCH_MENU "cab"
+!macroend
+!macro ZBT_ARCH_MENU EXT
+  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.${EXT}\shell\zbt-arch" "MUIVerb" "z-biz-tool 压缩包"
+  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.${EXT}\shell\zbt-arch" "SubCommands" "zbt-extract-here;zbt-extract-sub"
+  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.${EXT}\shell\zbt-arch" "Icon" '"$INSTDIR\z-biz-tool-file.exe",0'
+!macroend
+!macro ZBT_ARCH_UNMENUS
+  !insertmacro ZBT_ARCH_UNMENU "zip"
+  !insertmacro ZBT_ARCH_UNMENU "7z"
+  !insertmacro ZBT_ARCH_UNMENU "rar"
+  !insertmacro ZBT_ARCH_UNMENU "tar"
+  !insertmacro ZBT_ARCH_UNMENU "tgz"
+  !insertmacro ZBT_ARCH_UNMENU "gz"
+  !insertmacro ZBT_ARCH_UNMENU "bz2"
+  !insertmacro ZBT_ARCH_UNMENU "xz"
+  !insertmacro ZBT_ARCH_UNMENU "zst"
+  !insertmacro ZBT_ARCH_UNMENU "cab"
+!macroend
+!macro ZBT_ARCH_UNMENU EXT
+  DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.${EXT}\shell\zbt-arch"
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro APP_ASSOCIATE "jpg" "z-biz-tool-file.jpg" "Image (open in z-biz-tool viewer)" '"$INSTDIR\z-biz-tool-file.exe",0' "Open with z-biz-tool" '"$INSTDIR\z-biz-tool-file.exe" "%1"'
   !insertmacro APP_ASSOCIATE "jpeg" "z-biz-tool-file.jpeg" "Image (open in z-biz-tool viewer)" '"$INSTDIR\z-biz-tool-file.exe",0' "Open with z-biz-tool" '"$INSTDIR\z-biz-tool-file.exe" "%1"'
@@ -26,6 +62,20 @@
   WriteRegStr HKCU "Software\Classes\Directory\shell\z-biz-tool-media" "" "加入媒体库"
   WriteRegStr HKCU "Software\Classes\Directory\shell\z-biz-tool-media" "Icon" '"$INSTDIR\z-biz-tool-file.exe",0'
   WriteRegStr HKCU "Software\Classes\Directory\shell\z-biz-tool-media\command" "" '"$INSTDIR\z-biz-tool-file.exe" "--zbt-media" "%1"'
+
+  ; ── 压缩包操作（HKCU，免管理员）──
+  ; 走 SystemFileAssociations：只按扩展名挂菜单，不动用户的文件关联。
+  ; 两条解压动作是共享「动词类」，各扩展名的「z-biz-tool 压缩包」子菜单
+  ; 用 SubCommands 引用它们；命令旗标由 shell_menu 模块路由到前端。
+  WriteRegStr HKCU "Software\Classes\zbt-extract-here" "" "解压到当前文件夹"
+  WriteRegStr HKCU "Software\Classes\zbt-extract-here\shell\open\command" "" '"$INSTDIR\z-biz-tool-file.exe" "--zbt-extract-here" "%1"'
+  WriteRegStr HKCU "Software\Classes\zbt-extract-sub" "" "解压到同名文件夹"
+  WriteRegStr HKCU "Software\Classes\zbt-extract-sub\shell\open\command" "" '"$INSTDIR\z-biz-tool-file.exe" "--zbt-extract-sub" "%1"'
+  !insertmacro ZBT_ARCH_MENUS
+  ; 文件夹压缩：ArchiveCreateDialog 预填来源，格式/密码等仍由用户确认
+  WriteRegStr HKCU "Software\Classes\Directory\shell\zbt-zip" "" "用 z-biz-tool 压缩为 ZIP"
+  WriteRegStr HKCU "Software\Classes\Directory\shell\zbt-zip" "Icon" '"$INSTDIR\z-biz-tool-file.exe",0'
+  WriteRegStr HKCU "Software\Classes\Directory\shell\zbt-zip\command" "" '"$INSTDIR\z-biz-tool-file.exe" "--zbt-zip" "%1"'
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -40,4 +90,8 @@
   DeleteRegKey HKCU "Software\Classes\*\shell\z-biz-tool-open"
   DeleteRegKey HKCU "Software\Classes\Directory\shell\z-biz-tool-browse"
   DeleteRegKey HKCU "Software\Classes\Directory\shell\z-biz-tool-media"
+  DeleteRegKey HKCU "Software\Classes\Directory\shell\zbt-zip"
+  DeleteRegKey HKCU "Software\Classes\zbt-extract-here"
+  DeleteRegKey HKCU "Software\Classes\zbt-extract-sub"
+  !insertmacro ZBT_ARCH_UNMENUS
 !macroend

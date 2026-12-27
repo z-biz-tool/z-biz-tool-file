@@ -430,6 +430,10 @@ function AppShellInner() {
   const [dirSyncOpen, setDirSyncOpen] = useState(false);
   const [archiveExplorerOpen, setArchiveExplorerOpen] = useState(false);
   const [archiveExplorerPath, setArchiveExplorerPath] = useState<string | null>(null);
+  // 外壳右键带进来的自动解压模式（null = 用户手点开的不自动动）
+  const [archiveAutoExtract, setArchiveAutoExtract] = useState<"here" | "subdir" | null>(null);
+  // 外壳右键压缩时的落点覆盖：对话框开在目标所在目录，而不是文件管理器当前目录
+  const [archiveCreateDir, setArchiveCreateDir] = useState<string | null>(null);
   const [archiveCreateOpen, setArchiveCreateOpen] = useState(false);
   const [archiveCreateSources, setArchiveCreateSources] = useState<CreateSource[]>([]);
   /**
@@ -961,26 +965,50 @@ function AppShellInner() {
     return () => stop();
   }, []);
 
-  // 外壳右键菜单请求（NSIS 注册表条目经命令行 --zbt-browse/--zbt-media 带进来）：
-  // browse = 主窗口直接定位到那个文件夹；media = 切到媒体库并收卡进入。
+  // 外壳右键菜单请求（NSIS 注册表条目经命令行 --zbt-browse/--zbt-media 等
+  // 旗标带进来）：browse = 主窗口直接定位到那个文件夹；media = 切到媒体库并
+  // 收卡进入；extract-here/extract-sub = 打开压缩包浏览器并自动解压（右键
+  // 「解压到当前文件夹/同名文件夹」）；compress-zip = 压缩对话框预填来源。
   // 与看图器同一套「挂载即 take + 事件驱动」的两段式。
+  const handleShellRequest = useCallback((r: { action: string; path: string }) => {
+    if (r.action === "browse") {
+      setRootPath(r.path);
+      setActiveApp("files");
+    } else if (r.action === "media") {
+      setActiveApp("gallery");
+      // GalleryApp 是懒挂载的：切板块的瞬间它还没监听。先把请求存进
+      // sessionStorage 兜底，再广播事件 —— 已挂载走事件，未挂载的挂载后读兜底。
+      sessionStorage.setItem("zbt-media-pending", r.path);
+      window.dispatchEvent(new CustomEvent("zbt-media-browse", { detail: r.path }));
+    } else if (r.action === "extract-here" || r.action === "extract-sub") {
+      setArchiveExplorerPath(r.path);
+      setArchiveAutoExtract(r.action === "extract-here" ? "here" : "subdir");
+      setArchiveExplorerOpen(true);
+    }
+  }, []);
   useEffect(() => {
-    const handleShellRequest = (r: { action: string; path: string }) => {
-      if (r.action === "browse") {
-        setRootPath(r.path);
-        setActiveApp("files");
-      } else if (r.action === "media") {
-        setActiveApp("gallery");
-        // GalleryApp 是懒挂载的：切板块的瞬间它还没监听。先把请求存进
-        // sessionStorage 兜底，再广播事件 —— 已挂载走事件，未挂载的挂载后读兜底。
-        sessionStorage.setItem("zbt-media-pending", r.path);
-        window.dispatchEvent(new CustomEvent("zbt-media-browse", { detail: r.path }));
-      }
-    };
     const takeShellRequests = async () => {
       try {
         const requests = await invoke<{ action: string; path: string }[]>("shell_take_pending");
-        for (const r of requests) handleShellRequest(r);
+        // 多选文件夹压缩时资源管理器会一次发一个进程：同批的 compress-zip
+        // 攒成一份来源，压进同一个对话框；其余动作逐条走
+        const zipBatch: CreateSource[] = [];
+        for (const r of requests) {
+          if (r.action === "compress-zip") {
+            const name = r.path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? r.path;
+            zipBatch.push({ path: r.path, name, isDir: true });
+          } else {
+            handleShellRequest(r);
+          }
+        }
+        if (zipBatch.length > 0) {
+          // 对话框默认落点钉在目标所在目录（多选来自不同目录时取第一个的父目录）
+          const first = zipBatch[0].path.replace(/[\\/]+$/, "");
+          const cut = Math.max(first.lastIndexOf("\\"), first.lastIndexOf("/"));
+          if (cut > 0) setArchiveCreateDir(first.slice(0, cut + 1));
+          setArchiveCreateSources(zipBatch);
+          setArchiveCreateOpen(true);
+        }
       } catch {
         // 浏览器模式没有这条通道，安静跳过
       }
@@ -991,7 +1019,7 @@ function AppShellInner() {
       stop = un;
     });
     return () => stop();
-  }, []);
+  }, [handleShellRequest]);
   // 全局剪贴板历史（Ctrl+Shift+V）：后端快捷键聚焦主窗并广播这条事件
   useEffect(() => {
     let stop = () => {};
@@ -3541,13 +3569,19 @@ function AppShellInner() {
         currentPath={currentPath}
       />
 
-      {/* 归档浏览器（双击压缩包 / Enter / 右键"打开压缩包"都落到这里） */}
+      {/* 归档浏览器（双击压缩包 / Enter / 右键"打开压缩包"都落到这里；
+          外壳右键解压也走它，autoExtract 让它加载完自动开压 */}
       <ArchiveExplorer
         open={archiveExplorerOpen}
-        onClose={() => { setArchiveExplorerOpen(false); setArchiveExplorerPath(null); }}
+        onClose={() => {
+          setArchiveExplorerOpen(false);
+          setArchiveExplorerPath(null);
+          setArchiveAutoExtract(null);
+        }}
         archivePath={archiveExplorerPath}
         currentPath={currentPath}
         onRefresh={() => loadDirectory(currentPath)}
+        autoExtract={archiveAutoExtract}
       />
 
       {/* PDF 工具集 */}
@@ -3620,9 +3654,13 @@ function AppShellInner() {
       {/* 压缩对话框：任务起来就关，进度交给右下角那块常驻面板 */}
       <ArchiveCreateDialog
         open={archiveCreateOpen}
-        onClose={() => { setArchiveCreateOpen(false); setArchiveCreateSources([]); }}
+        onClose={() => {
+          setArchiveCreateOpen(false);
+          setArchiveCreateSources([]);
+          setArchiveCreateDir(null);
+        }}
         sources={archiveCreateSources}
-        defaultDir={currentPath}
+        defaultDir={archiveCreateDir ?? currentPath}
         onStarted={() => loadDirectory(currentPath)}
       />
 

@@ -1,9 +1,12 @@
 //! 外壳右键菜单参数路由。
 //!
-//! NSIS 安装钩子在 `HKCU\Software\Classes` 注册三个资源管理器右键条目：
+//! NSIS 安装钩子在 `HKCU\Software\Classes` 注册资源管理器右键条目：
 //! 任意文件「用 z-biz-tool 打开」（裸路径走 viewer_openfile 看图器/关联分派）、
 //! 文件夹「用 z-biz-tool 浏览」（`--zbt-browse <dir>` → 主窗口定位）、
-//! 文件夹「加入媒体库」（`--zbt-media <dir>` → 媒体库收卡并进入）。
+//! 文件夹「加入媒体库」（`--zbt-media <dir>` → 媒体库收卡并进入）、
+//! 压缩包「z-biz-tool 压缩包」子菜单（`--zbt-extract-here/--zbt-extract-sub`
+//! → ArchiveExplorer 打开并自动解压）、文件夹「压缩为 ZIP」（`--zbt-zip`
+//! → ArchiveCreateDialog 预填目录）。
 //!
 //! 本模块收旗标参数：冷启动的 argv 在 setup 里入队；应用已在运行时，
 //! single-instance 回调把第二个实例的 argv 转进来。前端挂载后 take，
@@ -20,7 +23,9 @@ pub const EVENT: &str = "shell-menu-request";
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShellRequest {
-    /// "browse" = 主窗口浏览该目录；"media" = 媒体库收卡并进入
+    /// "browse" = 主窗口浏览该目录；"media" = 媒体库收卡并进入；
+    /// "extract-here"/"extract-sub" = ArchiveExplorer 自动解压（父目录/同名子目录）；
+    /// "compress-zip" = ArchiveCreateDialog 预填压缩源
     pub action: String,
     pub path: String,
 }
@@ -54,7 +59,8 @@ impl Pending {
     }
 }
 
-/// 解析旗标参数对：`--zbt-browse <dir>` / `--zbt-media <dir>`。
+/// 解析旗标参数对：`--zbt-browse <dir>` / `--zbt-media <dir>` /
+/// `--zbt-extract-here <archive>` / `--zbt-extract-sub <archive>` / `--zbt-zip <dir>`。
 /// 旗标后面没有路径（用户手敲漏参数）就丢弃旗标，不产出悬空请求。
 fn parse_args(args: &[String]) -> Vec<ShellRequest> {
     let mut out = Vec::new();
@@ -63,6 +69,9 @@ fn parse_args(args: &[String]) -> Vec<ShellRequest> {
         let action = match arg.as_str() {
             "--zbt-browse" => "browse",
             "--zbt-media" => "media",
+            "--zbt-extract-here" => "extract-here",
+            "--zbt-extract-sub" => "extract-sub",
+            "--zbt-zip" => "compress-zip",
             _ => continue,
         };
         let Some(path) = iter.next() else {
@@ -115,13 +124,25 @@ mod tests {
             "D:\\相册",
             "--zbt-browse",
             "E:\\资料",
+            "--zbt-extract-here",
+            "F:\\备份.zip",
+            "--zbt-extract-sub",
+            "F:\\照片.tar.gz",
+            "--zbt-zip",
+            "D:\\项目",
             "--mcp",
         ]));
-        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed.len(), 5);
         assert_eq!(parsed[0].action, "media");
         assert_eq!(parsed[0].path, "D:\\相册");
         assert_eq!(parsed[1].action, "browse");
         assert_eq!(parsed[1].path, "E:\\资料");
+        assert_eq!(parsed[2].action, "extract-here");
+        assert_eq!(parsed[2].path, "F:\\备份.zip");
+        assert_eq!(parsed[3].action, "extract-sub");
+        assert_eq!(parsed[3].path, "F:\\照片.tar.gz");
+        assert_eq!(parsed[4].action, "compress-zip");
+        assert_eq!(parsed[4].path, "D:\\项目");
     }
 
     #[test]
