@@ -105,6 +105,7 @@ import BuiltInTerminal from "./components/BuiltInTerminal";
 import DropStack from "./components/DropStack";
 import WorkspaceManager, { type Workspace } from "./components/WorkspaceManager";
 import TabsBar from "./components/TabsBar";
+import WindowControls from "./components/WindowControls";
 import GitStatus from "./components/GitStatus";
 import ColumnView from "./components/ColumnView";
 import FileTagsPanel from "./components/FileTagsPanel";
@@ -2559,39 +2560,7 @@ function AppShellInner() {
    */
   const tabActions = (
     <>
-      {/* 版本戳：构建时注入的版本号 + 构建时刻 + git 哈希。
-          放顶栏最左（其它都是动作按钮，它只是“现在是哪个包”的身份信息）。
-          平时只露一个 v0.2.2，hover 才看得到打包时间与 commit。 */}
-      <Tooltip
-        title={
-          <>
-            版本 {APP_VERSION}
-            <br />
-            构建于 {BUILD_TIME}
-            {GIT_HASH !== "—" && (
-              <>
-                <br />
-                提交 {GIT_HASH}
-              </>
-            )}
-          </>
-        }
-        placement="bottom"
-      >
-        <span
-          style={{
-            fontSize: 11,
-            color: "var(--ant-color-text-tertiary)",
-            padding: "0 6px",
-            cursor: "default",
-            whiteSpace: "nowrap",
-            userSelect: "none",
-          }}
-          aria-label={`版本 ${APP_VERSION}，构建于 ${BUILD_TIME}${GIT_HASH !== "—" ? `，提交 ${GIT_HASH}` : ""}`}
-        >
-          v{APP_VERSION}
-        </span>
-      </Tooltip>
+      {/* 文件相关动作在前；全局的（版本/快捷键/主题）靠右与窗口三键同排 */}
       <Tooltip title={`刷新${hint("刷新当前目录")}`} placement="bottom">
         <Button
           type="text"
@@ -2610,14 +2579,7 @@ function AppShellInner() {
           aria-label={showHidden ? "隐藏隐藏文件" : "显示隐藏文件"}
         />
       </Tooltip>
-      {/* 预览区开关。
-          以前它是「预览区收起时贴在主区右上角」的一颗小按钮 —— 收起之后
-          那个位置空出来，用户反而找不到再打开的入口（唯一的入口藏在了
-          "已经收起"的地方）。挪到顶栏后始终在，且它和刷新/隐藏文件/主题
-          本来就是同一类窗口级动作。
-          分栏视图下不渲染：那个模式本身就是多列预览（下面预览区的
-          渲染条件也写了 `viewMode !== "column"`），放一个永远灰着的按钮
-          只会让人以为坏了。 */}
+      {/* 预览区开关：分栏视图本身就是多列预览，那颗永远灰着的按钮不渲染 */}
       {viewMode !== "column" && (
         <Tooltip
           title={`${previewVisible ? "收起预览" : "展开预览"}${hint("显示/隐藏预览区")}`}
@@ -2632,27 +2594,6 @@ function AppShellInner() {
           />
         </Tooltip>
       )}
-      <Tooltip title={`快捷键${hint("查看快捷键面板")}`} placement="bottom">
-        <Button
-          size="small"
-          type="text"
-          icon={<ThunderboltOutlined />}
-          onClick={() => setShortcutHelpOpen(true)}
-          aria-label="快捷键"
-        />
-      </Tooltip>
-      <Tooltip
-        title={`${mode === "dark" ? "切换到亮色" : "切换到暗色"}${hint("切换主题")}`}
-        placement="bottom"
-      >
-        <Button
-          type="text"
-          size="small"
-          icon={mode === "dark" ? <BulbFilled /> : <BulbOutlined />}
-          onClick={toggleTheme}
-          aria-label={mode === "dark" ? "切换到亮色" : "切换到暗色"}
-        />
-      </Tooltip>
       {/* 路径的两个小动作从 Omnibar 右侧挪上标题栏：系统级动作归拢到一排，
           Omnibar 只留导航与路径本身 */}
       <Tooltip title="复制当前路径" placement="bottom">
@@ -2683,6 +2624,59 @@ function AppShellInner() {
             );
           }}
           aria-label="在文件管理器中显示当前目录"
+        />
+      </Tooltip>
+      {/* 版本戳：全局信息靠右，hover 看构建时刻与 commit */}
+      <Tooltip
+        title={
+          <>
+            版本 {APP_VERSION}
+            <br />
+            构建于 {BUILD_TIME}
+            {GIT_HASH !== "—" && (
+              <>
+                <br />
+                提交 {GIT_HASH}
+              </>
+            )}
+          </>
+        }
+        placement="bottom"
+      >
+        <span
+          data-tauri-drag-region
+          style={{
+            fontSize: 11,
+            color: "var(--ant-color-text-tertiary)",
+            padding: "0 6px",
+            cursor: "default",
+            whiteSpace: "nowrap",
+            userSelect: "none",
+          }}
+          aria-label={`版本 ${APP_VERSION}，构建于 ${BUILD_TIME}${GIT_HASH !== "—" ? `，提交 ${GIT_HASH}` : ""}`}
+        >
+          v{APP_VERSION}
+        </span>
+      </Tooltip>
+      <Tooltip title={`快捷键${hint("查看快捷键面板")}`} placement="bottom">
+        <Button
+          size="small"
+          type="text"
+          icon={<ThunderboltOutlined />}
+          onClick={() => setShortcutHelpOpen(true)}
+          aria-label="快捷键"
+        />
+      </Tooltip>
+      <Tooltip
+        title={`${mode === "dark" ? "切换到亮色" : "切换到暗色"}${hint("切换主题")}`}
+        placement="bottom"
+      >
+        <Button
+          type="text"
+          size="small"
+          icon={mode === "dark" ? <BulbFilled /> : <BulbOutlined />}
+          onClick={toggleTheme}
+          aria-label={mode === "dark" ? "切换到亮色" : "切换到暗色"}
         />
       </Tooltip>
     </>
@@ -2756,6 +2750,7 @@ function AppShellInner() {
             标签条中段与路径栏右侧原本各有一大块空白，两条并一条后互相吃掉） */}
         <TabsBar
           actions={tabActions}
+          windowControls={<WindowControls />}
           trailing={
             <Omnibar
               currentPath={currentPath}

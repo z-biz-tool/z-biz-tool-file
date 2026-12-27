@@ -24,6 +24,8 @@ interface Props {
    * 路径栏又独占一整行 —— 两条并一条后空白被路径栏吃掉，窗口矮一行。
    */
   trailing?: ReactNode;
+  /** 自绘窗口三键（decorations:false 后原生边框没了，三键归顶栏右端） */
+  windowControls?: ReactNode;
 }
 
 /** 把绝对路径压缩成 tab 标题：~/Downloads/foo */
@@ -44,7 +46,7 @@ function tabIcon(kind: string): React.ReactNode {
   return <FolderOpenOutlined style={{ fontSize: 12 }} />;
 }
 
-export default function TabsBar({ onOpenNewTab, onSwitchTo, actions, trailing }: Props) {
+export default function TabsBar({ onOpenNewTab, onSwitchTo, actions, trailing, windowControls }: Props) {
   const hint = useShortcutHint();
   const tabs = useFileStore((s) => s.tabs);
   const activeTabId = useFileStore((s) => s.activeTabId);
@@ -139,6 +141,7 @@ export default function TabsBar({ onOpenNewTab, onSwitchTo, actions, trailing }:
 
   return (
     <div
+      data-tauri-drag-region
       style={{
         display: "flex",
         alignItems: "center",
@@ -193,9 +196,11 @@ export default function TabsBar({ onOpenNewTab, onSwitchTo, actions, trailing }:
         </>
       )}
       {/* 路径栏插槽：标签通常只占左边一小截，右侧大片空白正好放 Omnibar，
-          顶栏两条并一条 —— 标签多时标签区自己收缩滚动，路径栏保 minWidth */}
+          顶栏两条并一条 —— 标签多时标签区自己收缩滚动，路径栏保 minWidth。
+          空隙同样要能拖窗口，所以插槽容器本身也是拖拽区 */}
       {trailing && (
         <div
+          data-tauri-drag-region
           style={{
             flex: "1 1 260px",
             minWidth: 260,
@@ -203,6 +208,7 @@ export default function TabsBar({ onOpenNewTab, onSwitchTo, actions, trailing }:
             margin: tabs.length > 0 ? "0 8px" : "0 auto",
             display: "flex",
             alignItems: "center",
+            alignSelf: "stretch",
           }}
         >
           {trailing}
@@ -216,16 +222,17 @@ export default function TabsBar({ onOpenNewTab, onSwitchTo, actions, trailing }:
             display: "flex",
             alignItems: "center",
             gap: 2,
-            marginLeft: tabs.length > 0 ? 4 : "auto",
+            marginLeft: tabs.length > 0 && !trailing ? 4 : 0,
             paddingLeft: tabs.length > 0 ? 8 : 0,
-            paddingRight: 8,
-            borderLeft: tabs.length > 0 ? "1px solid var(--ant-color-border-secondary)" : "none",
+            paddingRight: 4,
+            borderLeft: tabs.length > 0 && !trailing ? "1px solid var(--ant-color-border-secondary)" : "none",
             flexShrink: 0,
           }}
         >
           {actions}
         </div>
       )}
+      {windowControls}
       {/* 没有 tab 时 actions 靠 marginLeft:auto 贴右；没有 actions 时
           整个容器可能只剩 40px 高的一条空带，这里不再额外撑开 */}
     </div>
