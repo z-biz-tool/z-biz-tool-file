@@ -214,6 +214,7 @@ describe("点开才用的组件不许回到首屏", () => {
       "MediaGallery",      // {mediaLibraryOpen && ...}
       "TagEditModal",      // 纯函数/类型同文件，default 导出单独取
       "ArchiveCreateDialog",
+      "WindowControls",    // chromeReady 首帧后才挂进顶栏（自绘窗口三键）
       // 四个「板块 app」：活动栏点哪个才渲染哪个
       "TerminalApp",
       "LibraryApp",

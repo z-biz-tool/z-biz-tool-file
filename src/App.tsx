@@ -105,7 +105,9 @@ import BuiltInTerminal from "./components/BuiltInTerminal";
 import DropStack from "./components/DropStack";
 import WorkspaceManager, { type Workspace } from "./components/WorkspaceManager";
 import TabsBar from "./components/TabsBar";
-import WindowControls from "./components/WindowControls";
+// 窗口三键懒加载：tauri window API 不进首屏包（startupPayload 门禁盯着）。
+// 首帧不挂载（chromeReady），import 只在挂上顶栏后才发起
+const WindowControls = lazy(() => import("./components/WindowControls"));
 import GitStatus from "./components/GitStatus";
 import ColumnView from "./components/ColumnView";
 import FileTagsPanel from "./components/FileTagsPanel";
@@ -2120,13 +2122,16 @@ function AppShellInner() {
 
   // Virtual Table 也要求 scroll.y 是数字。别再拿 innerHeight 减魔法数 ——
   // 顶栏每次增减一行这个数就得重新标，标完上一次布局就欠一截白边。
-  // 直接量「文件列表」区域的真实高度扣掉表头，ResizeObserver 跟随窗口变化。
+  // 直接量「文件列表」区域的真实高度扣掉表头。区域不在首屏（启动恢复到
+  // 别的板块时 ref 是 null）也要能接上 —— 用 callback ref，元素挂载时才
+  // 建观察器；默认板块不是文件板块的话一次性 effect 会永远量不到。
   const [tableScrollY, setTableScrollY] = useState(() =>
     typeof window === "undefined" ? 500 : window.innerHeight - 240,
   );
-  const listRegionRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const el = listRegionRef.current;
+  const regionObserverRef = useRef<ResizeObserver | null>(null);
+  const attachRegion = useCallback((el: HTMLDivElement | null) => {
+    regionObserverRef.current?.disconnect();
+    regionObserverRef.current = null;
     if (!el) return;
     const measure = () => {
       // 39 ≈ small 表头实测高度；量到的空间太小（弹窗/抽屉压缩）时不动旧值
@@ -2136,8 +2141,12 @@ function AppShellInner() {
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    regionObserverRef.current = ro;
   }, []);
+  useEffect(
+    () => () => regionObserverRef.current?.disconnect(),
+    [],
+  );
 
   // 文件对比的两个入参：多选时按列表顺序取前两个；只选一个就当左边，右边留给用户挑。
   // 之前工具栏那条入口开面板永远是从空开始，等于让用户把路径再敲一遍。
@@ -2558,6 +2567,10 @@ function AppShellInner() {
    * 后退 / 前进 / 上级**没有**搬过来：下面路径栏（Omnibar）里本来就有这三个，
    * 隔一行的两条一模一样，纯属重复。导航按钮摆在要导航的路径旁边才顺手。
    */
+  // 首帧不挂三键：windowControls 的 import 推迟到挂载后（见 WindowControls 处注释）
+  const [chromeReady, setChromeReady] = useState(false);
+  useEffect(() => setChromeReady(true), []);
+
   const tabActions = (
     <>
       {/* 文件相关动作在前；全局的（版本/快捷键/主题）靠右与窗口三键同排 */}
@@ -2750,7 +2763,13 @@ function AppShellInner() {
             标签条中段与路径栏右侧原本各有一大块空白，两条并一条后互相吃掉） */}
         <TabsBar
           actions={tabActions}
-          windowControls={<WindowControls />}
+          windowControls={
+            chromeReady ? (
+              <Suspense fallback={null}>
+                <WindowControls />
+              </Suspense>
+            ) : null
+          }
           trailing={
             <Omnibar
               currentPath={currentPath}
@@ -3074,7 +3093,7 @@ function AppShellInner() {
             style={{ flex: 1, overflow: "hidden" }}
           >
             <div
-              ref={listRegionRef}
+              ref={attachRegion}
               style={{ height: "100%", overflow: "auto" }}
               role="region"
               aria-label="文件列表"
