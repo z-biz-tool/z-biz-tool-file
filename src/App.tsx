@@ -2117,14 +2117,25 @@ function AppShellInner() {
     return nameCol + sizeCol + modCol;
   }, [columnWidths]);
 
-  // Virtual Table 也要求 scroll.y 是数字。监听 window 高度变化，给一个合理高度。
+  // Virtual Table 也要求 scroll.y 是数字。别再拿 innerHeight 减魔法数 ——
+  // 顶栏每次增减一行这个数就得重新标，标完上一次布局就欠一截白边。
+  // 直接量「文件列表」区域的真实高度扣掉表头，ResizeObserver 跟随窗口变化。
   const [tableScrollY, setTableScrollY] = useState(() =>
     typeof window === "undefined" ? 500 : window.innerHeight - 240,
   );
+  const listRegionRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    const onResize = () => setTableScrollY(window.innerHeight - 240);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    const el = listRegionRef.current;
+    if (!el) return;
+    const measure = () => {
+      // 39 ≈ small 表头实测高度；量到的空间太小（弹窗/抽屉压缩）时不动旧值
+      const next = el.clientHeight - 39;
+      if (next > 160) setTableScrollY(next);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
   // 文件对比的两个入参：多选时按列表顺序取前两个；只选一个就当左边，右边留给用户挑。
@@ -3068,6 +3079,7 @@ function AppShellInner() {
             style={{ flex: 1, overflow: "hidden" }}
           >
             <div
+              ref={listRegionRef}
               style={{ height: "100%", overflow: "auto" }}
               role="region"
               aria-label="文件列表"
