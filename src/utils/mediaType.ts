@@ -61,3 +61,15 @@ export function toMediaItems(files: FileEntry[], type: MediaType): MediaItem[] {
     .map((f) => toMediaItem(f, type))
     .filter((f): f is MediaItem => f !== null);
 }
+
+/** 混合画廊：图片→视频→音频全收，分类条按这个次序展开 */
+export function toMediaItemsAll(files: FileEntry[]): MediaItem[] {
+  const out: MediaItem[] = [];
+  for (const type of ["image", "video", "audio"] as const) {
+    for (const f of files) {
+      const one = toMediaItem(f, type);
+      if (one) out.push(one);
+    }
+  }
+  return out;
+}

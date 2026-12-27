@@ -298,8 +298,6 @@ export default function GalleryApp() {
   const [size, setSize] = useState<MediaGallerySize>(
     () => (localStorage.getItem(PREF + "size") as MediaGallerySize) || "medium",
   );
-  // 浏览层看哪类媒体：图片 / 视频 / 音频。卡片层三类都算。
-  const [browseType, setBrowseType] = useState<"image" | "video" | "audio">("image");
   // 应用内播放中的媒体（null = 关闭）；视频走 VideoPlayer，音频走 AudioPlayer
   const [playing, setPlaying] = useState<{ path: string; name: string; kind: "video" | "audio" } | null>(
     null,
@@ -543,17 +541,6 @@ export default function GalleryApp() {
       <Space size={8}>
         <Segmented
           size="small"
-          value={browseType}
-          onChange={(v) => setBrowseType(v as "image" | "video")}
-          options={[
-            { label: "图片", value: "image" },
-            { label: "视频", value: "video" },
-            { label: "音频", value: "audio" },
-          ]}
-          aria-label="切换媒体类型"
-        />
-        <Segmented
-          size="small"
           value={viewMode}
           onChange={(v) => setViewMode(v as MediaViewMode)}
           options={[
@@ -564,7 +551,7 @@ export default function GalleryApp() {
         />
         <Tooltip
           title={
-            sizeControlEnabled(viewMode, browseType)
+            sizeControlEnabled(viewMode, "image")
               ? "缩略图尺寸"
               : "列表视图没有缩略图尺寸可调；切回「画廊」后可选"
           }
@@ -573,7 +560,7 @@ export default function GalleryApp() {
           <span style={{ display: "inline-flex" }}>
             <Segmented
               size="small"
-              disabled={!sizeControlEnabled(viewMode, browseType)}
+              disabled={!sizeControlEnabled(viewMode, "image")}
               value={size}
               onChange={(v) => setSize(v as MediaGallerySize)}
               options={[
@@ -692,9 +679,9 @@ export default function GalleryApp() {
           />
         ) : (
           <MediaGallery
-            key={`${dir}::${browseType}::${reloadKey}`}
+            key={`${dir}::all::${reloadKey}`}
             directory={dir}
-            mediaType={browseType}
+            mediaType="all"
             viewMode={viewMode}
             size={size}
             onOpen={openItem}

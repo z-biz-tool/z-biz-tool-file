@@ -54,8 +54,9 @@ describe("媒体库卡片的激活方式", () => {
 
   it("两种版式的每一项都过 withMenu —— 列表视图不能悄悄没有右键菜单", () => {
     const uses = SRC.match(/withMenu\(/g) ?? [];
-    // 网格三种类型 + 列表一种：定义处写成 `withMenu = (`，不计入
-    expect(uses.length).toBe(4);
+    // 网格三种类型 + 列表一种 + 混合画廊（all）的音频行与图/视网格两处：
+    // 定义处写成 `withMenu = (`，不计入
+    expect(uses.length).toBe(6);
     const list = bodyOf("renderList");
     expect(list).toContain("withMenu(item, <ListRow");
   });
@@ -85,8 +86,9 @@ describe("媒体库键盘导航：上下方向键按列走", () => {
   });
 
   it("列数只有画廊 + image/video 才算；音频和列表视图固定 1", () => {
-    // viewMode !== "gallery" 或 mediaType === "audio" 时直接 setColumns(1)
-    expect(SRC).toMatch(/if\s*\(viewMode\s*!==\s*"gallery"\s*\|\|\s*mediaType\s*===\s*"audio"\)/);
+    // 混合画廊（all）按 image 网格算列数；viewMode !== "gallery" 或纯音频时 setColumns(1)
+    expect(SRC).toMatch(/const gridType = mediaType === "all" \? "image" : mediaType;/);
+    expect(SRC).toMatch(/if\s*\(viewMode\s*!==\s*"gallery"\s*\|\|\s*gridType\s*===\s*"audio"\)/);
     expect(SRC).toMatch(/setColumns\(1\)/);
   });
 

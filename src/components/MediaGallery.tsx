@@ -10,7 +10,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { FileEntry } from "../stores/fileStore";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { formatFileSize } from "../stores/fileStore";
-import { toMediaItems, type MediaItem, type MediaType } from "../utils/mediaType";
+import { toMediaItems, toMediaItemsAll, type MediaItem, type MediaType } from "../utils/mediaType";
 import { openViewerWith } from "../utils/viewerOpen";
 import { buildMediaMenu, type MediaActions } from "../utils/mediaMenu";
 import { mediaKeyAction, nextSelectedIndex } from "../utils/mediaKeys";
@@ -24,7 +24,8 @@ import {
 
 interface MediaGalleryProps {
   directory: string;
-  mediaType: MediaType;
+  /** "all" = 混合画廊：图片/视频/音频分组条全展开，不再三选一 */
+  mediaType: MediaType | "all";
   /** 画廊=缩略图网格，列表=名称/大小/日期三列。缺省画廊 */
   viewMode?: MediaViewMode;
   /** 网格列宽档位；列表视图与音频的单列行用不上 */
@@ -37,8 +38,9 @@ interface MediaGalleryProps {
 }
 
 // 获取媒体文件列表。失败要让调用方看见，不能当成"这个目录没有媒体"
-async function fetchMediaFiles(directory: string, type: MediaType): Promise<MediaItem[]> {
-  return toMediaItems(await invoke<FileEntry[]>("list_directory", { path: directory }), type);
+async function fetchMediaFiles(directory: string, type: MediaType | "all"): Promise<MediaItem[]> {
+  const files = await invoke<FileEntry[]>("list_directory", { path: directory });
+  return type === "all" ? toMediaItemsAll(files) : toMediaItems(files, type);
 }
 
 // 获取图片缩略图
@@ -64,6 +66,13 @@ async function getVideoThumbnail(path: string): Promise<string | undefined> {
   }
 }
 
+/** 分组条（混合画廊）的图标与名称，网格/列表/空态共用 */
+const TYPE_META: Record<MediaType, { icon: React.ReactElement; label: string }> = {
+  image: { icon: <PictureOutlined />, label: "图片" },
+  video: { icon: <VideoCameraOutlined />, label: "视频" },
+  audio: { icon: <AudioOutlined />, label: "音频" },
+};
+
 /**
  * 三个卡片组件同构，共用这一份 props。
  *
@@ -72,8 +81,7 @@ async function getVideoThumbnail(path: string): Promise<string | undefined> {
  * 注入的处理器就把 MediaItem 当成事件：clientX 是 undefined、event.preventDefault() 直接抛
  * TypeError，菜单停在 (0,0)，App 侧回调永远收不到。
  */
-interface MediaItemCardProps {
-  item: MediaItem;
+interface MediaItemCardProps {  item: MediaItem;
   /** 单击只选中，双击才打开 —— 与主列表 onRow.onDoubleClick、文件树、分栏同一口径 */
   onSelect: (item: MediaItem) => void;
   onOpen: (item: MediaItem) => void;
@@ -407,14 +415,15 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
     // 只有 image/video 的画廊视图才有"列数"可言。其它版式（音频画廊、列表视图）
     // 都是单列行：audio 的卡片本就垂直堆叠，listGridStyle 的 gridTemplateColumns
     // 是列内分布，行的 grid item 还是单列。
-    if (viewMode !== "gallery" || mediaType === "audio") {
+    const gridType = mediaType === "all" ? "image" : mediaType;
+    if (viewMode !== "gallery" || gridType === "audio") {
       setColumns(1);
       return;
     }
     const compute = () => {
       const cw = el.clientWidth;
       // gridStyle 里 padding=16、gap=16；与 CSS 同步，否则差一格 step 错位
-      const minCol = gridMinWidth(mediaType, size);
+      const minCol = gridMinWidth(gridType, size);
       const usable = Math.max(0, cw - 32);
       const step = minCol + 16;
       if (step <= 0) {
@@ -520,47 +529,94 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
 
   // 渲染网格
   const renderGrid = () => {
-    switch (mediaType) {
-      case "image":
-        return (
-          <div style={gridStyle("image", size)}>
-            {mediaFiles.map((item) => withMenu(item, <ImageItem {...cardProps(item)} />))}
-          </div>
-        );
+    if (mediaType !== "all") {
+      switch (mediaType) {
+        case "image":
+          return (
+            <div style={gridStyle("image", size)}>
+              {mediaFiles.map((item) => withMenu(item, <ImageItem {...cardProps(item)} />))}
+            </div>
+          );
 
-      case "video":
-        return (
-          <div style={gridStyle("video", size)}>
-            {mediaFiles.map((item) => withMenu(item, <VideoItem {...cardProps(item)} />))}
-          </div>
-        );
+        case "video":
+          return (
+            <div style={gridStyle("video", size)}>
+              {mediaFiles.map((item) => withMenu(item, <VideoItem {...cardProps(item)} />))}
+            </div>
+          );
 
-      case "audio":
-        return (
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-            }}
-          >
-            {mediaFiles.map((item) => withMenu(item, <AudioItem {...cardProps(item)} />))}
-          </div>
-        );
+        case "audio":
+          return (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+              }}
+            >
+              {mediaFiles.map((item) => withMenu(item, <AudioItem {...cardProps(item)} />))}
+            </div>
+          );
+      }
     }
+    // 混合画廊：三个分组条全部展开，同屏可览，不再三选一
+    return (
+      <div style={{ display: "flex", flexDirection: "column" }}>
+        {(["image", "video", "audio"] as const).map((type) => {
+          const items = mediaFiles.filter((f) => f.type === type);
+          if (items.length === 0) return null;
+          const meta = TYPE_META[type];
+          return (
+            <section key={type} aria-label={`${meta.label} ${items.length} 项`}>
+              <div
+                style={{
+                  position: "sticky",
+                  top: 0,
+                  zIndex: 1,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "10px 8px",
+                  background: "var(--ant-color-bg-layout)",
+                  color: token.colorTextSecondary,
+                  fontSize: 13,
+                  fontWeight: 500,
+                }}
+              >
+                <span style={{ color: token.colorPrimary }}>{meta.icon}</span>
+                {meta.label}
+                <span style={{ color: token.colorTextTertiary, fontSize: 12, fontWeight: 400 }}>
+                  {items.length}
+                </span>
+              </div>
+              {type === "audio" ? (
+                <div style={{ display: "flex", flexDirection: "column" }}>
+                  {items.map((item) => withMenu(item, <AudioItem {...cardProps(item)} />))}
+                </div>
+              ) : (
+                <div style={gridStyle(type, size)}>
+                  {items.map((item) =>
+                    withMenu(
+                      item,
+                      type === "image" ? (
+                        <ImageItem {...cardProps(item)} />
+                      ) : (
+                        <VideoItem {...cardProps(item)} />
+                      ),
+                    ),
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    );
   };
 
   // 渲染列表：名称/大小/修改时间三列，缩略图没加载出来的版式下反而看得清东西
   const renderList = () => {
-    const icon =
-      mediaType === "image" ? (
-        <PictureOutlined />
-      ) : mediaType === "video" ? (
-        <VideoCameraOutlined />
-      ) : (
-        <AudioOutlined />
-      );
     return (
-      <div style={{ padding: "8px 0" }} role="table" aria-label={`${mediaType} 列表`}>
+      <div style={{ padding: "8px 0" }} role="table" aria-label={`${mediaType === "all" ? "媒体" : mediaType} 列表`}>
         <div
           style={{
             ...listGridStyle(),
@@ -573,7 +629,7 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
           <div style={{ textAlign: "right" }}>大小</div>
           <div style={{ textAlign: "right" }}>修改时间</div>
         </div>
-        {mediaFiles.map((item) => withMenu(item, <ListRow {...cardProps(item)} icon={icon} />))}
+        {mediaFiles.map((item) => withMenu(item, <ListRow {...cardProps(item)} icon={TYPE_META[item.type].icon} />))}
       </div>
     );
   };
@@ -615,6 +671,14 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
   }
 
   if (mediaFiles.length === 0) {
+    const empty =
+      mediaType === "all"
+        ? "该目录下没有媒体文件"
+        : mediaType === "image"
+          ? "该目录下没有图片文件"
+          : mediaType === "video"
+            ? "该目录下没有视频文件"
+            : "该目录下没有音频文件";
     return (
       <div
         style={{
@@ -626,10 +690,12 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({
           color: token.colorTextTertiary,
         }}
       >
-        {mediaType === "image" && <PictureOutlined style={{ fontSize: 64, marginBottom: 16 }} />}
-        {mediaType === "video" && <VideoCameraOutlined style={{ fontSize: 64, marginBottom: 16 }} />}
-        {mediaType === "audio" && <AudioOutlined style={{ fontSize: 64, marginBottom: 16 }} />}
-        <div>该目录下没有{mediaType === "image" ? "图片" : mediaType === "video" ? "视频" : "音频"}文件</div>
+        {mediaType === "all" ? (
+          <PictureOutlined style={{ fontSize: 64, marginBottom: 16 }} />
+        ) : (
+          <span style={{ fontSize: 64, marginBottom: 16 }}>{TYPE_META[mediaType].icon}</span>
+        )}
+        <div>{empty}</div>
       </div>
     );
   }
