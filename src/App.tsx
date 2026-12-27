@@ -2741,9 +2741,23 @@ function AppShellInner() {
           不用回头改 ActivityBar。 */}
       {activeApp === "files" ? (
       <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-        {/* 多标签页（同时也是窗口的顶栏：右侧挂窗口级动作） */}
+        {/* 多标签页（同时也是窗口的顶栏：路径栏 + 窗口级动作全在这一条，
+            标签条中段与路径栏右侧原本各有一大块空白，两条并一条后互相吃掉） */}
         <TabsBar
           actions={tabActions}
+          trailing={
+            <Omnibar
+              currentPath={currentPath}
+              onNavigate={(path) => navigateTo(path)}
+              rootPath={rootPath}
+              onRootNavigate={(path) => { setRootPath(path); navigateTo(path, true); }}
+              onBack={goBack}
+              onForward={goForward}
+              onUp={goUp}
+              historyIndex={historyIndex}
+              history={history}
+            />
+          }
           onOpenNewTab={() => {
             const id = openTab(currentPath || homeDirSync());
             // 新 tab 默认显示当前路径
@@ -2753,18 +2767,6 @@ function AppShellInner() {
             }, 0);
           }}
           onSwitchTo={(path) => navigateTo(path)}
-        />
-        {/* 面包屑 + 路径输入 + 操作按钮 */}
-        <Omnibar
-          currentPath={currentPath}
-          onNavigate={(path) => navigateTo(path)}
-          rootPath={rootPath}
-          onRootNavigate={(path) => { setRootPath(path); navigateTo(path, true); }}
-          onBack={goBack}
-          onForward={goForward}
-          onUp={goUp}
-          historyIndex={historyIndex}
-          history={history}
         />
 
         {/* 操作工具栏 */}

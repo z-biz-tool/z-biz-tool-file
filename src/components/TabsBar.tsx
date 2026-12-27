@@ -17,6 +17,13 @@ interface Props {
    * 也和「标签条 = 当前窗口的操作带」这个心智对齐。
    */
   actions?: ReactNode;
+  /**
+   * 标签与动作区之间的弹性插槽（Omnibar 路径栏）。
+   *
+   * 标签通常只占左边一小截、右端动作只有几个图标，中间原本是大片空白，
+   * 路径栏又独占一整行 —— 两条并一条后空白被路径栏吃掉，窗口矮一行。
+   */
+  trailing?: ReactNode;
 }
 
 /** 把绝对路径压缩成 tab 标题：~/Downloads/foo */
@@ -37,7 +44,7 @@ function tabIcon(kind: string): React.ReactNode {
   return <FolderOpenOutlined style={{ fontSize: 12 }} />;
 }
 
-export default function TabsBar({ onOpenNewTab, onSwitchTo, actions }: Props) {
+export default function TabsBar({ onOpenNewTab, onSwitchTo, actions, trailing }: Props) {
   const hint = useShortcutHint();
   const tabs = useFileStore((s) => s.tabs);
   const activeTabId = useFileStore((s) => s.activeTabId);
@@ -166,7 +173,9 @@ export default function TabsBar({ onOpenNewTab, onSwitchTo, actions }: Props) {
               }
             }}
             items={items}
-            style={{ flex: 1, minHeight: 32 }}
+            // 有 trailing（路径栏）时标签区让位：按内容收缩、多了自己滚动，
+            // 不要 flex:1 把路径栏挤没
+            style={trailing ? { flex: "0 1 auto", minWidth: 140, maxWidth: "46%", minHeight: 32 } : { flex: 1, minHeight: 32 }}
             tabBarStyle={{ margin: 0, borderBottom: "none" }}
           />
           <Tooltip title={`新建标签页${hint("新建标签页")}`}>
@@ -182,6 +191,22 @@ export default function TabsBar({ onOpenNewTab, onSwitchTo, actions }: Props) {
             />
           </Tooltip>
         </>
+      )}
+      {/* 路径栏插槽：标签通常只占左边一小截，右侧大片空白正好放 Omnibar，
+          顶栏两条并一条 —— 标签多时标签区自己收缩滚动，路径栏保 minWidth */}
+      {trailing && (
+        <div
+          style={{
+            flex: "1 1 260px",
+            minWidth: 260,
+            maxWidth: 860,
+            margin: tabs.length > 0 ? "0 8px" : "0 auto",
+            display: "flex",
+            alignItems: "center",
+          }}
+        >
+          {trailing}
+        </div>
       )}
       {/* 右端动作区。左侧那条细线把「标签」和「窗口操作」分开，
           没有标签时线也没意义，一并省掉。 */}

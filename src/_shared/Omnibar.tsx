@@ -302,6 +302,9 @@ const barStyle: React.CSSProperties = {
   borderRadius: 12,
   border: "1px solid var(--ant-color-border-secondary)",
   transition: "border-color 0.15s",
+  // 现在嵌在标题栏的弹性插槽里，要吃满插槽宽度
+  width: "100%",
+  minWidth: 0,
 };
 
 export default Omnibar;
