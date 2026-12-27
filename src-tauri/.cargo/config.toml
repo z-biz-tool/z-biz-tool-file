@@ -1,0 +1,6 @@
+# 链接换 rust-lld：本仓最终产物很大，link.exe 的链接段又慢又吃内存
+# （16GB 机器的 OOM 高危时段正是链接期）。lld-link 兼容 MSVC 链接参数
+# （/NODEFAULTLIB 等原样生效），速度数倍、峰值内存更低。
+# 若某次构建链接失败，先删掉本文件回到 link.exe 再排查。
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
