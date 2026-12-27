@@ -2642,6 +2642,38 @@ function AppShellInner() {
           aria-label={mode === "dark" ? "切换到亮色" : "切换到暗色"}
         />
       </Tooltip>
+      {/* 路径的两个小动作从 Omnibar 右侧挪上标题栏：系统级动作归拢到一排，
+          Omnibar 只留导航与路径本身 */}
+      <Tooltip title="复制当前路径" placement="bottom">
+        <Button
+          type="text"
+          size="small"
+          icon={<CopyOutlined />}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(currentPath);
+              message.success("已复制当前路径");
+            } catch (err) {
+              message.error("复制失败: " + err);
+            }
+          }}
+          aria-label="复制当前路径"
+        />
+      </Tooltip>
+      <Tooltip title="在文件管理器中显示当前目录" placement="bottom">
+        <Button
+          type="text"
+          size="small"
+          icon={<FolderOpenOutlined />}
+          onClick={() => {
+            if (!currentPath) return;
+            invoke("reveal_in_finder", { path: currentPath }).catch((err) =>
+              message.error("打开文件管理器失败: " + err),
+            );
+          }}
+          aria-label="在文件管理器中显示当前目录"
+        />
+      </Tooltip>
     </>
   );
 

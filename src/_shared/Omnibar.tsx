@@ -21,16 +21,9 @@
  * （快速过滤，不落盘），两者的区别见快捷键面板。
  */
 import { useState, useRef, useEffect } from "react";
-import { Input, Tooltip, App as AntdApp } from "antd";
-import {
-  HomeOutlined,
-  ArrowLeftOutlined,
-  ArrowUpOutlined,
-  CopyOutlined,
-  FolderOpenOutlined,
-} from "@ant-design/icons";
+import { Input, Tooltip } from "antd";
+import { HomeOutlined, ArrowLeftOutlined, ArrowUpOutlined } from "@ant-design/icons";
 import type { FC } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { useShortcutHint } from "./ShortcutHints";
 
 interface OmnibarProps {
@@ -70,7 +63,6 @@ const Omnibar: FC<OmnibarProps> = ({
 }) => {
   // 键位由 App 的注册表推导：这里写死 "⌥+←" 在 Windows/Linux 上指的是不存在的键
   const hint = useShortcutHint();
-  const { message } = AntdApp.useApp();
   const [pathEditing, setPathEditing] = useState(false);
   const inputRef = useRef<any>(null);
 
@@ -107,22 +99,6 @@ const Omnibar: FC<OmnibarProps> = ({
   const cancelPathEditing = () => {
     setPathDraft(currentPath);
     setPathEditing(false);
-  };
-
-  const handleCopyCurrentPath = async () => {
-    try {
-      await navigator.clipboard.writeText(currentPath);
-      message.success("已复制当前路径");
-    } catch (err) {
-      message.error("复制失败: " + err);
-    }
-  };
-
-  const handleRevealCurrent = () => {
-    if (!currentPath) return;
-    invoke("reveal_in_finder", { path: currentPath }).catch((err) =>
-      message.error("打开 Finder 失败: " + err),
-    );
   };
 
   if (pathEditing) {
@@ -305,31 +281,6 @@ const Omnibar: FC<OmnibarProps> = ({
           }}
           style={{ flex: 1, minWidth: 24, height: 24, cursor: "text", borderRadius: 6 }}
         />
-      </div>
-
-      <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
-        <Tooltip title="复制当前路径" placement="bottom">
-          <button
-            aria-label="复制当前路径"
-            onClick={handleCopyCurrentPath}
-            style={{ ...iconBtnStyle, padding: "4px 6px" }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = "var(--ant-color-fill-tertiary)")}
-            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-          >
-            <CopyOutlined style={{ fontSize: 13 }} />
-          </button>
-        </Tooltip>
-        <Tooltip title="在 Finder 中显示当前目录" placement="bottom">
-          <button
-            aria-label="在 Finder 中显示当前目录"
-            onClick={handleRevealCurrent}
-            style={{ ...iconBtnStyle, padding: "4px 6px" }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = "var(--ant-color-fill-tertiary)")}
-            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-          >
-            <FolderOpenOutlined style={{ fontSize: 13 }} />
-          </button>
-        </Tooltip>
       </div>
     </div>
   );

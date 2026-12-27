@@ -58,25 +58,24 @@ describe("Omnibar 路径编辑的提交时机", () => {
   });
 });
 
-describe("Omnibar 路径栏的两颗捷径按钮", () => {
+describe("路径栏的两颗捷径按钮（2026-12-26 挪上标题栏 tabActions）", () => {
+  const APP = readFileSync(`${ROOT}/src/App.tsx`, "utf8");
+
   it("必须出现「复制当前路径」按钮", () => {
-    expect(OMNI).toMatch(/aria-label="复制当前路径"/);
-    expect(OMNI).toMatch(/handleCopyCurrentPath/);
-    expect(OMNI).toMatch(/navigator\.clipboard\.writeText\(currentPath\)/);
+    // 从 Omnibar 挪到 App.tsx 的 tabActions（标题栏右端动作区）后，
+    // 这两条门禁跟着搬家：Omnibar 只留导航与路径本身
+    expect(APP).toMatch(/aria-label="复制当前路径"/);
+    expect(APP).toMatch(/navigator\.clipboard\.writeText\(currentPath\)/);
+    expect(APP).toMatch(/已复制当前路径/);
   });
 
-  it("必须出现「在 Finder 中显示当前目录」按钮", () => {
-    expect(OMNI).toMatch(/aria-label="在 Finder 中显示当前目录"/);
-    expect(OMNI).toMatch(/handleRevealCurrent/);
-    expect(OMNI).toMatch(/reveal_in_finder/);
+  it("必须出现「在文件管理器中显示当前目录」按钮", () => {
+    expect(APP).toMatch(/aria-label="在文件管理器中显示当前目录"/);
+    expect(APP).toMatch(/reveal_in_finder/);
   });
 
-  it("两条捷径的消息必须走 App context（不能用全局 message.error）", () => {
-    const fn1 = OMNI.match(/const handleCopyCurrentPath\s*=[\s\S]*?\}\s*catch[\s\S]*?\}\s*;/);
-    expect(fn1, "找不到 handleCopyCurrentPath").not.toBeNull();
-    expect(fn1![0]).toMatch(/message\.success\("已复制当前路径"\)/);
-    const fn2 = OMNI.match(/const handleRevealCurrent\s*=[\s\S]*?\}\s*;/);
-    expect(fn2, "找不到 handleRevealCurrent").not.toBeNull();
-    expect(fn2![0]).toMatch(/message\.error\("打开 Finder 失败/);
+  it("Omnibar 里不再有这两颗按钮（避免同一动作两处入口漂移）", () => {
+    expect(OMNI).not.toMatch(/复制当前路径/);
+    expect(OMNI).not.toMatch(/reveal_in_finder/);
   });
 });
