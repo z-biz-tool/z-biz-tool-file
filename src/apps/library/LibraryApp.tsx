@@ -87,6 +87,35 @@ export default function LibraryApp() {
     localStorage.setItem("zbt-library-reader-w", String(Math.round(readerWidth)));
   }, [facetWidth, readerWidth]);
 
+  // 持久化的栏宽是大屏上拖出来的；窗口变小后若不收敛，中间书目区会被挤成
+  // 一条竖缝（工具条逐项换行竖着摞成小屏错位）。盯住容器实际宽度，把两栏
+  // 钳回「中间至少 360px」的约束内。
+  const widthsRef = useRef({ facetWidth, readerWidth, facetOpen, readerOpen });
+  widthsRef.current = { facetWidth, readerWidth, facetOpen, readerOpen };
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const reclamp = (): void => {
+      const box = el.clientWidth;
+      if (!box || box <= 0) return;
+      const { facetWidth: fw, readerWidth: rw, facetOpen: fo, readerOpen: rOpen } = widthsRef.current;
+      const readerTake = rOpen ? rw : 0;
+      const facetMax = Math.min(420, Math.max(160, box - readerTake - 360));
+      setFacetWidth((w) => Math.min(w, facetMax));
+      if (rOpen && rw > 0) {
+        const readerMax = Math.min(
+          Math.round(box * 0.72),
+          Math.max(320, box - (fo ? Math.min(fw, facetMax) : 0) - 360),
+        );
+        setReaderWidth((w) => Math.min(w, readerMax));
+      }
+    };
+    reclamp();
+    const ro = new ResizeObserver(reclamp);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   // 拖动分栏：中间书目区永远保底 360px，右栏最宽 72% 视窗、左栏最宽 420px
   const startPaneDrag = (e: ReactMouseEvent, side: "facet" | "reader"): void => {
     e.preventDefault();
@@ -483,7 +512,7 @@ export default function LibraryApp() {
       )}
 
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-        {/* 工具条 */}
+        {/* 工具条。不折行：小窗里折行会让控件竖着摞成一列，宁可横向滚动 */}
         <div
           style={{
             display: "flex",
@@ -492,13 +521,15 @@ export default function LibraryApp() {
             padding: "6px 12px",
             borderBottom: `1px solid ${token.colorBorderSecondary}`,
             flexShrink: 0,
-            flexWrap: "wrap",
+            flexWrap: "nowrap",
+            overflowX: "auto",
+            overflowY: "hidden",
           }}
         >
-          <Text strong style={{ fontSize: 13 }}>
+          <Text strong style={{ fontSize: 13, whiteSpace: "nowrap" }}>
             {viewTitle(view, collections)}
           </Text>
-          <Text type="secondary" style={{ fontSize: 12 }}>
+          <Text type="secondary" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
             {entries.length} 本
           </Text>
 
@@ -522,7 +553,7 @@ export default function LibraryApp() {
             placeholder="搜书名 / 作者 / 标签 / 系列"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{ width: 220 }}
+            style={{ width: 220, minWidth: 120, flexShrink: 1 }}
           />
           <Select
             size="small"
