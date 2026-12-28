@@ -50,9 +50,15 @@ describe("设置界面与左下角账户区", () => {
     expect(footer).toContain("<AccountDock");
     expect(app).toContain('{activeApp === "files" && (');
     expect(app).toContain("initialTab={settingsTab}");
-    expect(dock).toContain("本地模式 · 未登录");
-    expect(dock).toContain("AI 服务设置");
-    expect(dock).toContain("variant === \"sidebar\"");
+    // 2026-12-28：左下角只剩设置小齿轮，原账户卡片内容整块搬进设置页
+    const settings = read("src/components/SettingsPage.tsx");
+    expect(dock).toContain('aria-label="设置"');
+    expect(dock).not.toContain("account-dock-card");
+    expect(settings).toContain("本机工作区");
+    expect(settings).toContain("本地模式 · 未登录");
+    expect(settings).toContain("AI 服务设置");
+    expect(settings).toContain("密钥只保存在本机系统密钥库，不会上传");
+    expect(settings).toContain('title: "外观"');
     expect(db).not.toContain('aria-label="打开 AI 服务设置"');
     expect(db).not.toContain("<SettingOutlined />");
   });

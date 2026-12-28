@@ -2766,15 +2766,7 @@ function AppShellInner() {
               {activeApp === "files" && (
                 <ActivityBarMore label="更多工具" onClick={() => setQuickActionsOpen(true)} />
               )}
-              <AccountDock
-                aiStatus={aiStatus}
-                connectionLabel={activeApp === "db" ? connectionLabel : undefined}
-                themeLabel={mode === "dark" ? "深色" : "亮色"}
-                onOpenAiSettings={() => openSettings("llm")}
-                onOpenGeneralSettings={() => openSettings("llm")}
-                onToggleTheme={toggleTheme}
-                onAbout={() => openSettings("about")}
-              />
+              <AccountDock onOpenSettings={() => openSettings("llm")} />
             </>
           }
         />
@@ -2800,7 +2792,11 @@ function AppShellInner() {
             </div>
           }
         >
-          <SettingsPage initialTab={settingsTab} />
+          <SettingsPage
+            initialTab={settingsTab}
+            aiStatus={aiStatus}
+            connectionLabel={connectionLabel}
+          />
         </Suspense>
       ) : activeApp === "files" ? (
       <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
