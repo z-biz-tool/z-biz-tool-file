@@ -141,7 +141,10 @@ export default function TabsBar({ onOpenNewTab, onSwitchTo, actions, trailing, w
 
   return (
     <div
-      data-tauri-drag-region
+      // Tauri 2.12+ 裸属性只认"直接点在元素本身"：子元素上一概不触发拖拽，
+      // 顶栏只剩右端空条能拖。deep 才让子树内非交互元素（空白、标签文字）
+      // 都可拖，button/input/role=tab 等仍由 drag.js 自动排除。
+      data-tauri-drag-region="deep"
       style={{
         display: "flex",
         alignItems: "center",
@@ -197,15 +200,14 @@ export default function TabsBar({ onOpenNewTab, onSwitchTo, actions, trailing, w
       )}
       {/* 路径栏插槽：标签通常只占左边一小截，右侧大片空白正好放 Omnibar，
           顶栏两条并一条 —— 标签多时标签区自己收缩滚动，路径栏保 minWidth。
-          空隙同样要能拖窗口，所以插槽容器本身也是拖拽区 */}
+          拖拽由外层 deep 覆盖；插槽本身不再写 drag-region */}
       {trailing && (
         <div
-          data-tauri-drag-region
           style={{
             flex: "1 1 260px",
             minWidth: 260,
             maxWidth: 860,
-            margin: tabs.length > 0 ? "0 8px" : "0 auto",
+            margin: "0 8px",
             display: "flex",
             alignItems: "center",
             alignSelf: "stretch",
@@ -222,7 +224,9 @@ export default function TabsBar({ onOpenNewTab, onSwitchTo, actions, trailing, w
             display: "flex",
             alignItems: "center",
             gap: 2,
-            marginLeft: tabs.length > 0 && !trailing ? 4 : 0,
+            // 路径栏有 maxWidth 上限，窄窗之外剩下的空间全由这个 auto 吃掉：
+            // 动作区与窗口三键贴窗口最右，而不是挂在路径栏后面停在半空。
+            marginLeft: trailing ? "auto" : tabs.length > 0 ? 4 : "auto",
             paddingLeft: tabs.length > 0 ? 8 : 0,
             paddingRight: 4,
             borderLeft: tabs.length > 0 && !trailing ? "1px solid var(--ant-color-border-secondary)" : "none",

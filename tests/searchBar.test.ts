@@ -99,8 +99,9 @@ describe("SearchBar 请求隔离与失败态", () => {
       if (outcome === "success") old.resolve(contentResult("old"));
       else old.reject("old failure");
     });
-    expect(screen.getByRole("listitem").textContent).toContain("new.txt");
-    expect(screen.getByRole("listitem").textContent).not.toContain("old.txt");
+    const item = screen.getByRole("button", { name: /打开 new\.txt/ });
+    expect(item.textContent).toContain("new.txt");
+    expect(screen.queryByText(/old\.txt/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

@@ -25,7 +25,7 @@ vi.mock("../src/components/DualPanelView", () => ({ default: () => null }));
 vi.mock("../src/components/BuiltInTerminal", () => ({ default: () => null }));
 vi.mock("../src/components/DropStack", () => ({ default: () => null }));
 vi.mock("../src/components/WorkspaceManager", () => ({ default: () => null }));
-vi.mock("../src/components/TabsBar", () => ({ default: () => null }));
+vi.mock("../src/components/TabsBar", () => ({ default: (props: { trailing?: ReactNode }) => createElement("div", {}, props.trailing ?? null) }));
 vi.mock("../src/components/GitStatus", () => ({ default: () => null }));
 vi.mock("../src/components/FileTagsPanel", () => ({ default: () => null }));
 vi.mock("../src/components/ArchiveJobPanel", () => ({ default: () => null }));
