@@ -473,6 +473,9 @@ function AppShellInner() {
   const [batchImageOpen, setBatchImageOpen] = useState(false);
   const [batchImageFiles, setBatchImageFiles] = useState<{ path: string; name: string }[]>([]);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
+  // 内置终端：贴在文件管理主区底部的抽屉（非嵌入式）。
+  // 2026-12-28 从活动栏侧边面板迁回底部 —— 用户要求终端在底部出现，不要占侧边。
+  const [terminalVisible, setTerminalVisible] = useState(false);
 
   // 账户区那颗状态点读的是后端判据；任一设置入口保存后广播一次，立刻重读。
   useEffect(() => {
@@ -2243,6 +2246,7 @@ function AppShellInner() {
     trash: trashOpen,
     sftp: sftpOpen,
     storage: storageOpen,
+    terminal: terminalVisible,
     // 预览区是常驻侧栏，和 terminal 同一类「最下面那层」：
 // 上面还开着任何弹窗时，Esc 不该顺手把它收掉
     preview: previewVisible,
@@ -2403,6 +2407,7 @@ function AppShellInner() {
         trash: () => setTrashOpen(false),
         sftp: () => setSftpOpen(false),
         storage: () => setStorageOpen(false),
+        terminal: () => setTerminalVisible(false),
         preview: () => setPreviewVisible(false),
       };
       close[top]?.();
@@ -2439,7 +2444,7 @@ function AppShellInner() {
     handleCompress, handleExtractToSibling, selectedArchives, message,
     // ← → 现在按视图条件注册，漏了 viewMode 就会永远停在首帧那个视图上
     viewMode, moveSelection,
-    newFileTemplateOpen, shortcutHelpOpen,
+    newFileTemplateOpen, terminalVisible, shortcutHelpOpen,
   ]);
   // 只在「文件管理」板块内生效：终端板块自己也注册了一套全局快捷键（分屏、搜索、
   // 命令面板…），两套同时在 window 上监听会让 ⌘F / ⌘K 这类键一次触发两个动作。
@@ -2518,12 +2523,6 @@ function AppShellInner() {
       group: "browse",
     },
     {
-      key: "terminal",
-      label: "终端",
-      icon: <CodeOutlined />,
-      group: "tools",
-    },
-    {
       key: "tools",
       label: "工具箱",
       icon: <ToolOutlined />,
@@ -2574,20 +2573,6 @@ function AppShellInner() {
         return (
           <SidebarPanel title="暂存栈" icon={<InboxOutlined />} onClose={() => setRailActive("")}>
             <DropStack currentPath={currentPath} onRefresh={() => loadDirectory(currentPath)} />
-          </SidebarPanel>
-        );
-      case "terminal":
-        return (
-          <SidebarPanel title="终端" icon={<CodeOutlined />} onClose={() => setRailActive("")}>
-            <div style={{ height: "100%", minHeight: 0 }}>
-              <BuiltInTerminal
-                currentPath={currentPath}
-                onPathChange={(path) => navigateTo(path)}
-                visible
-                embedded
-                onClose={() => setRailActive("")}
-              />
-            </div>
           </SidebarPanel>
         );
       default:
@@ -3085,10 +3070,8 @@ function AppShellInner() {
             <Button
               size="small"
               icon={<CodeOutlined />}
-              // 终端搬进活动栏面板后，这里不再是"开/关底部抽屉"，
-              // 而是"跳到活动栏的终端面板"——两处入口指向同一个面板。
-              onClick={() => setRailActive((v) => (v === "terminal" ? "" : "terminal"))}
-              type={railActive === "terminal" ? "primary" : "text"}
+              onClick={() => setTerminalVisible((v) => !v)}
+              type={terminalVisible ? "primary" : "text"}
               aria-label="切换内置终端"
             />
           </Tooltip>
@@ -3309,6 +3292,13 @@ function AppShellInner() {
               主区右边会多出一条空地，而按钮本身又只在这个空地才出现。 */}
         </div>
         )}
+        {/* 内置终端：贴底部抽屉，自带标题栏与拖拽手柄（非 embedded 模式） */}
+        <BuiltInTerminal
+          currentPath={currentPath}
+          onPathChange={(path) => navigateTo(path)}
+          visible={terminalVisible}
+          onClose={() => setTerminalVisible(false)}
+        />
       </div>
       ) : activeApp === "terminal" ? (
         // 终端板块：整块替换主区。它自带侧栏与顶栏工具条，不共用文件管理那套
