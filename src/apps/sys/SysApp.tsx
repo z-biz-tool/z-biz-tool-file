@@ -1362,7 +1362,16 @@ export default function SysApp() {
         </Header>
         )}
 
-        <Content style={{ padding: miniMode ? 0 : 16, overflow: miniMode ? "hidden" : "auto" }}>
+        <Content
+          style={{
+            padding: miniMode ? 0 : 16,
+            overflow: miniMode ? "hidden" : "auto",
+            // 让下面的「左树 + 右面板」这一行撑满到底：Content 不是 flex 容器时
+            // 子元素 flex:1 不生效，两张卡片只按内容高度收尾、下面空出一大截
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
           {miniMode ? (
             <ErrorBoundary label="迷你模式">
             <MiniMenuBar
@@ -1390,7 +1399,7 @@ export default function SysApp() {
           )}
           {/* 左树 + 右面板：一排大 Tab 换成树形目录，内容随选中项换 ——
               页面会越来越多，横排 Tab 既挤又没有层次 */}
-          <div style={{ display: "flex", gap: 12, flex: 1, minHeight: 0, alignItems: "stretch" }}>
+          <div style={{ display: "flex", gap: 12, flex: 1, minHeight: 0, alignItems: "stretch", minWidth: 0 }}>
             <nav
               aria-label="系统板块目录"
               style={{
