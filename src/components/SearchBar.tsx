@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Input, Segmented, List, Typography, theme, Button } from "antd";
 import { SearchOutlined, FolderOutlined, FileOutlined, BuildOutlined } from "@ant-design/icons";
 import type { ReactNode } from "react";
@@ -57,10 +57,13 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
   const [indexStats, setIndexStats] = useState<IndexStats | null>(null);
   const [isIndexing, setIsIndexing] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestRef = useRef(0);
 
   const { setSelectedFile, setCurrentPath, indexEpoch } = useFileStore();
 
   const doSearch = async (searchQuery: string, searchMode: "filename" | "content") => {
+    const request = ++requestRef.current;
+    const isCurrent = () => request === requestRef.current;
     if (!searchQuery.trim() || !rootPath) {
       setResults([]);
       setHasSearched(false);
@@ -69,14 +72,16 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
     }
 
     setLoading(true);
-    setHasSearched(true);
     setSearchError(null);
+    setResults([]);
+    setHasSearched(true);
 
     try {
       let res: SearchResultItem[];
       if (searchMode === "filename") {
         // 优先使用索引加速
         const indexResults = await searchFiles(searchQuery, 200);
+        if (!isCurrent()) return;
         if (indexResults.length > 0) {
           res = indexResults.map((item) => ({
             name: item.name,
@@ -104,15 +109,16 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
           matched_line: item.snippet,
         }));
       }
-      setResults(res);
+      if (isCurrent()) setResults(res);
     } catch (err) {
+      if (!isCurrent()) return;
       // 原来这里只 console + setResults([]) —— IPC 挂了也会渲染成「未找到匹配文件」，
       // 等于把「搜索失败」说成「没有结果」，用户会以为文件真的不存在（契约四.3 / 六.1）。
       console.error("搜索失败:", err);
       setResults([]);
       setSearchError(errorText(err));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 
@@ -131,14 +137,16 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
     // 面板上那个「索引已就绪 N 个文件」会一直停在旧数字，比没修还容易误导
   }, [indexEpoch]);
 
-  // 防抖搜索
-  useEffect(() => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-    }
-    if (query.trim()) {
+  // 输入/范围变化时立即失效，不能等下一次防抖请求才丢弃旧结果。
+  useLayoutEffect(() => {
+    requestRef.current++;
+    setResults([]);
+    setSearchError(null);
+    setLoading(false);
+    setHasSearched(false);
+    if (query.trim() && rootPath) {
       timerRef.current = setTimeout(() => {
-        doSearch(query, mode);
+        void doSearch(query, mode);
       }, 500);
     } else {
       setResults([]);
@@ -146,6 +154,7 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
       setSearchError(null);
     }
     return () => {
+      requestRef.current++;
       if (timerRef.current) clearTimeout(timerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -190,7 +199,10 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
         <Input
           placeholder="全盘搜索文件名或内容..."
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            requestRef.current++;
+            setQuery(e.target.value);
+          }}
           prefix={<SearchOutlined style={{ color: "var(--ant-color-primary)", fontSize: 16 }} />}
           allowClear
           // 原来这里手写了一套 rgba(22,119,255,·) 的蓝底 + 蓝边 + 蓝阴影，
@@ -204,7 +216,10 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
             { label: "内容", value: "content" },
           ]}
           value={mode}
-          onChange={(v) => setMode(v as "filename" | "content")}
+          onChange={(v) => {
+            requestRef.current++;
+            setMode(v as "filename" | "content");
+          }}
           size="small"
         />
       </div>
@@ -254,10 +269,12 @@ export default function SearchBar({ rootPath }: SearchBarProps) {
 
       {/* 搜索失败 ≠ 没有结果：给原因 + 重试，绝不能渲染成「未找到匹配文件」 */}
       {!loading && searchError && (
-        <ErrorState
-          message={`搜索「${trimmedQuery}」失败：${searchError}`}
-          onRetry={() => void doSearch(query, mode)}
-        />
+        <div role="alert">
+          <ErrorState
+            message={`搜索「${trimmedQuery}」失败：${searchError}`}
+            onRetry={() => void doSearch(query, mode)}
+          />
+        </div>
       )}
 
       {!loading && !searchError && hasSearched && results.length === 0 && (
