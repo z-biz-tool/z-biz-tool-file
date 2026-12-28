@@ -1246,25 +1246,25 @@ export default function SysApp() {
           className="zm-header"
           style={{
             background: cardBgGradient,
-            padding: "8px 24px",
+            padding: "4px 20px",
             height: "auto",
-            minHeight: 64,
+            minHeight: 48,
             borderBottom: "1px solid var(--ant-color-border-secondary)",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
             flexWrap: "wrap",
-            rowGap: 8,
-            columnGap: 16,
+            rowGap: 6,
+            columnGap: 12,
           }}
         >
-          <Space className="zm-brand" style={{ flexShrink: 0 }}>
-            <DashboardOutlined style={{ fontSize: 24, ...gradientText }} />
-            <Title level={4} style={{ margin: 0, whiteSpace: "nowrap", ...gradientText }}>
+          <Space className="zm-brand" size={6} style={{ flexShrink: 0 }}>
+            <DashboardOutlined style={{ fontSize: 20, ...gradientText }} />
+            <Title level={5} style={{ margin: 0, whiteSpace: "nowrap", ...gradientText }}>
               系统监控仪表盘
             </Title>
           </Space>
-          <Space className="zm-actions" size="middle" wrap style={{ marginInlineStart: "auto" }}>
+          <Space className="zm-actions" size="small" wrap style={{ marginInlineStart: "auto" }}>
             <Select
               value={language}
               onChange={setLanguage}
@@ -1300,6 +1300,7 @@ export default function SysApp() {
             >
               <Badge count={alerts.events.length} size="small" offset={[-2, 2]}>
                 <Button
+                  size="small"
                   icon={<BellOutlined />}
                   style={{ borderRadius: 6 }}
                   aria-label="告警阈值"
@@ -1315,6 +1316,7 @@ export default function SysApp() {
             </Tooltip>
             <Tooltip title="只显示关键指标（快捷键 M）。迷你模式不新增采集通路，也不动原生窗口尺寸。">
               <Button
+                size="small"
                 icon={<CompressOutlined />}
                 style={{ borderRadius: 6 }}
                 aria-label="迷你模式"
@@ -1331,6 +1333,7 @@ export default function SysApp() {
               }
             >
               <Button
+                size="small"
                 icon={paused ? <PlayCircleOutlined /> : <PauseCircleOutlined />}
                 style={{ borderRadius: 6 }}
                 aria-label={paused ? "恢复采集" : "暂停采集"}
@@ -1340,7 +1343,7 @@ export default function SysApp() {
               </Button>
             </Tooltip>
             <Tooltip title={HOTKEY_HELP}>
-              <Button icon={<ThunderboltOutlined />} style={{ borderRadius: 6 }} aria-label="快捷键" />
+              <Button size="small" icon={<ThunderboltOutlined />} style={{ borderRadius: 6 }} aria-label="快捷键" />
             </Tooltip>
             <Select
               size="small"
@@ -1354,7 +1357,7 @@ export default function SysApp() {
               description="只会执行用户态命令，失败时会给出手动命令"
               onConfirm={flushDns}
             >
-              <Button icon={<SyncOutlined />} style={{ borderRadius: 6 }} aria-label="刷新 DNS">
+              <Button size="small" icon={<SyncOutlined />} style={{ borderRadius: 6 }} aria-label="刷新 DNS">
                 <span className="zm-action-label">刷新 DNS</span>
               </Button>
             </Popconfirm>
