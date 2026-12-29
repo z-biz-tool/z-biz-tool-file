@@ -61,6 +61,7 @@ import {
   BulbFilled,
   ShareAltOutlined,
   RobotOutlined,
+  ApiOutlined,
   HistoryOutlined,
 } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
@@ -267,6 +268,10 @@ const RAIL_APPS: ActivityBarApp[] = [
   // 排在最后 —— 它是「主动去生成内容」的工具型板块，与思维导图/工作台一类；
   // 本体的 23 个 IPC 命令在后端 aigen_app 模块，前端在 src/apps/aigen。
   { key: "aigen", label: "AI 内容工厂", icon: <RobotOutlined /> },
+  // API 调试板块：2026-12-29 新建（Postman 式工作台，真请求走后端 api_http）。
+  // 排在数据库之后 —— 同为「连出去干活」的工具台：db 连数据源、api 连 HTTP 端点。
+  // 双击压缩包/集合树等外壳集成与它无关，它的入口只有这一个图标。
+  { key: "api", label: "API 调试", icon: <ApiOutlined /> },
 ];
 
 /**
@@ -331,6 +336,12 @@ const KnowledgeApp = lazy(() => import("./apps/knowledge/KnowledgeApp"));
 // AI 内容工厂按需加载（7 个 store + 10 个面板/抽屉 + SSE 客户端，静态 import
 // 会撑大文件管理首屏；本地协议下切过去的 chunk 下载几十毫秒）。
 const AigenApp = lazy(() => import("./apps/aigen/App"));
+
+/**
+ * API 调试板块按需加载（2026-12-29）：Postman 式工作台，
+ * 请求走后端 api_http 的 reqwest（WebView fetch 有 CORS）。
+ */
+const ApiApp = lazy(() => import("./apps/api/ApiApp"));
 
 /**
  * 「点开才用」的功能组件 —— 一律走 lazyModal。
@@ -968,7 +979,8 @@ function AppShellInner() {
   // 外壳右键菜单请求（NSIS 注册表条目经命令行 --zbt-browse/--zbt-media 等
   // 旗标带进来）：browse = 主窗口直接定位到那个文件夹；media = 切到媒体库并
   // 收卡进入；extract-here/extract-sub = 打开压缩包浏览器并自动解压（右键
-  // 「解压到当前文件夹/同名文件夹」）；compress-zip = 压缩对话框预填来源。
+  // 「解压到当前文件夹/同名文件夹」）；open-archive = 双击压缩包/文件关联带
+  // 进来的裸路径，只浏览不自动解压；compress-zip = 压缩对话框预填来源。
   // 与看图器同一套「挂载即 take + 事件驱动」的两段式。
   const handleShellRequest = useCallback((r: { action: string; path: string }) => {
     if (r.action === "browse") {
@@ -983,6 +995,11 @@ function AppShellInner() {
     } else if (r.action === "extract-here" || r.action === "extract-sub") {
       setArchiveExplorerPath(r.path);
       setArchiveAutoExtract(r.action === "extract-here" ? "here" : "subdir");
+      setArchiveExplorerOpen(true);
+    } else if (r.action === "open-archive") {
+      // 双击压缩包 / 「用 z-biz-tool 打开」：只浏览，不自动解压
+      setArchiveExplorerPath(r.path);
+      setArchiveAutoExtract(null);
       setArchiveExplorerOpen(true);
     }
   }, []);
@@ -3451,6 +3468,14 @@ function AppShellInner() {
           fallback={<LoadingState tip="正在加载 AI 内容工厂…" />}
         >
           <AigenApp />
+        </Suspense>
+      ) : activeApp === "api" ? (
+        // API 调试板块：2026-12-29 新建。左侧集合树 + 右侧请求编辑器/响应查看器，
+        // 数据落 localStorage（apiStore），真请求走后端 api_http 的 reqwest。
+        <Suspense
+          fallback={<LoadingState tip="正在加载 API 调试…" />}
+        >
+          <ApiApp />
         </Suspense>
       ) : (
         // 兜底分支：只有"注册了应用但主区还没接"才会走到这里。

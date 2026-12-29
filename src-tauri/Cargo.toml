@@ -123,7 +123,8 @@ tauri-plugin-notification = "2.4.0"
 # reqwest: 本地 agent-proxy 的 HTTP/SSE 转发。serde/serde_json/uuid/chrono 上面已有。
 rusqlite = { version = "0.31", features = ["bundled"] }
 # multipart：kb 板块的 MinerU 同步解析要走 multipart/form-data 上传（/file_parse）
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "multipart", "stream"] }
+# cookies/gzip：API 调试板块（api_http）——会话 Cookie 记账 + 服务端压缩应答自动解压
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "multipart", "stream", "cookies", "gzip"] }
 # kb 板块的本地 OCR（图片/扫描件）：PP-OCRv6 管线，CPU 推理。
 # auto-download：模型（det+rec，约 20MB）首次使用时从 ModelScope 拉到 ~/.oar 并做
 # SHA-256 校验，之后完全离线。

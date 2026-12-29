@@ -37,6 +37,7 @@ mod indexer;
 mod library;
 mod llm_config;
 mod ocr;
+mod api_http;
 mod office;
 mod operation;
 mod path_guard;
@@ -239,6 +240,7 @@ pub fn run() {
                 })
                 .build(),
         )
+        .manage(api_http::HttpState::default())
         .manage(clipboard_history::HistoryState::default())
         .manage(shell_menu::Pending::default())
         .manage(viewer_openfile::Pending::default())
@@ -369,6 +371,8 @@ pub fn run() {
             screenshot_app::screenshot_crop,
             screenshot_app::screenshot_save,
             screenshot_app::screenshot_commit,
+            api_http::api_request_send,
+            api_http::api_response_save,
             screenshot_app::screenshot_pin,
             screenshot_app::screenshot_pin_take,
             screenshot_app::screenshot_upload,

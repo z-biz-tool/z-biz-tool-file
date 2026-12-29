@@ -113,3 +113,10 @@ body {
   max-height: 400px;
   overflow: auto;
 }
+
+/* API 调试板块（ResponseViewer 的 JSON 高亮） */
+.zbt-api-json .tok-key { color: #2f88ff; }
+.zbt-api-json .tok-str { color: #33d17a; }
+.zbt-api-json .tok-num { color: #ff9f1a; }
+.zbt-api-json .tok-bool { color: #b37feb; }
+.zbt-api-json .tok-null { color: #8c8c8c; }
