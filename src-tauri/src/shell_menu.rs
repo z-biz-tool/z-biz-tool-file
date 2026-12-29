@@ -62,6 +62,7 @@ impl Pending {
 /// 解析旗标参数对：`--zbt-browse <dir>` / `--zbt-media <dir>` /
 /// `--zbt-extract-here <archive>` / `--zbt-extract-sub <archive>` / `--zbt-zip <dir>`。
 /// 旗标后面没有路径（用户手敲漏参数）就丢弃旗标，不产出悬空请求。
+/// 裸路径若是压缩包扩展名（文件关联/「用 z-biz-tool 打开」带进来）→ open-archive。
 fn parse_args(args: &[String]) -> Vec<ShellRequest> {
     let mut out = Vec::new();
     let mut iter = args.iter();
@@ -72,7 +73,17 @@ fn parse_args(args: &[String]) -> Vec<ShellRequest> {
             "--zbt-extract-here" => "extract-here",
             "--zbt-extract-sub" => "extract-sub",
             "--zbt-zip" => "compress-zip",
-            _ => continue,
+            _ => {
+                // 裸路径：压缩包扩展名 → 打开归档浏览器（浏览，不自动解压）。
+                // 图片扩展名不在这里抢——那是 viewer_openfile 队列的活。
+                if !arg.starts_with('-') && is_archive_path(arg) {
+                    out.push(ShellRequest {
+                        action: "open-archive".to_string(),
+                        path: arg.trim_matches('"').trim().to_string(),
+                    });
+                }
+                continue;
+            }
         };
         let Some(path) = iter.next() else {
             continue;
@@ -87,6 +98,16 @@ fn parse_args(args: &[String]) -> Vec<ShellRequest> {
         });
     }
     out
+}
+
+/// 压缩包扩展名判定：与 installer-hooks.nsh 挂右键/关联的扩展名清单一致。
+fn is_archive_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [
+        ".zip", ".7z", ".rar", ".tar", ".tgz", ".gz", ".bz2", ".xz", ".zst", ".cab",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
 }
 
 /// 冷启动入口：setup 里调用，把命令行旗标收进队列。
@@ -143,6 +164,25 @@ mod tests {
         assert_eq!(parsed[3].path, "F:\\照片.tar.gz");
         assert_eq!(parsed[4].action, "compress-zip");
         assert_eq!(parsed[4].path, "D:\\项目");
+    }
+
+    #[test]
+    fn bare_archive_path_routes_to_open_archive() {
+        let parsed = parse_args(&s(&["D:\\打包\\资料.7z", "C:\\其他\\相册.rar"]));
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].action, "open-archive");
+        assert_eq!(parsed[0].path, "D:\\打包\\资料.7z");
+        assert_eq!(parsed[1].action, "open-archive");
+        // 旗标消费掉的路径不会再当裸路径重复入队
+        let paired = parse_args(&s(&["--zbt-extract-here", "F:\\备份.zip"]));
+        assert_eq!(paired.len(), 1);
+        assert_eq!(paired[0].action, "extract-here");
+        // 图片路径不属于压缩包，不产出请求（看图器队列的活）
+        assert!(parse_args(&s(&["C:\\a.jpg", "C:\\b.png"])).is_empty());
+        // 大小写不敏感
+        let upper = parse_args(&s(&["D:\\X.ZIP"]));
+        assert_eq!(upper.len(), 1);
+        assert_eq!(upper[0].action, "open-archive");
     }
 
     #[test]

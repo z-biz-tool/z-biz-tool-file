@@ -72,10 +72,38 @@
   WriteRegStr HKCU "Software\Classes\zbt-extract-sub" "" "解压到同名文件夹"
   WriteRegStr HKCU "Software\Classes\zbt-extract-sub\shell\open\command" "" '"$INSTDIR\z-biz-tool-file.exe" "--zbt-extract-sub" "%1"'
   !insertmacro ZBT_ARCH_MENUS
-  ; 文件夹压缩：ArchiveCreateDialog 预填来源，格式/密码等仍由用户确认
-  WriteRegStr HKCU "Software\Classes\Directory\shell\zbt-zip" "" "用 z-biz-tool 压缩为 ZIP"
+  ; 文件夹压缩：打开压缩对话框（zip/7z/分卷/密码都在对话框里选）
+  WriteRegStr HKCU "Software\Classes\Directory\shell\zbt-zip" "" "用 z-biz-tool 压缩"
   WriteRegStr HKCU "Software\Classes\Directory\shell\zbt-zip" "Icon" '"$INSTDIR\z-biz-tool-file.exe",0'
   WriteRegStr HKCU "Software\Classes\Directory\shell\zbt-zip\command" "" '"$INSTDIR\z-biz-tool-file.exe" "--zbt-zip" "%1"'
+
+  ; ── 压缩包文件关联（HKCU，免管理员）──
+  ; 双击压缩包落回 z-biz-tool：裸路径经 shell_menu 的 open-archive 打开
+  ; 归档浏览器。只写 Classes 默认值，不动 UserChoice——若之前手动选过
+  ; 7-Zip，卸载后 Windows 会弹一次「打开方式」，选 z-biz-tool 并勾选
+  ; 「始终」即可接管。
+  WriteRegStr HKCU "Software\Classes\zbt-archive" "" "z-biz-tool 压缩包"
+  WriteRegStr HKCU "Software\Classes\zbt-archive\DefaultIcon" "" '"$INSTDIR\z-biz-tool-file.exe",0'
+  WriteRegStr HKCU "Software\Classes\zbt-archive\shell\open\command" "" '"$INSTDIR\z-biz-tool-file.exe" "%1"'
+  !insertmacro ZBT_ASSOC_EXT
+!macroend
+
+; 压缩包文件关联：扩展名清单与 archive 模块的探测范围一致
+!macro ZBT_ASSOC_EXT
+  !insertmacro ZBT_ASSOC_ONE "zip"
+  !insertmacro ZBT_ASSOC_ONE "7z"
+  !insertmacro ZBT_ASSOC_ONE "rar"
+  !insertmacro ZBT_ASSOC_ONE "tar"
+  !insertmacro ZBT_ASSOC_ONE "tgz"
+  !insertmacro ZBT_ASSOC_ONE "gz"
+  !insertmacro ZBT_ASSOC_ONE "bz2"
+  !insertmacro ZBT_ASSOC_ONE "xz"
+  !insertmacro ZBT_ASSOC_ONE "zst"
+  !insertmacro ZBT_ASSOC_ONE "cab"
+!macroend
+
+!macro ZBT_ASSOC_ONE EXT
+  WriteRegStr HKCU "Software\Classes\.${EXT}" "" "zbt-archive"
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -94,4 +122,26 @@
   DeleteRegKey HKCU "Software\Classes\zbt-extract-here"
   DeleteRegKey HKCU "Software\Classes\zbt-extract-sub"
   !insertmacro ZBT_ARCH_UNMENUS
+  ; 文件关联默认值：只在当前仍指向 zbt-archive 时摘除，不覆盖别人的关联
+  !insertmacro ZBT_UNASSOC_EXT
+!macroend
+
+!macro ZBT_UNASSOC_EXT
+  !insertmacro ZBT_UNASSOC_ONE "zip"
+  !insertmacro ZBT_UNASSOC_ONE "7z"
+  !insertmacro ZBT_UNASSOC_ONE "rar"
+  !insertmacro ZBT_UNASSOC_ONE "tar"
+  !insertmacro ZBT_UNASSOC_ONE "tgz"
+  !insertmacro ZBT_UNASSOC_ONE "gz"
+  !insertmacro ZBT_UNASSOC_ONE "bz2"
+  !insertmacro ZBT_UNASSOC_ONE "xz"
+  !insertmacro ZBT_UNASSOC_ONE "zst"
+  !insertmacro ZBT_UNASSOC_ONE "cab"
+  DeleteRegKey HKCU "Software\Classes\zbt-archive"
+!macroend
+
+!macro ZBT_UNASSOC_ONE EXT
+  ReadRegStr $0 HKCU "Software\Classes\.${EXT}" ""
+  StrCmp $0 "zbt-archive" 0 +2
+    DeleteRegValue HKCU "Software\Classes\.${EXT}" ""
 !macroend
