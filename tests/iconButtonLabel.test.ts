@@ -190,17 +190,17 @@ function scanTsxs(dir = "src"): { total: number; bad: string[] } {
 // 220 → 222：媒体库卡片化——浏览工具栏「返回文件夹卡片」+ 卡片「移除卡片」。
 // 222 → 223：剪贴板历史面板的条目删除按钮。223 → 224：统一搜索的「在资源管理器中显示」。224 → 225：快照面板的删单份按钮。225 → 226：互传页的刷新按钮。
 // 215 → 214：2026-12-28 左下角账户卡片整个收进设置页，头像弹出卡里那个
-// 214 → 223：2026-12-29 新增 API 调试板块（src/apps/api），全部带 aria-label
-// 「打开设置」纯图标 <Button> 随卡片退役，只留设置小齿轮（原生 button，带 aria-label）。
-const TOTAL_ICON_ONLY = 223;
+// 223 → 230：PDF 阅读器重写（src/components/pdf/PdfReader.tsx），工具栏 12 个
+// 图标按钮全带 aria-label；旧 PdfViewer 的 5 个图标按钮随之退役。
+const TOTAL_ICON_ONLY = 230;
 
 describe("图标按钮的可及名称", () => {
   it("确实扫到了全站绝大多数 tsx 与足够多的图标按钮", () => {
     const files = readdirSync(`${ROOT}/src`, { withFileTypes: true, recursive: true })
       .filter((d) => d.isFile() && d.name.endsWith(".tsx")).length;
     expect(files).toBeGreaterThanOrEqual(40);
-    const src = stripComments(readFileSync(`${ROOT}/src/components/PdfViewer.tsx`, "utf8"));
-    expect(src.match(/<Button\b/g)?.length).toBeGreaterThanOrEqual(5);
+    const src = stripComments(readFileSync(`${ROOT}/src/components/pdf/PdfReader.tsx`, "utf8"));
+    expect(src.match(/<Button\b/g)?.length).toBeGreaterThanOrEqual(10);
     const { total, bad } = scanTsxs();
     // 存在性守卫：图标按钮整体要被扫到（正则失配、少扫一个文件都会让"零违规"变成假绿）
     // 钉住实际扫到的数量：漏扫任何一个文件（正则失配、路径写错、filter 加错）都会让它掉下来

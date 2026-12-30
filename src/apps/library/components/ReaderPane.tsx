@@ -118,7 +118,16 @@ export default function ReaderPane({
       </div>
 
       <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-        {kind === "pdf" && <PdfViewer filePath={entry.path} fileName={entry.title} />}
+        {kind === "pdf" && (
+          // key 跟路径走（与 EPUB 同一条规矩）：换书时强制重建，位置/书签不串台
+          <PdfViewer
+            key={entry.path}
+            filePath={entry.path}
+            fileName={entry.title}
+            initialProgress={entry.read_progress ?? 0}
+            onProgress={(p) => onReadProgress?.(entry, p)}
+          />
+        )}
         {kind === "book" && (
           // key 跟路径走：换书时强制重建，否则上一本的章节、页码、滚动位置会漏过来
           <EpubReader
