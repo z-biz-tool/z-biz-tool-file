@@ -19,3 +19,4 @@ target/
 # 由 scripts/prepare-runtime.sh 生成；打包时经 tauri resources 带进 app。
 # 不入库：体积巨大，且是编译/安装产物而非源码。
 src-tauri/runtime/
+npm-cache/
