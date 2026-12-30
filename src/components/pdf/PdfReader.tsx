@@ -65,6 +65,20 @@ const PdfEditPanel = lazy(() => import("../PdfEditPanel"));
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
+/**
+ * 字节装载走 IPC（file_read_bytes → base64 → Uint8Array），不走 asset 协议 URL：
+ * CSP 的 connect-src 没有放行 asset.localhost，pdf.js 的 fetch 会被静默掐死
+ * （img-src 有 asset、connect-src 没有 —— 「图片能显示、PDF 拉不动」就是这么来的）。
+ * IPC 那条路是 ipc: 协议，CSP 白名单里本来就有。
+ */
+async function loadPdfBytes(filePath: string): Promise<Uint8Array> {
+  const b64 = await invoke<string>("file_read_bytes", { path: filePath });
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
 /** 页与页之间的留白（px）。 */
 const PAGE_GAP = 16;
 /** 当前页前后各渲染多少页（页外清空画布）。 */
@@ -162,7 +176,8 @@ export default function PdfReader({ filePath, initialProgress = 0, onProgress }:
 
     (async () => {
       try {
-        const doc = await pdfjsLib.getDocument({ url: convertFileSrc(filePath) }).promise;
+        const bytes = await loadPdfBytes(filePath);
+        const doc = await pdfjsLib.getDocument({ data: bytes }).promise;
         if (cancelled) {
           void doc.destroy();
           return;

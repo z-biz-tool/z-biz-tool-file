@@ -21,6 +21,8 @@ export type OpenAction =
   | { kind: "open-app"; path: string }
   /** 压缩包进本应用的归档浏览器，而不是交给系统默认程序（那通常等于"用 7-Zip 打开"） */
   | { kind: "open-archive"; path: string }
+  /** 书类格式进内置阅读器（PDF/EPUB 走图书馆同款阅读器，接管 NeatReader） */
+  | { kind: "reader"; path: string }
   | { kind: "none"; reason: OpenReject };
 
 /**
@@ -32,6 +34,18 @@ export function lastExtension(name: string): string {
   // i <= 0：没有点，或者点是首字符（".gitignore" 是文件名不是扩展名）
   if (i <= 0) return "";
   return name.slice(i + 1).toLowerCase();
+}
+
+/**
+ * 书类格式：双击进内置阅读器而不是系统默认程序。
+ * 与图书馆 ReaderPane / FileContentPreview 能分派的格式保持一致
+ * （FileContentPreview 的 epub/mobi 分支吃的不止 EPUB——MOBI/AZW3/FB2 都被
+ * 后端 parse_ebook 消化成章节数组），所以这张表照它的分派抄。
+ */
+const BOOK_EXTS = new Set(["pdf", "epub", "mobi", "azw", "azw3", "prc", "fb2"]);
+
+export function isBookFile(name: string): boolean {
+  return BOOK_EXTS.has(lastExtension(name));
 }
 
 /**
@@ -53,6 +67,9 @@ export function resolveOpen(
   if (entry.is_dir) return { kind: "navigate", path: entry.path };
   if (archiveExts.includes(lastExtension(entry.name))) {
     return { kind: "open-archive", path: entry.path };
+  }
+  if (isBookFile(entry.name)) {
+    return { kind: "reader", path: entry.path };
   }
   return { kind: "open-app", path: entry.path };
 }

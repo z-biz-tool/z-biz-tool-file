@@ -1490,6 +1490,12 @@ function AppShellInner() {
         openArchiveBrowser(action.path);
         return;
       }
+      // 书类格式（pdf/epub/mobi/…）双击进内置阅读器：预览区挂的就是
+      // PDF/EPUB 阅读器，点亮它即可；系统程序仍可从右键「打开方式」进。
+      if (action.kind === "reader") {
+        setPreviewVisible(true);
+        return;
+      }
       // 图片进本应用的全屏看图器（对标 360 看图）：列表取当前目录的全部图片，
       // ←/→ 与胶片条才有上下文。找不到当前项（列表被并发刷新）就退回系统程序。
       if (getFileType(entries[0].name) === "image") {

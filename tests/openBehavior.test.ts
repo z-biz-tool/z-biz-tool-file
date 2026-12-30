@@ -29,8 +29,18 @@ describe("resolveOpen", () => {
     expect(resolveOpen([dir()], ARCHIVE_EXTS)).toEqual({ kind: "navigate", path: "/tmp/sub" });
   });
 
-  it("文件交给默认应用 —— 这条以前在主表格里根本不存在", () => {
-    expect(resolveOpen([file()], ARCHIVE_EXTS)).toEqual({ kind: "open-app", path: "/tmp/a.pdf" });
+  it("普通文件交给默认应用 —— 这条以前在主表格里根本不存在", () => {
+    expect(resolveOpen([file("/tmp/a.txt", "a.txt")], ARCHIVE_EXTS)).toEqual({
+      kind: "open-app",
+      path: "/tmp/a.txt",
+    });
+  });
+
+  it("书类文件（pdf/epub/mobi…）进内置阅读器而不是系统程序", () => {
+    expect(resolveOpen([file()], ARCHIVE_EXTS)).toEqual({ kind: "reader", path: "/tmp/a.pdf" });
+    for (const name of ["书.epub", "x.MOBI", "y.azw3", "z.fb2"]) {
+      expect(resolveOpen([file(`/d/${name}`, name)], ARCHIVE_EXTS).kind).toBe("reader");
+    }
   });
 
   it("压缩包进归档浏览器，不再交给系统（那通常等于用 7-Zip 打开）", () => {
