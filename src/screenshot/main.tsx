@@ -350,6 +350,8 @@ anno.addEventListener("mousedown", (e) => {
   const ctx = anno.getContext("2d");
   if (!ctx) return;
   if (tool === "text") {
+    // 拦掉 mousedown 的默认焦点转移：blur 会把刚开的新输入框当成"失焦"立刻关掉
+    e.preventDefault();
     openTextInput(e.clientX, e.clientY, p);
     return;
   }
@@ -462,8 +464,13 @@ function mosaicAt(p: { x: number; y: number }): void {
 let textPhys: { x: number; y: number } | null = null;
 
 function openTextInput(clientX: number, clientY: number, p: { x: number; y: number }): void {
+  // 换位置输入时旧文字先落盘（组词中的半截拼音除外）
+  if (textInput.value.trim() && !composing) commitText();
   textPhys = p;
   textInput.value = "";
+  // 输入框所见即所得：字号/颜色与 commitText 画到画布上的一致
+  textInput.style.font = `bold ${Math.round(16 * scale)}px system-ui, sans-serif`;
+  textInput.style.color = color;
   textInput.style.display = "block";
   textInput.style.left = `${clientX}px`;
   textInput.style.top = `${clientY + 4}px`;
@@ -487,15 +494,34 @@ function commitText(): void {
   textPhys = null;
 }
 
+// 中文输入法组词期间 Enter 是"选字上屏"，不是确认；keyCode 229 是所有 IME 按键的统一占位码
+let composing = false;
+textInput.addEventListener("compositionstart", () => {
+  composing = true;
+});
+textInput.addEventListener("compositionend", () => {
+  composing = false;
+});
 textInput.addEventListener("keydown", (e) => {
   e.stopPropagation();
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key === "Enter") commitText();
   if (e.key === "Escape") {
     textInput.style.display = "none";
     textPhys = null;
   }
 });
-textInput.addEventListener("blur", () => commitText());
+textInput.addEventListener("blur", () => {
+  // Chrome 在失焦时先发 blur 再补发 compositionend，此时 composing 仍为 true：
+  // 组词中被点走 = 取消，绝不能把半截拼音画上画布。Firefox/Safari 则已先结束组词，
+  // 值里是正式文本，照常提交。
+  if (composing) {
+    textInput.style.display = "none";
+    textPhys = null;
+    return;
+  }
+  commitText();
+});
 
 // ───────────────────────── 工具条 UI ─────────────────────────
 
