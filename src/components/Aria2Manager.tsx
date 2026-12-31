@@ -24,8 +24,10 @@ import {
   ReloadOutlined,
   CloudDownloadOutlined,
   GlobalOutlined,
+  FileAddOutlined,
 } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 const { Text } = Typography;
 
@@ -146,6 +148,24 @@ export default function Aria2Manager({ open, onClose }: Aria2ManagerProps) {
     }
   };
 
+  const addTorrent = async () => {
+    try {
+      const sel = await openDialog({
+        multiple: false,
+        filters: [{ name: "BitTorrent 种子", extensions: ["torrent"] }],
+      });
+      if (!sel || typeof sel !== "string") return;
+      setAdding(true);
+      const gid = await invoke<string>("aria2_add_torrent", { torrentPath: sel });
+      message.success(`已添加种子任务: ${gid}`);
+      refresh();
+    } catch (e: any) {
+      message.error(`添加种子失败：${errorText(e)}`);
+    } finally {
+      setAdding(false);
+    }
+  };
+
   const pauseTask = async (gid: string) => {
     try {
       await invoke("aria2_pause", { gid });
@@ -223,6 +243,17 @@ export default function Aria2Manager({ open, onClose }: Aria2ManagerProps) {
               添加
             </Button>
           </Space.Compact>
+          <div style={{ marginTop: 8 }}>
+            <Button
+              icon={<FileAddOutlined />}
+              onClick={addTorrent}
+              loading={adding}
+              disabled={!online}
+              size="small"
+            >
+              添加 .torrent 种子文件
+            </Button>
+          </div>
         </Card>
 
         {/* 状态 */}

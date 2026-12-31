@@ -396,6 +396,7 @@ pub fn run() {
             aria2::aria2_remove,
             aria2::aria2_global_stat,
             aria2::start_aria2_daemon,
+            aria2::aria2_add_torrent,
             library::library_stats,
             library::library_add_scan_dir,
             library::library_remove_scan_dir,
