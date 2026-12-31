@@ -1453,14 +1453,148 @@ fn external_open_target(raw: &str, as_dir: bool) -> Result<String, String> {
         .ok_or_else(|| format!("路径不是合法 UTF-8: {}", raw))
 }
 
+/// 浏览器内核（WebView2/Chromium）能直接解的容器——这些继续留给内嵌播放器
+const BROWSER_VIDEO_EXTS: &[&str] = &["mp4", "m4v", "webm", "mov", "ogv", "ogg"];
+
+/// 全部视频扩展；不在浏览器子集里的一律交给 mpv 全格式引擎
+const VIDEO_EXTS: &[&str] = &[
+    "mp4", "m4v", "webm", "mov", "ogv", "ogg", "mkv", "avi", "wmv", "flv", "rm", "rmvb",
+    "mpg", "mpeg", "m2ts", "mts", "ts", "vob", "3gp", "3g2", "f4v", "divx", "xvid",
+    "hevc", "h265", "h264",
+];
+
+/// 该走 mpv 而不是浏览器内核/系统默认的判定（纯函数，供单测钉住分组）
+fn needs_mpv(ext: &str) -> bool {
+    let e = ext.to_ascii_lowercase();
+    VIDEO_EXTS.contains(&e.as_str()) && !BROWSER_VIDEO_EXTS.contains(&e.as_str())
+}
+
+/// 找 mpv：PATH → winget Links（安装即写入，不依赖进程启动时的 PATH 快照）
+/// → winget Packages 便携解压目录（版本目录名会变，扫两层）→ 常见安装位
+fn find_mpv() -> Option<PathBuf> {
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            let cand = dir.join("mpv.exe");
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let base = PathBuf::from(local);
+        let links = base.join("Microsoft/WinGet/Links/mpv.exe");
+        if links.is_file() {
+            return Some(links);
+        }
+        let pkgs = base.join("Microsoft/WinGet/Packages");
+        if let Ok(rd) = fs::read_dir(&pkgs) {
+            for entry in rd.flatten() {
+                let name = entry.file_name().to_string_lossy().to_lowercase();
+                if !name.contains("mpv") {
+                    continue;
+                }
+                let direct = entry.path().join("mpv.exe");
+                if direct.is_file() {
+                    return Some(direct);
+                }
+                if let Ok(sub) = fs::read_dir(entry.path()) {
+                    for s in sub.flatten() {
+                        let cand = s.path().join("mpv.exe");
+                        if cand.is_file() {
+                            return Some(cand);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for base in ["C:\\Program Files\\mpv", "C:\\Program Files (x86)\\mpv"] {
+        let cand = PathBuf::from(base).join("mpv.exe");
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+/// 躲开 `\\?\` 扩展前缀：它只在"全路径"是合法 UTF-16 时才有意义，
+/// 一旦从 UTF-8 `PathBuf` 转成 OsStr 就拼不回真实路径（`\?` 前缀下要求严格的
+/// 反斜杠/无 . 段，UTF-8 转码后的东西不保证），mpv 这类按字节自己解析路径的程序
+/// 会直接 "Cannot open file"
+fn strip_verbatim_prefix(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        s.into_owned()
+    }
+}
+
+/// 拉起 mpv：进度记忆 + 播完不自动退出，字幕自动加载是 mpv 默认行为。
+/// 注意：mpv 没有 --osd-lang 选项（中文 OSD 属于 mpv 内置翻译，不是命令行参数），
+/// 加它会 "option not found" 当场退出。
+fn spawn_mpv(target: &str) -> Result<(), String> {
+    let mpv = find_mpv().ok_or_else(|| "找不到 mpv 播放引擎".to_string())?;
+    let arg = strip_verbatim_prefix(Path::new(target));
+    StdCommand::new(mpv)
+        .args(["--save-position-on-quit", "--keep-open=always", &arg])
+        .spawn()
+        .map_err(|e| format!("启动 mpv 失败: {}", e))?;
+    Ok(())
+}
+
 /// 使用系统默认应用打开文件
+///
+/// 视频分流：浏览器内核放不了的容器（mkv/avi/rmvb/HEVC…）走 mpv 全格式引擎，
+/// 其余仍交系统默认。mpv 缺席时回退系统默认，不把用户堵死。
 #[tauri::command]
 pub fn open_with_default_app(path: &str) -> Result<(), String> {
     let target = external_open_target(path, false)?;
 
+    if let Some(ext) = Path::new(&target).extension().and_then(|e| e.to_str()) {
+        if needs_mpv(ext) && spawn_mpv(&target).is_ok() {
+            return Ok(());
+        }
+    }
+
     opener::open(&target).map_err(|e| format!("打开文件失败: {}", e))?;
 
     Ok(())
+}
+
+/// 用 mpv 全格式引擎打开视频（内嵌播放器解码失败时的兜底入口，无条件走 mpv）
+#[tauri::command]
+pub fn open_video_mpv(path: &str) -> Result<(), String> {
+    let target = external_open_target(path, false)?;
+    spawn_mpv(&target)
+}
+
+#[cfg(test)]
+mod video_route_tests {
+    use super::needs_mpv;
+
+    #[test]
+    fn browser_containers_stay_embedded() {
+        for ext in ["mp4", "m4v", "webm", "mov", "MP4", "WebM"] {
+            assert!(!needs_mpv(ext), "{ext} 应留给内嵌播放器");
+        }
+    }
+
+    #[test]
+    fn foreign_containers_go_mpv() {
+        for ext in ["mkv", "avi", "rmvb", "wmv", "flv", "hevc", "HEVC", "divx"] {
+            assert!(needs_mpv(ext), "{ext} 应走 mpv");
+        }
+    }
+
+    #[test]
+    fn non_video_never_routes_to_mpv() {
+        for ext in ["pdf", "zip", "txt", "exe", ""] {
+            assert!(!needs_mpv(ext), "{ext} 不是视频，不该进 mpv 分支");
+        }
+    }
 }
 
 /// 计算目录总大小（递归）

@@ -20,3 +20,6 @@ target/
 # 不入库：体积巨大，且是编译/安装产物而非源码。
 src-tauri/runtime/
 npm-cache/
+
+# ---- 本机 IDE 状态（OpenIDEA changelists），不入库 ----
+.openidea/

@@ -25,6 +25,8 @@ import {
   PictureOutlined,
   CompressOutlined,
   FilePdfOutlined,
+  FileWordOutlined,
+  FileExcelOutlined,
   PlusOutlined,
   DeleteOutlined,
   FolderOpenOutlined,
@@ -46,6 +48,21 @@ const { Text } = Typography;
 interface ExtractReport {
   images: string[];
   skipped: string[];
+}
+
+/** pdf_to_word / pdf_to_excel 的返回 */
+interface ConvertReport {
+  output_path: string;
+  pages: number;
+  blocks: number;
+  sheets: number;
+  chars: number;
+}
+
+/** 转换的默认输出路径：同目录、后缀标注方向（-word.docx / -excel.xlsx） */
+function convertOutputPath(input: string, mode: "word" | "excel"): string {
+  const stem = input.replace(/\.pdf$/i, "");
+  return mode === "word" ? `${stem}-word.docx` : `${stem}-excel.xlsx`;
 }
 
 const COMPRESS_PRESETS = [
@@ -100,6 +117,11 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
   const [compQuality, setCompQuality] = useState(COMPRESS_PRESETS[1].quality);
   const [compMaxDim, setCompMaxDim] = useState(COMPRESS_PRESETS[1].maxDimension);
 
+  // ====== Convert Tab（转 Word / Excel） ======
+  const [convPath, setConvPath] = useState<string | null>(initialPath || null);
+  const [convMode, setConvMode] = useState<"word" | "excel">("word");
+  const [convReport, setConvReport] = useState<ConvertReport | null>(null);
+
   // ====== Busy ======
   const [busy, setBusy] = useState(false);
 
@@ -119,6 +141,7 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
       setWmPath(initialPath);
       setExtPath(initialPath);
       setCompPath(initialPath);
+      setConvPath(initialPath);
       loadPdfPages(initialPath);
     }
   }, [initialPath, open]);
@@ -330,6 +353,32 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
       else message.success(summary.text);
     } catch (e: any) {
       message.error(`压缩失败：${errorText(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ====== Convert Tab Actions ======
+
+  const doConvert = async () => {
+    if (!convPath) {
+      message.warning("请选择 PDF");
+      return;
+    }
+    const outPath = convertOutputPath(convPath, convMode);
+    const cmd = convMode === "word" ? "pdf_to_word" : "pdf_to_excel";
+    setBusy(true);
+    try {
+      const report = await invoke<ConvertReport>(cmd, {
+        inputPath: convPath,
+        outputPath: outPath,
+      });
+      setConvReport(report);
+      message.success(
+        `已转换 ${report.pages} 页 / ${report.chars} 字 → ${report.output_path}`,
+      );
+    } catch (e: any) {
+      message.error(`转换失败：${errorText(e)}`);
     } finally {
       setBusy(false);
     }
@@ -708,6 +757,92 @@ export default function PdfTools({ open, onClose, initialPath }: PdfToolsProps) 
                         ))}
                       </div>
                     )}
+                  </Card>
+                )}
+              </Space>
+            ),
+          },
+          {
+            key: "convert",
+            label: <span><FileWordOutlined />转 Word/Excel</span>,
+            children: (
+              <Space orientation="vertical" style={{ width: "100%" }}>
+                <Text>选择要转换的 PDF（文字版转换；扫描件没有文字层，需先 OCR）</Text>
+                <Space.Compact style={{ width: "100%" }}>
+                  <Input value={convPath || ""} readOnly placeholder="选择 PDF..." />
+                  <Button
+                    onClick={() =>
+                      pickFile((v) => {
+                        setConvPath(v);
+                        setConvReport(null);
+                      })
+                    }
+                  >
+                    选择
+                  </Button>
+                </Space.Compact>
+
+                <Radio.Group
+                  value={convMode}
+                  onChange={(e) => {
+                    setConvMode(e.target.value);
+                    setConvReport(null);
+                  }}
+                  optionType="button"
+                  buttonStyle="solid"
+                  options={[
+                    { label: <span><FileWordOutlined /> Word (.docx)</span>, value: "word" },
+                    { label: <span><FileExcelOutlined /> Excel (.xlsx)</span>, value: "excel" },
+                  ]}
+                />
+
+                {convPath && (
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    输出：{convertOutputPath(convPath, convMode)}
+                  </Text>
+                )}
+
+                <Button
+                  type="primary" size="large" block loading={busy}
+                  disabled={!convPath}
+                  onClick={doConvert}
+                >
+                  {convMode === "word" ? "转换为 Word" : "转换为 Excel"}
+                </Button>
+
+                {convReport && (
+                  <Card size="small">
+                    <Row gutter={16}>
+                      <Col span={6}>
+                        <Statistic title="页数" value={convReport.pages} />
+                      </Col>
+                      <Col span={6}>
+                        <Statistic title={convMode === "word" ? "段落" : "行数"} value={convReport.blocks} />
+                      </Col>
+                      <Col span={6}>
+                        <Statistic title="字数" value={convReport.chars} />
+                      </Col>
+                      <Col span={6}>
+                        <Statistic title="工作表" value={convReport.sheets} />
+                      </Col>
+                    </Row>
+                    <div style={{ marginTop: 8 }}>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        输出：{convReport.output_path}
+                      </Text>
+                      <Button
+                        size="small"
+                        icon={<FolderOpenOutlined />}
+                        style={{ marginLeft: 8 }}
+                        onClick={() =>
+                          invoke("reveal_in_finder", { path: convReport.output_path }).catch((err) =>
+                            message.error(`打开 Finder 失败：${errorText(err)}`)
+                          )
+                        }
+                      >
+                        在访达中显示
+                      </Button>
+                    </div>
                   </Card>
                 )}
               </Space>

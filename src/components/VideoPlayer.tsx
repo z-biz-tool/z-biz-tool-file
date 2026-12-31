@@ -226,9 +226,9 @@ export default function VideoPlayer({ filePath, fileName }: Props) {
             <div style={{ display: "flex", gap: 8 }}>
               <Button
                 icon={<ExportOutlined />}
-                onClick={() => void invoke("open_with_default_app", { path: filePath })}
+                onClick={() => void invoke("open_video_mpv", { path: filePath })}
               >
-                用默认播放器打开
+                用全格式引擎打开
               </Button>
               <Button
                 icon={<ReloadOutlined />}

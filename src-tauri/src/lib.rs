@@ -31,6 +31,7 @@ pub mod db_app;
 // 原先的 pdf_ops / pdf_utils / pdf_compress / pdf_font / pdf_image /
 // pdf_watermark / ebook 七个模块随之移出本仓。
 mod doc_cmd;
+mod pdf_convert;
 mod image_exif;
 mod image_utils;
 mod indexer;
@@ -301,6 +302,7 @@ pub fn run() {
             commands::list_directory_with_hidden,
             commands::get_file_permissions,
             commands::open_with_default_app,
+            commands::open_video_mpv,
             commands::get_directory_size,
             commands::calculate_file_hash,
             commands::secure_delete_file,
@@ -349,6 +351,8 @@ pub fn run() {
             doc_cmd::cover_pdf_region,
             doc_cmd::list_pdf_form_fields,
             doc_cmd::fill_pdf_form_fields,
+            pdf_convert::pdf_to_word,
+            pdf_convert::pdf_to_excel,
             viewer_cmds::set_desktop_wallpaper,
             viewer_cmds::print_image,
             clipboard_history::clipboard_history_list,
@@ -1297,6 +1301,20 @@ pub mod test_bridge {
             Some(quality),
             Some(max_dimension),
         )
+    }
+
+    pub fn call_pdf_to_word(
+        input: &str,
+        output: &str,
+    ) -> Result<crate::pdf_convert::PdfConvertReport, String> {
+        crate::pdf_convert::pdf_to_word_checked(input.to_string(), output.to_string())
+    }
+
+    pub fn call_pdf_to_excel(
+        input: &str,
+        output: &str,
+    ) -> Result<crate::pdf_convert::PdfConvertReport, String> {
+        crate::pdf_convert::pdf_to_excel_checked(input.to_string(), output.to_string())
     }
 
     /// 图片裁剪命令的命令层桥。
