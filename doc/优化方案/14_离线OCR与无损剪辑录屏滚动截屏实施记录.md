@@ -133,5 +133,30 @@ CEO 点名的四项（对标四个 GitHub 开源软件）：
 
 - 二维码识别（Umi-OCR 有 QR 解码；本轮没引 QR crate，detector 的框里二维码会被当普通文字）；
 - 录屏无系统声音回环；滚动截屏仅 Windows 滚轮注入、单屏；
+- 录屏 4K 屏实测（2027-01-01，CDP 驱动 release exe）：3840×2160 @10fps 时 GDI 抓帧+PNG 编码跟不上节拍
+  （5 秒墙钟只出 29 帧 ≈ 5.8fps），成品时长比真实时长短、播放偏加速 —— 1080p 以下不受影响，后续可换
+  DXGI 抓帧或抓屏线程内降采样；
 - 无损剪辑不重编码下不能任意时间精切（关键帧吸附已写进 UI 提示）；合并异编码段会退重编码；
 - Files 其余候选：内联重命名（F2 还是弹窗）、分组/列选择器、多分隔条、quick access 固定文件夹 —— 留待下一轮。
+
+## 7. 端到端实测（2027-01-01，CDP 9224 驱动 release exe）
+
+全部通过：
+
+| 项 | 结果 |
+|----|------|
+| ocr_engine_status / 模型首下 | pp-ocrv6；首次调用 ~2s 内完成 ModelScope 拉取，之后缓存 `~/.oar`（status 转 model_cached=true） |
+| ocr_image | 中英混排图（GDI 画「ZBT-OCR-TEST-2027 / 你好世界 无损剪辑」）全对，置信度 100，缓存后 92ms |
+| screenshot_ocr（dataURL） | 同图 text/conf 100/99ms |
+| ocr_undress_watermark | 排除上半幅 → dropped 1 / kept 1，文本只剩中文行 |
+| video_cut_meta / keyframes | 6s 640×360 h264 25fps；关键帧 [0,1,2,3,4,5] |
+| video_cut_run | 1→3s 段：lossless=true、147ms、ffprobe 实测成品 2.08s（关键帧对齐） |
+| record_start/status/stop | 4K@10fps 录 5s → 29 帧，成品 h264 3840×2160 MP4 可播（4K 帧率见差距清单） |
+| scrollshot_info 无会话 | 如实报错「没有进行中的滚动截屏会话」 |
+| 状态栏 / 面包屑 DOM | 「共 53 项」与「磁盘 C:」可点根段都在渲染 |
+| 键盘 End / Shift+↑ / Home / Backspace | 选中 1 → 扩选 2（·53 B）→ 1；返回上级 53 项 → 9 项 |
+
+未自动化（需真人）：滚动截屏完整流程（会移动真实鼠标+注入滚轮，只测了错误路径）、PDF OCR（需扫描件样本）、
+三个新弹窗的滑块/按钮交互（组件门禁已由 vitest 覆盖）、Ctrl+Shift+C（不覆盖用户剪贴板）。
+测试坑：PowerShell 5.1 读无 BOM 的 ps1 按 GBK 解码，脚本里的中文画进 PNG 成乱码字形，OCR「识别错误」
+实为测试素材错误 —— 加 UTF-8 BOM 后复测即全对。
