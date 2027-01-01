@@ -44,6 +44,8 @@ mod ffmpeg_util;
 mod screen_record;
 // 滚动截屏（滚轮翻页 + 重叠带拼接长图）
 mod scrollshot;
+// 独立取色器 + 屏幕标尺（ShareX 式；复用 screenshot.html 的 picker/ruler 模式）
+mod picker;
 // 无损视频剪辑（LosslessCut 式 -c copy 片段切割）
 mod video_cut;
 // 在线翻译 + 系统 TTS（pot-app 式：翻译面板与选区翻译）
@@ -460,6 +462,11 @@ pub fn run() {
             scrollshot::scrollshot_finish,
             scrollshot::scrollshot_run,
             scrollshot::scrollshot_cancel,
+            // 取色器 / 屏幕标尺（ShareX 式）
+            picker::picker_start,
+            picker::ruler_start,
+            picker::pixel_tools_info,
+            picker::pixel_tools_finish,
             // 无损视频剪辑（LosslessCut 式）
             video_cut::video_cut_meta,
             video_cut::video_cut_keyframes,

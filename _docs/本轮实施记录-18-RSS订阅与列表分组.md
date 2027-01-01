@@ -12,6 +12,8 @@
 | 18-1 | RSS / Atom 自动订阅下载（订阅管理 + 解析 + 去重 + 规则 + aria2 自动入队 + 后台刷新） | qBittorrent | 已落地 |
 | 18-2 | Files 式列表分组（类型/大小/时间）+ 列选择器（隐藏大小/修改时间列，localStorage 持久化） | Files | 已落地 |
 | 18-3 | quick access 固定夹 | Files | 已有（侧栏书签 Bookmarks.tsx 即固定夹） |
+| 18-4 | 独立取色器（全屏吸色 → HEX 剪贴板 + RGB 读数 + 8x 放大镜） | ShareX Color Picker | 已落地 |
+| 18-5 | 屏幕标尺（全屏横/竖刻度 + 拖拽量两点距离） | ShareX Screen Ruler | 已落地 |
 
 ---
 
@@ -57,6 +59,27 @@
 
 ---
 
+## 2b. 18-4 独立取色器 + 18-5 屏幕标尺（ShareX 式）
+
+### 后端 `src-tauri/src/picker.rs`
+
+- `picker_start` / `ruler_start`（async + `spawn_blocking`）：与 screenshot_app 同款抓主屏管线 —— 主窗非前台焦点先隐藏 250ms → `screenshots::Screen` 主屏抓物理像素 → 临时 PNG → dataURL 写 `PIXEL_SESSION` → 建全屏遮罩窗（label `picker` / `ruler`，`WebviewUrl::App("screenshot.html?mode=picker|ruler")`，无边框/透明/fullscreen/置顶/跳过任务栏）
+- `pixel_tools_info`：遮罩窗 boot 时取 `{ path, width, height, scale, dataUrl, mode }`
+- `pixel_tools_finish`：清会话 + 关 picker/ruler 窗 + 亮回主窗
+- `validate_mode`：只认 `picker` / `ruler`（大小写敏感），单测覆盖
+- capabilities `default.json`：`windows` 增 `picker`、`ruler`（复用既有 `core:default` / `clipboard` 权限）
+- lib.rs：`mod picker;` + 4 个命令注册
+
+### 前端 `src/screenshot/main.tsx`（复用同一遮罩页，不另开入口）
+
+- `pixelMode()` / `isPickerMode()` / `isRulerMode()`；`boot()` 按模式调 `pixel_tools_info`，加载底图后 `enterPicker()` / `enterRuler()`；`finish()` 走 `pixel_tools_finish`
+- **取色器**：底图无暗化（所见即所得）；底色从已抓 PNG 的物理像素 `getImageData` 精确取样；鼠标移动 = 复用 `drawLens` 8x 放大镜 + 顶部色块/HEX/RGB 面板实时刷新；左键 = `navigator.clipboard.writeText(hex)` → toast「已复制 #XXXXXX」→ 350ms 后关窗；右键/Esc 取消
+- **标尺**：`#anno` 铺满全屏（物理分辨率）；顶部横尺 + 左侧竖尺（10/50/100 CSS px 三级刻度，标注数字为**物理像素**，带 0 起点蓝标）；左键拖拽 = 起点→终点虚线 + 两端方块 + 读数标签「Δx × Δy px · 直线 N px」；松开保留读数，可继续拖下一段；单击不拖 / 右键 / Esc 退出
+- 事件守卫：`app.mousedown` / `window.mousemove` / `window.mouseup` 最前置分支分流到 picker/ruler；`anno.mousedown` 在 `pixelMode()` 下直接返回（防止标尺全屏画布被标注逻辑吃掉）
+- App 入口：工具下拉菜单「取色器（屏幕吸色 → HEX 剪贴板）」「屏幕标尺（量像素距离）」+ 启动器命令 `picker` / `ruler`
+
+---
+
 ## 3. 门禁与数字
 
 | 项 | 结果 |
@@ -66,10 +89,11 @@
 | listGrouping 单测 | 8 passed |
 | `TOTAL_ICON_ONLY` 268 → 272（RssModal 订阅行刷新/删除 + 条目行下载/打开链接 4 枚，均带 aria-label） | 已改 |
 | Rust `cargo test --lib -- rss::` | **9 passed / 0 failed**（debug 编译 7m20s） |
+| Rust `cargo test --lib -- picker::` | **2 passed / 0 failed**（validate_mode 大小写敏感 5 断言 + 会话往返；1m24s） |
 | 全量 vitest | **100 文件 / 1164 例全绿**（上轮 99/1155 → +1 文件 9 例：listGrouping 8 例） |
-| tsc --noEmit | 0 error |
-| vite build | ✓ built in 21.75s；startupPayload 门禁（用新 dist 复跑）5 passed |
-| release 构建 | `npx tauri build --no-bundle` → BUILD_EXIT=0，4m24s，exe 92,749,312B（20:08） |
+| tsc --noEmit | 0 error（含 picker/ruler 改动后复跑通过） |
+| vite build | ✓ built in 21.75s；第二轮 picker/ruler 构建 22.47s；startupPayload 门禁（用新 dist 复跑）5 passed |
+| release 构建 | 第一轮 `tauri build --no-bundle` 4m24s（RSS+分组）；第二轮 5m19s（+picker/ruler），exe 92,940,288B（21:01） |
 | CDP 冒烟（9224 驱动 release exe） | 见 §4 |
 
 ---
@@ -105,6 +129,23 @@
 - **quick-xml 0.42 `trim_text(true)` 会裁掉 GeneralRef 实体两侧空格**（`"26.04 &amp; Friends"` → `"26.04&Friends"`，Atom 标题同理）→ 改为不开 trim，`TextAcc` 拼完统一 `.trim()`。2 个解析单测由红转绿。
 - **Git Bash heredoc 写 bat 把 `>nul` 变 `/dev/null`**（老坑，第 17 轮记录过）→ 用 Write 工具写 `_raw.txt` 再 `sed 's/$/\r/'`。
 - **合成 MouseEvent 点不开 antd Dropdown**（radix/rc 触发链不认）→ 冒烟脚本改用 CDP `Input.dispatchMouseEvent` 真实坐标点击。
+- **`PixelShotInfo` 缺 `PartialEq`** → 单测 `assert_eq!` 编译失败；补 derive 后绿。
+
+---
+
+## 4c. 取色器 / 屏幕标尺 验证（2027-01-01 实跑，release exe + CDP 9224）
+
+| 步骤 | 结果 |
+|------|------|
+| `picker_start`（主窗调） | ✅ 主窗隐藏后新开 page `http://tauri.localhost/screenshot.html?mode=picker`，title `zbt-screenshot`；`#hint` 隐藏（`hintDisplay: none`） |
+| 取色遮罩 boot | ✅ `#lensHex` 显示实际像素色（如 `#E7E0D7` / `#090B1E`，随抓屏时刻屏幕内容变化） |
+| 鼠标移动（CDP Input） | ✅ 放大镜读数与顶部面板同步刷新（`#FFFFFF` → `#000000` 等） |
+| 左键点击（CDP Input） | ✅ toast「已复制 #FFFFFF」与实际读数一致；picker 遮罩页关闭，只剩主窗（`afterClickTargets: ["http://tauri.localhost/"]`）；系统剪贴板 `Get-Clipboard` = `#FFFFFF`（实测确有写入） |
+| `ruler_start`（主窗调） | ✅ 新开 `screenshot.html?mode=ruler`；`#anno` 铺满物理分辨率 `3840×2160`（`annoDisplay: block`） |
+| 标尺绘制 | ✅ 顶部刻度带已绘制（`topBandNonEmpty: 127611` 物理像素非透明） |
+| 标尺拖拽（200,200 → 520,360） | ✅ 测量线/读数绘制，不报错 |
+| Esc | ✅ 遮罩页关闭，只剩主窗 |
+| 踩坑/环境 | 测试机 3840×2160 @ scale 2；CDP 的 `navigator.clipboard.readText()` 在无焦点文档上会被 WebView2 拒（`Document is not focused`），剪贴板以 PowerShell `Get-Clipboard` 为准 |
 
 ---
 
@@ -115,4 +156,6 @@
 | 做种管理（seed ratio / 暂停做种） | aria2 daemon 默认 `--seed-ratio=1.0`，面板未暴露调节，单独做 |
 | 分类保存规则（按类别分目录） | 需类别映射表（`CAT` 规则），v1 未做 |
 | RSS 的 OPML 导入/导出 | 未做 |
+| 取色器：抓屏是一帧快照（点开遮罩后屏幕变化不跟随） | 与截图/滚动截屏同一管线，实时取色需逐帧抓屏循环，单独做 |
+| 标尺：仅主屏 | 多屏需跨显示器坐标系，同滚动截屏差距一并处理 |
 | 录屏系统声音回环 / 滚动截屏多屏 / 动态壁纸 / RAW+ICC / AI 整理与标注 / 云存储 | 仍挂总账（需凭据、大依赖或平台 API 差异） |

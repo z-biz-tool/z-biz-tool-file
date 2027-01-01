@@ -74,6 +74,21 @@ function isScrollMode(): boolean {
   return new URLSearchParams(window.location.search).get("mode") === "scroll";
 }
 
+/** 独立取色器（?mode=picker，ShareX Color Picker）：鼠标处吸色，点击复制后关窗。 */
+function isPickerMode(): boolean {
+  return new URLSearchParams(window.location.search).get("mode") === "picker";
+}
+
+/** 屏幕标尺（?mode=ruler，ShareX Screen Ruler）：全屏刻度 + 拖拽量两点距离。 */
+function isRulerMode(): boolean {
+  return new URLSearchParams(window.location.search).get("mode") === "ruler";
+}
+
+/** 取色/标尺模式的收尾走 pixel_tools_finish（关 picker/ruler 窗、亮回主窗）。 */
+function pixelMode(): boolean {
+  return isPickerMode() || isRulerMode();
+}
+
 function toastMsg(text: string, stay = false): void {
   toast.textContent = text;
   toast.style.display = "block";
@@ -85,7 +100,251 @@ function toastMsg(text: string, stay = false): void {
 }
 
 function finish(): void {
+  if (pixelMode()) {
+    void invoke("pixel_tools_finish");
+    return;
+  }
   void invoke(isScrollMode() ? "scrollshot_finish" : "screenshot_finish");
+}
+
+// ───────────────────────── 取色器 / 屏幕标尺（?mode=picker|ruler） ─────────────────────────
+//
+// 与截图共用同一套「抓主屏 PNG → 全屏遮罩」：底图就是按下入口那一刻的整屏画面，
+// 所以吸色/量距都在**已抓到的 PNG** 上做，不跟实时屏幕抢鼠标。
+// 取色：鼠标处 8x 放大镜（drawLens 复用）+ HEX/RGB 面板，左键点击 = 复制 HEX 并关窗。
+// 标尺：四边刻度（10/50/100 CSS px 三级，刻度数字是物理像素）+ 拖拽量两点距离
+//      （Δx × Δy + 直线距离，全是物理像素）；单击不拖 = 退出。
+
+let pickerCanvas: CanvasRenderingContext2D | null = null;
+let pickerPanel: HTMLDivElement | null = null;
+let pickerSwatch: HTMLDivElement | null = null;
+let pickerText: HTMLDivElement | null = null;
+
+function ensurePickerCanvas(): CanvasRenderingContext2D | null {
+  if (pickerCanvas || !info) return pickerCanvas;
+  const c = document.createElement("canvas");
+  c.width = info.width;
+  c.height = info.height;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(shot, 0, 0);
+  pickerCanvas = ctx;
+  return ctx;
+}
+
+/** 读物理像素颜色（坐标先夹到图内，越界不报错） */
+function sampleColorAt(cx: number, cy: number): { hex: string; rgb: string } | null {
+  const ctx = ensurePickerCanvas();
+  if (!ctx || !info) return null;
+  const px = Math.max(0, Math.min(info.width - 1, Math.round(cx * scale)));
+  const py = Math.max(0, Math.min(info.height - 1, Math.round(cy * scale)));
+  try {
+    const d = ctx.getImageData(px, py, 1, 1).data;
+    const hex = `#${[d[0], d[1], d[2]]
+      .map((v) => v.toString(16).padStart(2, "0"))
+      .join("")
+      .toUpperCase()}`;
+    return { hex, rgb: `rgb(${d[0]}, ${d[1]}, ${d[2]})` };
+  } catch {
+    return null;
+  }
+}
+
+async function copyPickerColor(cx: number, cy: number): Promise<void> {
+  const s = sampleColorAt(cx, cy);
+  if (!s) {
+    finish();
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(s.hex);
+    toastMsg(`已复制 ${s.hex}`);
+  } catch {
+    toastMsg(`复制失败，颜色是 ${s.hex}`, true);
+    return;
+  }
+  setTimeout(finish, 350);
+}
+
+function enterPicker(): void {
+  if (!info) return;
+  mask.style.background = "none";
+  hint.style.display = "none";
+  // 信息面板：色块 + HEX + RGB，贴着视口顶部居中
+  pickerPanel = document.createElement("div");
+  pickerPanel.style.cssText =
+    "position:fixed;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;" +
+    "background:rgba(17,24,39,0.9);color:#fff;font:13px/1.5 Consolas,monospace;padding:8px 14px;border-radius:10px;" +
+    "border:1px solid #3b4559;z-index:50;pointer-events:none;white-space:nowrap;";
+  pickerSwatch = document.createElement("div");
+  pickerSwatch.style.cssText = "width:42px;height:42px;border-radius:6px;border:2px solid #fff;background:#000;";
+  pickerText = document.createElement("div");
+  pickerText.innerHTML = "移动鼠标取色 · 左键点击 <b>复制 HEX</b> · Esc / 右键 取消";
+  pickerPanel.appendChild(pickerSwatch);
+  pickerPanel.appendChild(pickerText);
+  app.appendChild(pickerPanel);
+}
+
+function onPickerMove(e: MouseEvent): void {
+  drawLens(e.clientX, e.clientY);
+  const s = sampleColorAt(e.clientX, e.clientY);
+  if (!s) return;
+  lensHex.textContent = s.hex;
+  if (pickerSwatch) pickerSwatch.style.background = s.hex;
+  if (pickerText) pickerText.innerHTML = `<b style="font-size:16px">${s.hex}</b> · ${s.rgb} · 左键点击复制`;
+}
+
+// ── 标尺 ──
+
+let rulerStart: { x: number; y: number } | null = null;
+let rulerCur: { x: number; y: number } | null = null;
+let rulerDragging = false;
+
+function drawRulers(): void {
+  if (!info) return;
+  const ctx = anno.getContext("2d");
+  if (!ctx) return;
+  const W = anno.width;
+  const H = anno.height;
+  ctx.clearRect(0, 0, W, H);
+  const dpr = window.devicePixelRatio || 1;
+  // 顶部横尺 + 左侧竖尺：每 10 CSS px 短刻度、50 中刻度、100 长刻度带数字（数字=物理像素）
+  const drawAxis = (horizontal: boolean) => {
+    const lenCss = horizontal ? window.innerWidth : window.innerHeight;
+    ctx.fillStyle = "rgba(17,24,39,0.86)";
+    const band = Math.round(22 * dpr);
+    if (horizontal) ctx.fillRect(0, 0, W, band);
+    else ctx.fillRect(0, 0, band, H);
+    ctx.strokeStyle = "rgba(255,255,255,0.85)";
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.font = `${Math.round(10 * dpr)}px Consolas, monospace`;
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = Math.max(1, Math.round(dpr));
+    for (let css = 0; css <= lenCss; css += 10) {
+      const phys = css * scale;
+      const major = css % 100 === 0;
+      const mid = css % 50 === 0;
+      const tickCss = major ? 16 : mid ? 10 : 5;
+      const tickPhys = tickCss * dpr;
+      ctx.beginPath();
+      if (horizontal) {
+        ctx.moveTo(phys, 0);
+        ctx.lineTo(phys, tickPhys);
+      } else {
+        ctx.moveTo(0, phys);
+        ctx.lineTo(tickPhys, phys);
+      }
+      ctx.stroke();
+      if (major && css > 0) {
+        const label = String(Math.round(phys));
+        if (horizontal) ctx.fillText(label, phys + 3 * dpr, 9 * dpr);
+        else {
+          ctx.save();
+          ctx.translate(9 * dpr, phys + 3 * dpr);
+          ctx.rotate(Math.PI / 2);
+          ctx.fillText(label, 0, 0);
+          ctx.restore();
+        }
+      }
+    }
+    // 0 起点小三角
+    ctx.fillStyle = "#2f88ff";
+    if (horizontal) ctx.fillRect(0, 0, Math.round(4 * dpr), band);
+    else ctx.fillRect(0, 0, band, Math.round(4 * dpr));
+  };
+  drawAxis(true);
+  drawAxis(false);
+  // 测量线
+  if (rulerStart && rulerCur) {
+    const x1 = rulerStart.x * scale;
+    const y1 = rulerStart.y * scale;
+    const x2 = rulerCur.x * scale;
+    const y2 = rulerCur.y * scale;
+    ctx.strokeStyle = "#2f88ff";
+    ctx.lineWidth = Math.max(2, Math.round(1.5 * dpr));
+    ctx.setLineDash([Math.round(6 * dpr), Math.round(4 * dpr)]);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // 端点小方块
+    for (const [px, py] of [
+      [x1, y1],
+      [x2, y2],
+    ]) {
+      ctx.fillStyle = "#2f88ff";
+      ctx.fillRect(px - 4 * dpr, py - 4 * dpr, 8 * dpr, 8 * dpr);
+      ctx.strokeStyle = "#fff";
+      ctx.strokeRect(px - 4 * dpr, py - 4 * dpr, 8 * dpr, 8 * dpr);
+    }
+    const dx = Math.abs(Math.round(x2 - x1));
+    const dy = Math.abs(Math.round(y2 - y1));
+    const dist = Math.round(Math.hypot(dx, dy));
+    const label = `${dx} × ${dy} px · 直线 ${dist} px`;
+    ctx.font = `bold ${Math.round(13 * dpr)}px Consolas, monospace`;
+    const tw = ctx.measureText(label).width;
+    const lx = Math.min(W - tw - 16 * dpr, Math.max(8 * dpr, (x1 + x2) / 2 - tw / 2));
+    const ly = Math.min(H - 34 * dpr, Math.max(30 * dpr, (y1 + y2) / 2 - 30 * dpr));
+    ctx.fillStyle = "rgba(17,24,39,0.92)";
+    ctx.fillRect(lx - 8 * dpr, ly - 11 * dpr, tw + 16 * dpr, 24 * dpr);
+    ctx.fillStyle = "#fff";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, lx, ly + 1 * dpr);
+  }
+}
+
+function enterRuler(): void {
+  if (!info) return;
+  mask.style.background = "rgba(0,0,0,0.16)";
+  hint.style.display = "none";
+  anno.width = info.width;
+  anno.height = info.height;
+  anno.style.display = "block";
+  anno.style.left = "0px";
+  anno.style.top = "0px";
+  anno.style.width = "100vw";
+  anno.style.height = "100vh";
+  drawRulers();
+  toastMsg(
+    `屏幕标尺：左键拖拽量两点距离（物理像素 ${info.width}×${info.height}）· 单击 / Esc 取消`,
+    true,
+  );
+  setTimeout(() => {
+    toast.style.display = "none";
+  }, 2600);
+}
+
+function onRulerDown(e: MouseEvent): void {
+  if (e.button === 2) {
+    finish();
+    return;
+  }
+  if (e.button !== 0) return;
+  rulerDragging = true;
+  rulerStart = { x: e.clientX, y: e.clientY };
+  rulerCur = { x: e.clientX, y: e.clientY };
+  drawRulers();
+}
+
+function onRulerMove(e: MouseEvent): void {
+  if (!rulerDragging || !rulerStart) return;
+  rulerCur = { x: e.clientX, y: e.clientY };
+  drawRulers();
+}
+
+function onRulerUp(e: MouseEvent): void {
+  if (!rulerDragging || !rulerStart) return;
+  rulerDragging = false;
+  const dx = Math.abs(e.clientX - rulerStart.x);
+  const dy = Math.abs(e.clientY - rulerStart.y);
+  if (dx < 3 && dy < 3) {
+    // 单击不拖 = 退出（与 ShareX Ruler 单击关闭一致）
+    finish();
+    return;
+  }
+  rulerCur = { x: e.clientX, y: e.clientY };
+  drawRulers();
 }
 
 // ───────────────────────── 拖选 ─────────────────────────
@@ -174,6 +433,20 @@ function resetToSelect(): void {
 }
 
 app.addEventListener("mousedown", (e) => {
+  if (isPickerMode()) {
+    if (e.button === 2) {
+      finish();
+      return;
+    }
+    if (e.button === 0) {
+      void copyPickerColor(e.clientX, e.clientY);
+    }
+    return;
+  }
+  if (isRulerMode()) {
+    onRulerDown(e);
+    return;
+  }
   if (busy) return;
   const target = e.target instanceof Element ? e.target : null;
   if (target?.closest("#bar, #textinput, #anno")) return;
@@ -205,6 +478,14 @@ app.addEventListener("mousedown", (e) => {
 });
 
 window.addEventListener("mousemove", (e) => {
+  if (isPickerMode()) {
+    onPickerMove(e);
+    return;
+  }
+  if (isRulerMode()) {
+    onRulerMove(e);
+    return;
+  }
   if (!dragging) return;
   const x = Math.min(startX, e.clientX);
   const y = Math.min(startY, e.clientY);
@@ -217,7 +498,12 @@ window.addEventListener("mousemove", (e) => {
   drawLens(e.clientX, e.clientY);
 });
 
-window.addEventListener("mouseup", () => {
+window.addEventListener("mouseup", (e) => {
+  if (isRulerMode()) {
+    onRulerUp(e);
+    return;
+  }
+  if (isPickerMode()) return;
   if (!dragging) return;
   dragging = false;
   hideAimAids();
@@ -395,7 +681,8 @@ function applyStyle(ctx: CanvasRenderingContext2D): void {
 }
 
 anno.addEventListener("mousedown", (e) => {
-  if (busy || e.button !== 0) return;
+  // 标尺模式整屏压着 #anno：别让标注画布把测量拖拽当成画形状
+  if (pixelMode() || busy || e.button !== 0) return;
   const p = physPoint(e);
   const ctx = anno.getContext("2d");
   if (!ctx) return;
@@ -842,7 +1129,9 @@ async function boot(): Promise<void> {
     return;
   }
   try {
-    info = await invoke<ShotInfo>(isScrollMode() ? "scrollshot_info" : "screenshot_info");
+    info = await invoke<ShotInfo>(
+      pixelMode() ? "pixel_tools_info" : isScrollMode() ? "scrollshot_info" : "screenshot_info",
+    );
     if (isScrollMode()) {
       hint.textContent = "拖选要滚动截取的区域 · 松开即开始自动滚动 · Esc / 右键 取消";
     }
@@ -857,6 +1146,14 @@ async function boot(): Promise<void> {
     const logicalW = document.documentElement.clientWidth;
     if (shot.naturalWidth > 0 && logicalW > 0) {
       scale = shot.naturalWidth / logicalW;
+    }
+    if (isPickerMode()) {
+      enterPicker();
+      return;
+    }
+    if (isRulerMode()) {
+      enterRuler();
+      return;
     }
   } catch {
     finish();
