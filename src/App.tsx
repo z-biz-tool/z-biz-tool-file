@@ -27,6 +27,7 @@ import {
   ExpandOutlined,
   FilePdfOutlined,
   ScanOutlined,
+  TranslationOutlined,
   CloudDownloadOutlined,
   BookOutlined,
   ReadOutlined,
@@ -89,6 +90,9 @@ import { toKeySet } from "./utils/virtualList";
 import { getTagColor, getTagTextColor } from "./utils/tagColor";
 import { Skeleton } from "antd";
 import ErrorBoundary from "./components/ErrorBoundary";
+// 行内重命名输入框：只有真的在改名时才渲染，所以用动态 import 单独切块 ——
+// 它要是静态 import，就会被并进首屏 chunk，把首屏体积顶出门禁（见 startupPayload 门禁）
+const InlineRenameInput = lazy(() => import("./components/InlineRenameInput"));
 import { resolveHomeDir, homeDirSync } from "./utils/homeDir";
 import { batchToast, placeBatch } from "./utils/conflictChoice";
 import { syncDirIndex } from "./services/indexService";
@@ -147,6 +151,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { checkFileNameForCreate, sanitizeFileNameInput } from "./utils/validateFileName";
 import { topmostLayer, type LayerState } from "./utils/layerStack";
 import { countLabel as statusCountLabel, pathLabel as statusPathLabel } from "./utils/statusBar";
+import { resolveRenameAction } from "./utils/renameAction";
 
 /**
  * 可拖拽列宽的表头单元格。
@@ -395,6 +400,8 @@ const ArchiveExplorer = lazyModal(() => import("./components/ArchiveExplorer"));
 const PdfTools = lazyModal(() => import("./components/PdfTools"));
 const DiffViewer = lazyModal(() => import("./components/DiffViewer"));
 const OcrTool = lazyModal(() => import("./components/OcrTool"));
+const TranslateTool = lazyModal(() => import("./components/TranslateTool"));
+const FtsIndexPanel = lazyModal(() => import("./components/FtsIndexPanel"));
 const VideoCutModal = lazyModal(() => import("./components/VideoCutModal"));
 const ScreenRecordModal = lazyModal(() => import("./components/ScreenRecordModal"));
 const ScrollShotResultModal = lazyModal(() => import("./components/ScrollShotResultModal"));
@@ -445,6 +452,13 @@ function AppShellInner() {
     oldName: string;
   }>({ visible: false, path: "", oldName: "" });
   const [newName, setNewName] = useState("");
+  // 行内重命名（Files 式）：F2 直接在名称格里改，不再弹窗。
+  // 多选时 F2 仍走批量重命名弹窗 —— 一次只能改一个名字，行内编辑没有承载多选的地方。
+  const [inlineRename, setInlineRename] = useState<{
+    path: string;
+    oldName: string;
+    draft: string;
+  } | null>(null);
   const [createModal, setCreateModal] = useState<{
     visible: boolean;
     type: "file" | "dir";
@@ -480,6 +494,10 @@ function AppShellInner() {
   const [pdfToolsPath, setPdfToolsPath] = useState<string | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
   const [ocrOpen, setOcrOpen] = useState(false);
+  // 翻译面板：initialText 来自选区翻译快捷键（Ctrl+Shift+T）
+  const [translateOpen, setTranslateOpen] = useState(false);
+  const [ftsIndexOpen, setFtsIndexOpen] = useState(false);
+  const [translateInitialText, setTranslateInitialText] = useState<string | undefined>(undefined);
   // 无损视频剪辑（LosslessCut 式）与录屏（snow-shot 式）
   const [videoCutOpen, setVideoCutOpen] = useState(false);
   const [videoCutPath, setVideoCutPath] = useState<string | null>(null);
@@ -1502,20 +1520,34 @@ function AppShellInner() {
     [currentPath, handleDelete, loadDirectory, message, modal],
   );
 
+  // 重命名提交（弹窗与行内编辑共用一条路径，行为/报错文案一致）
+  const commitRename = useCallback(
+    async (oldPath: string, oldName: string, next: string) => {
+      const target = next.trim();
+      if (!target) return;
+      if (target === oldName) {
+        setInlineRename(null);
+        return;
+      }
+      try {
+        await invoke("rename_file", { oldPath, newName: target });
+        message.success(`已把「${oldName}」重命名为「${target}」`);
+        loadDirectory(currentPath);
+        setInlineRename(null);
+        // 失败时留着编辑框：用户改一下名字就能重试
+      } catch (err) {
+        message.error(`重命名「${oldName}」失败：${errorText(err)}`);
+      }
+    },
+    [currentPath, loadDirectory, message],
+  );
+
   // 重命名
   const handleRename = useCallback(async () => {
     if (!renameModal.path || !newName.trim()) return;
-    const target = newName.trim();
-    try {
-      await invoke("rename_file", { oldPath: renameModal.path, newName: target });
-      message.success(`已把「${renameModal.oldName}」重命名为「${target}」`);
-      loadDirectory(currentPath);
-      // 失败时留着弹窗：用户改一下名字就能重试
-      setRenameModal({ visible: false, path: "", oldName: "" });
-    } catch (err) {
-      message.error(`重命名「${renameModal.oldName}」失败：${errorText(err)}`);
-    }
-  }, [renameModal.path, renameModal.oldName, newName, currentPath, loadDirectory, message]);
+    await commitRename(renameModal.path, renameModal.oldName, newName);
+    setRenameModal({ visible: false, path: "", oldName: "" });
+  }, [renameModal.path, renameModal.oldName, newName, commitRename]);
 
   /**
    * 打开：目录进入、压缩包进归档浏览器、其余交给默认应用。
@@ -1772,7 +1804,7 @@ function AppShellInner() {
       { type: "divider" as const },
       { key: "copy", label: `复制${hint("复制选中")}`, icon: <CopyOutlined />, onClick: () => handleCopy([record]) },
       { key: "cut", label: `剪切${hint("剪切选中")}`, icon: <ScissorOutlined />, onClick: () => handleCut([record]) },
-      { key: "rename", label: `重命名${hint("重命名选中项")}`, icon: <EditOutlined />, onClick: () => handleRenameOne([record]) },
+      { key: "rename", label: `重命名${hint("重命名选中项（单选行内编辑 / 多选批量重命名）")}`, icon: <EditOutlined />, onClick: () => handleRenameOne([record]) },
       { key: "copy-path", label: "复制完整路径", icon: <CopyFilled />, onClick: () => {
         void copyToClipboard(record.path, "已复制路径");
       }},
@@ -2088,6 +2120,34 @@ function AppShellInner() {
         const visual = getFileTypeVisual(record.name, record.is_dir);
         const tag = tagsByPath[record.path];
         const tagColor = tag?.color ? getTagColor(tag.color) : undefined;
+        // 行内重命名态：名称格换成输入框，其余列照旧（Explorer 的做法）
+        if (inlineRename && inlineRename.path === record.path) {
+          return (
+            <div
+              style={{ display: "flex", alignItems: "center", gap: 6 }}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              <span style={{ color: visual.color, display: "inline-flex", fontSize: 14 }}>
+                {visual.icon}
+              </span>
+              <Suspense fallback={<span style={{ color: visual.color, fontSize: 14 }}>{visual.icon}</span>}>
+                <InlineRenameInput
+                  value={inlineRename.draft}
+                  onChange={(draft) =>
+                    setInlineRename((prev) => (prev ? { ...prev, draft } : prev))
+                  }
+                  onCommit={() => {
+                    const editing = inlineRename;
+                    setInlineRename(null);
+                    void commitRename(editing.path, editing.oldName, editing.draft);
+                  }}
+                  onCancel={() => setInlineRename(null)}
+                />
+              </Suspense>
+            </div>
+          );
+        }
         return (
           <div
             draggable
@@ -2185,7 +2245,7 @@ function AppShellInner() {
       onHeaderCell: () => ({ "data-column-key": "modified" } as React.ThHTMLAttributes<HTMLTableHeaderCellElement>),
       render: (modified: number) => formatTime(modified),
     },
-  ], [selectedFile, handleRowDragStart, handleRowDragEnd, navigateTo, handleOpen, columnWidths]);
+  ], [selectedFile, handleRowDragStart, handleRowDragEnd, navigateTo, handleOpen, columnWidths, inlineRename, commitRename]);
 
   // 快速过滤后的 fileList（用于表格）
   const filteredFileList = useMemo(
@@ -2343,6 +2403,8 @@ function AppShellInner() {
     pdfTools: pdfToolsOpen,
     diff: diffOpen,
     ocr: ocrOpen,
+    translate: translateOpen,
+    ftsIndex: ftsIndexOpen,
     videoCut: videoCutOpen,
     screenRecord: screenRecordOpen,
     scrollShot: !!scrollShotResult,
@@ -2489,6 +2551,24 @@ function AppShellInner() {
     { key: "ArrowUp", alt: true, handler: goUp, description: "返回上级", group: "导航" },
     { key: "r", meta: true, handler: () => currentPath && loadDirectory(currentPath), description: "刷新当前目录", group: "导航" },
     { key: "t", meta: true, handler: () => { openTab(currentPath || homeDirSync()); }, description: "新建标签页", group: "标签页" },
+    // 选区翻译：取窗口里的选中文字直接送翻译面板（pot-app 的「划词」退化版 ——
+    // 全局 UIAutomation 钩子要装额外进程，成本不划算；窗口选区够用）
+    {
+      key: "t",
+      meta: true,
+      shift: true,
+      handler: () => {
+        const picked = window.getSelection()?.toString().trim() ?? "";
+        if (!picked) {
+          message.warning("先选中一段文字，再按 Ctrl+Shift+T 翻译");
+          return;
+        }
+        setTranslateInitialText(picked);
+        setTranslateOpen(true);
+      },
+      description: "翻译选中的文字",
+      group: "工具",
+    },
     { key: "w", meta: true, handler: () => { activeTabId && closeTab(activeTabId); }, description: "关闭当前标签页", group: "标签页" },
     { key: "h", meta: true, shift: true, handler: () => setShowHidden(!showHidden), description: "显示/隐藏隐藏文件", group: "视图" },
     { key: "1", meta: true, handler: () => setViewMode("table"), description: "表格视图", group: "视图" },
@@ -2509,7 +2589,28 @@ function AppShellInner() {
     // Enter 一直是"改文件名"，但只对单个文件生效：选中目录按 Enter 什么都没有发生，
     // 想改文件夹名也只能右键。现在 Enter 与双击同义，重命名让给 F2（两平台通用）。
     { key: "Enter", handler: () => handleOpen(selectedFiles), allowInInput: false, description: "打开选中项（目录进入 / 压缩包浏览 / 文件用默认应用）", group: "导航" },
-    { key: "F2", handler: () => handleRenameOne(selectedFiles), allowInInput: false, description: "重命名选中项", group: "文件" },
+    // F2 = 行内重命名（Files/Explorer 式）：单选时在名称格里直接改；
+    // 多选时行内编辑没有承载的地方，退回批量重命名弹窗。
+    {
+      key: "F2",
+      handler: () => {
+        // 已经在行内编辑中：F2 不该把编辑态重置掉（否则正在打的字会丢）
+        if (inlineRename) return;
+        const action = resolveRenameAction(selectedFiles);
+        if (action.kind === "inline") {
+          setInlineRename({ path: action.path, oldName: action.name, draft: action.name });
+          return;
+        }
+        if (action.kind === "batch") {
+          setBatchRenameOpen(true);
+          return;
+        }
+        message.warning("请先选中要重命名的项目");
+      },
+      allowInInput: false,
+      description: "重命名选中项（单选行内编辑 / 多选批量重命名）",
+      group: "文件",
+    },
     // 归档那组。⌘⇧A / ⌘⇧E 对齐全站"主修饰键 + Shift = 对选中项动手"的既有口径
     // （⌘⇧N 新建文件、⌘⇧H 隐藏文件、⌘⇧⌫ 永久删除），也和 7-Zip 的 A / X 习惯对得上。
     { key: "a", meta: true, shift: true, handler: () => { void handleCompress(); }, description: "压缩选中项", group: "归档" },
@@ -2558,6 +2659,8 @@ function AppShellInner() {
         pdfTools: () => { setPdfToolsOpen(false); setPdfToolsPath(null); },
         diff: () => setDiffOpen(false),
         ocr: () => setOcrOpen(false),
+        translate: () => { setTranslateOpen(false); setTranslateInitialText(undefined); },
+        ftsIndex: () => setFtsIndexOpen(false),
         videoCut: () => { setVideoCutOpen(false); setVideoCutPath(null); },
         screenRecord: () => setScreenRecordOpen(false),
         scrollShot: () => setScrollShotResult(null),
@@ -2604,6 +2707,8 @@ function AppShellInner() {
     // ← → 现在按视图条件注册，漏了 viewMode 就会永远停在首帧那个视图上
     viewMode, moveSelection,
     jumpSelection, copyToClipboard, selectionAnchor,
+    // 行内重命名态：F2 在编辑中要忽略它，spec 闭包里读的是最新值
+    inlineRename,
     newFileTemplateOpen, terminalVisible, shortcutHelpOpen,
   ]);
   // 只在「文件管理」板块内生效：终端板块自己也注册了一套全局快捷键（分屏、搜索、
@@ -2720,6 +2825,16 @@ function AppShellInner() {
           <SidebarPanel title="搜索" icon={<SearchOutlined />} onClose={() => setRailActive("")}>
             <div style={{ padding: 8 }}>
               <SearchBar rootPath={rootPath} />
+            </div>
+            <div style={{ padding: 8, paddingTop: 0 }}>
+              <Button
+                size="small"
+                block
+                icon={<ThunderboltOutlined />}
+                onClick={() => setFtsIndexOpen(true)}
+              >
+                全盘秒搜索引（FTS5）
+              </Button>
             </div>
           </SidebarPanel>
         );
@@ -3136,6 +3251,15 @@ function AppShellInner() {
                 },
                 { key: "diff", icon: <SwapOutlined />, label: "文件对比（Diff / 目录对比）", onClick: () => setDiffOpen(true) },
                 { key: "ocr", icon: <ScanOutlined />, label: "OCR 文字识别（图片/PDF/截屏取字/去水印）", onClick: () => setOcrOpen(true) },
+                {
+                  key: "translate",
+                  icon: <TranslationOutlined />,
+                  label: "翻译与朗读（文本/截图/选区 + TTS）",
+                  onClick: () => {
+                    setTranslateInitialText(undefined);
+                    setTranslateOpen(true);
+                  },
+                },
                 { key: "video-cut", icon: <ScissorOutlined />, label: "无损视频剪辑（LosslessCut 式）", onClick: () => { setVideoCutPath(null); setVideoCutOpen(true); } },
                 { key: "screen-record", icon: <VideoCameraOutlined />, label: "录屏（MP4）", onClick: () => setScreenRecordOpen(true) },
                 { type: "divider" },
@@ -3847,6 +3971,19 @@ function AppShellInner() {
         onClose={() => setOcrOpen(false)}
         initialPath={selectedFile?.path ?? null}
       />
+
+      {/* 翻译与朗读（pot-app 式） */}
+      <TranslateTool
+        open={translateOpen}
+        onClose={() => {
+          setTranslateOpen(false);
+          setTranslateInitialText(undefined);
+        }}
+        initialText={translateInitialText}
+      />
+
+      {/* 全盘秒搜索引管理（FTS5 索引） */}
+      <FtsIndexPanel open={ftsIndexOpen} onClose={() => setFtsIndexOpen(false)} />
 
       {/* 无损视频剪辑（LosslessCut 式） */}
       <VideoCutModal

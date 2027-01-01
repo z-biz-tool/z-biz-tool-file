@@ -1,8 +1,8 @@
 /**
  * 统一搜索面板（Ctrl+Shift+K 唤起）。
  *
- * 不加后端命令：五路检索全部复用已注册的 Tauri 命令并行发出
- * （文件名/全文走 indexer，图书走 library_query，词库走 glossary_search，
+ * 不加后端命令：六路检索全部复用已注册的 Tauri 命令并行发出
+ * （文件名/全文走 indexer、全盘秒搜走 FTS5、图书走 library_query，词库走 glossary_search，
  * 认知库先 kb_base_list 再逐库 kb_search），Promise.allSettled 兜底，
  * 单路挂了只少一组，不炸整面板。结果按 组→组 平铺，↑↓ 移动、Enter 激活。
  */
@@ -16,6 +16,7 @@ import {
   TagsOutlined,
   DatabaseOutlined,
   FolderOpenOutlined,
+  ThunderboltOutlined,
 } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -59,9 +60,19 @@ interface KbHit {
   snippet: string;
   score: number;
 }
+/** FTS5 全盘秒搜命中 */
+interface FtsHit {
+  path: string;
+  name: string;
+  is_dir: boolean;
+  size: number;
+  modified_ms: number;
+  score: number;
+}
 
 type Row =
   | { g: "files"; label: string; sub: string; path: string; isDir: boolean }
+  | { g: "fts"; label: string; sub: string; path: string; isDir: boolean }
   | { g: "content"; label: string; sub: string; path: string }
   | { g: "books"; label: string; sub: string; bookId: string }
   | { g: "glossary"; label: string; sub: string; term: string; content: string }
@@ -71,6 +82,7 @@ export type { Row };
 
 const GROUP_LABEL: Record<Row["g"], string> = {
   files: "文件",
+  fts: "全盘秒搜",
   content: "全文",
   books: "图书",
   glossary: "词库",
@@ -79,6 +91,7 @@ const GROUP_LABEL: Record<Row["g"], string> = {
 
 const GROUP_ICON: Record<Row["g"], React.ReactNode> = {
   files: <FileOutlined aria-hidden />,
+  fts: <ThunderboltOutlined aria-hidden />,
   content: <FileTextOutlined aria-hidden />,
   books: <BookOutlined aria-hidden />,
   glossary: <TagsOutlined aria-hidden />,
@@ -91,8 +104,10 @@ function clipRow(rows: Row[], g: Row["g"], n: number): Row[] {
 }
 
 export async function runSearch(q: string): Promise<Row[]> {
-  const [files, content, books, terms, kbBases] = await Promise.allSettled([
+  const [files, fts, content, books, terms, kbBases] = await Promise.allSettled([
     invoke<{ results: FileHit[] }>("indexer_search_files", { query: q, maxResults: 12 }),
+    // FTS5 全盘秒搜：索引建好后才是毫秒级；没建索引时这一路直接失败，不影响其它路
+    invoke<FtsHit[]>("fts_search", { query: q, limit: 20 }),
     invoke<{ results: ContentHit[] }>("indexer_search_content", { query: q, maxResults: 8 }),
     invoke<BookHit[]>("library_query", { filter: { search: q, sort: "title" } }),
     invoke<TermHit[]>("glossary_search", { query: q, topN: 8 }),
@@ -103,6 +118,11 @@ export async function runSearch(q: string): Promise<Row[]> {
   if (files.status === "fulfilled") {
     for (const r of files.value.results.slice(0, 12)) {
       rows.push({ g: "files", label: r.name, sub: r.path, path: r.path, isDir: r.is_dir });
+    }
+  }
+  if (fts.status === "fulfilled") {
+    for (const r of fts.value.slice(0, 20)) {
+      rows.push({ g: "fts", label: r.name, sub: r.path, path: r.path, isDir: r.is_dir });
     }
   }
   if (content.status === "fulfilled") {
@@ -139,6 +159,7 @@ export async function runSearch(q: string): Promise<Row[]> {
   // 每组截断后整体限长，避免面板无限长
   return [
     ...clipRow(rows, "files", 12),
+    ...clipRow(rows, "fts", 20),
     ...clipRow(rows, "content", 8),
     ...clipRow(rows, "books", 10),
     ...clipRow(rows, "glossary", 8),
@@ -202,6 +223,7 @@ export default function UnifiedSearchModal({ open, onClose, onOpenBook, onNaviga
   const activate = (row: Row) => {
     switch (row.g) {
       case "files":
+      case "fts":
         if (row.isDir) {
           void invoke("reveal_in_finder", { path: row.path }).catch(() => {});
         } else {

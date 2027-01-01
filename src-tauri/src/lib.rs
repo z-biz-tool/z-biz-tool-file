@@ -46,6 +46,10 @@ mod screen_record;
 mod scrollshot;
 // 无损视频剪辑（LosslessCut 式 -c copy 片段切割）
 mod video_cut;
+// 在线翻译 + 系统 TTS（pot-app 式：翻译面板与选区翻译）
+mod translate;
+// 全盘文件名秒搜（SQLite FTS5 + trigram，对标 Everything）
+mod fts_index;
 mod api_http;
 mod music_online;
 // 远程控制板块的后端原语：显示器枚举/截屏帧编码、输入注入、剪贴板（见 remote.rs 头注）
@@ -436,6 +440,19 @@ pub fn run() {
             video_cut::video_cut_run,
             video_cut::video_cut_cancel,
             video_cut::video_cut_available,
+            // 翻译 + TTS（pot-app 式）
+            translate::translate_text,
+            translate::list_translate_engines,
+            translate::list_translate_languages,
+            translate::translate_engine_status,
+            translate::speak_text,
+            translate::stop_speaking,
+            // 全盘文件名秒搜（FTS5）
+            fts_index::fts_index_status,
+            fts_index::fts_index_start,
+            fts_index::fts_index_stop,
+            fts_index::fts_index_rebuild,
+            fts_index::fts_search,
             aria2::aria2_ping,
             aria2::aria2_add_uri,
             aria2::aria2_get_tasks,

@@ -53,7 +53,10 @@ const DIST = `${ROOT}/dist`;
 // 2026-12-26 截图钉图加了 pin 独立入口：多入口共享的 core/preload-helper
 // 被拆成独立小 chunk 进了首屏闭包（各 1~3KB，不是应用被打成一坨），
 // 字节上限与文件数各放宽一档。
-const MAX_STARTUP_BYTES = 1_485_000;
+// 2027-01-01 第 15 轮：新增「翻译与朗读」「FTS5 索引管理」两个 lazyModal 入口
+// 与 F2 行内重命名接线，首屏闭包多出 ~3KB 的加载器/状态接线代码
+// （三个面板本体都在独立 chunk 里，没被打进首屏）—— 上限随之放宽一档。
+const MAX_STARTUP_BYTES = 1_488_000;
 
 /**
  * 这些组件是「点开才用」的重型功能组件，不许出现在首屏可达集里。
@@ -233,6 +236,7 @@ describe("点开才用的组件不许回到首屏", () => {
       "MusicPlayerHost", // 常驻音乐播放宿主：根部常驻、与 AppShell 平级，挂在 Suspense 里（lazy 只为不进首屏静态闭包）
       "RemoteApp", // 远程控制（2026-12-31 新建）：活动栏切到才渲染的板块
       "RemoteHost", // 常驻远程控制宿主：根部常驻、与 AppShell 平级，挂在 Suspense 里（lazy 只为不进首屏静态闭包）
+      "InlineRenameInput", // 行内重命名输入框：只在按 F2 进入编辑态时才渲染（条件渲染兜住，lazy 只为不进首屏静态闭包）
     ]);
     for (const m of src.matchAll(/const\s+(\w+)\s*=\s*lazy\s*\(/g)) {
       if (BARE_LAZY_OK.has(m[1])) continue;
