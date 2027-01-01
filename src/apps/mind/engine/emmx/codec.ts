@@ -525,6 +525,9 @@ function parseShape(n: XmlNode, rels: Record<string, string>, warnings: string[]
   }
   const labels = vnode(find(n, "Labels"), "V");
   if (labels) extras.labels = labels.split(";").filter(Boolean);
+  // 公式：我们的扩展键（亿图没有对应物）。存原始 LaTeX 源码，序列化层负责 XML 转义。
+  const formulaRaw = vnode(find(n, "FormulaData"), "V");
+  if (formulaRaw?.trim()) extras.formula = { latex: formulaRaw };
   // 主题标记：自造节点（同 BranchOffset/TaskInfo 的路，亿图读不懂只会忽略）。
   // 白名单过滤与上限截断收口在 sanitizeMarkers —— 配置回来的 id 不许直接进 extras。
   // V 走属性（与 BranchOffset 一致），不是 Labels 那种子节点 <V> 的形式。
@@ -1789,6 +1792,7 @@ function carryUntouched(s: Shape, n: XmlNode, from?: XmlNode): void {
   // 读侧按 split(";").filter(Boolean) 理解标签，比较前先按同一规则归一化，否则 "A;A;" 会被当成改过。
   const rawLabels = from ? normLabels(vnode(find(from, "Labels"), "V")) : undefined;
   const modelLabels = normLabels((s.extras.labels ?? []).join(";"));
+  const rawFormula = from ? vnode(find(from, "FormulaData"), "V") : undefined;
   // <Layout> 是"部分建模"的节点：折叠态归我们管，里面其余的码（LayoutDirection、ImagePos、
   // Margins、我们不认的布局记忆）一律留着 —— 界面里折一下再存，不该顺手把亿图的布局信息洗掉。
   const rawLayout = from ? find(from, "Layout") : undefined;
@@ -1808,6 +1812,10 @@ function carryUntouched(s: Shape, n: XmlNode, from?: XmlNode): void {
       if (rawLabels === modelLabels) n.children.push(c);
       continue;
     }
+    if (c.tag === "FormulaData") {
+      if (s.extras.formula?.latex === rawFormula) n.children.push(c);
+      continue;
+    }
     if (c.tag === "Layout") {
       n.children.push(folded === rawFolded ? c : withToggler(c, folded));
       continue;
@@ -1822,6 +1830,9 @@ function carryUntouched(s: Shape, n: XmlNode, from?: XmlNode): void {
   }
   if (modelLabels && modelLabels !== rawLabels) {
     n.children.push(el("Labels", {}, [vNode("V", modelLabels)]));
+  }
+  if (s.extras.formula?.latex && s.extras.formula.latex !== rawFormula) {
+    n.children.push(el("FormulaData", {}, [vNode("V", s.extras.formula.latex)]));
   }
   // 新建的主题本来就没有 <Layout>：折叠了才补一个，没折叠就不写（亿图的写法是"没折叠不留节点"）。
   if (folded && !rawLayout) n.children.push(el("Layout", {}, [vNode("Toggler", "1")]));

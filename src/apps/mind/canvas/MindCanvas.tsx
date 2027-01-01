@@ -25,7 +25,9 @@ import type { LayoutCode, Page } from "../types/model.ts";
 import { plainText } from "../types/model.ts";
 import { DEFAULTS } from "../model/constants.ts";
 import {
+  attChip,
   cornerBadgePaths,
+  formulaChip,
   labelChips,
   lineGap,
   paintPage,
@@ -1376,6 +1378,64 @@ export function MindCanvas({ page }: MindCanvasProps) {
                     );
                   })
                 : null}
+              {(() => {
+                const att = attChip(b);
+                if (!att) return null;
+                return (
+                  <g pointerEvents="none">
+                    <rect
+                      x={att.x}
+                      y={att.y}
+                      width={att.w}
+                      height={att.h}
+                      rx={2}
+                      fill="none"
+                      stroke={b.line}
+                      strokeWidth={1}
+                    />
+                    <text
+                      x={att.x + att.w / 2}
+                      y={att.y + att.h / 2 + b.fontSize * 0.22}
+                      fontSize={b.fontSize * 0.62}
+                      textAnchor="middle"
+                      fill={b.textColor}
+                    >
+                      {att.text}
+                    </text>
+                  </g>
+                );
+              })()}
+              {(() => {
+                const fc = formulaChip(b);
+                if (!fc) return null;
+                return (
+                  <g pointerEvents="none">
+                    <rect
+                      x={fc.x}
+                      y={fc.y}
+                      width={fc.w}
+                      height={fc.h}
+                      rx={3}
+                      fill="none"
+                      stroke={b.line}
+                      strokeWidth={1}
+                      strokeDasharray="3 2"
+                    />
+                    {fc.lines.map((line, i) => (
+                      <text
+                        key={`fc-${i}`}
+                        x={fc.x + 4}
+                        y={fc.y + (i + 0.85) * b.fontSize * 1.3}
+                        fontSize={b.fontSize * 0.72}
+                        fontFamily="Consolas, 'Courier New', monospace"
+                        fill={b.textColor}
+                      >
+                        {line}
+                      </text>
+                    ))}
+                  </g>
+                );
+              })()}
               {b.hiddenCount > 0 && (
                 <g
                   style={{ cursor: "pointer" }}

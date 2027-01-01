@@ -11,6 +11,7 @@ import {
   chipHeight,
   chipWidth,
   computeLayout,
+  formulaCharsPerRow,
   labelInsets,
   labelRows,
   overlayShapes,
@@ -100,6 +101,10 @@ export interface ShapePaint {
   dim?: boolean;
   /** 主题标记（engine/markers.ts 的白名单 id，已过滤截断）：渲染层拿 markerAnchors 排位。 */
   markers?: string[];
+  /** 附件数；画在框顶左角的一枚小章。 */
+  atts: number;
+  /** 公式章：源码 + 布局给出的章高（来自 NodeBox.formulaH，同一条测量路径）。 */
+  formula?: { latex: string; h: number };
 }
 
 export interface Paint {
@@ -177,6 +182,11 @@ export function paintPage(page: Page, opts: RenderOptions = {}): Paint {
           : undefined,
       dim: focusSet ? !focusSet.has(id) : undefined,
       markers: (s.extras.markers ?? []).filter((m) => MARKER_BY_ID.has(m)).slice(0, MARKER_MAX),
+      atts: s.extras.attachments?.length ?? 0,
+      formula:
+        s.extras.formula?.latex && b.formulaH
+          ? { latex: s.extras.formula.latex, h: b.formulaH }
+          : undefined,
     });
   }
   const pad = opts.padding ?? 40;
@@ -206,6 +216,7 @@ export function paintPage(page: Page, opts: RenderOptions = {}): Paint {
       link: false,
       labels: [],
       stripH: 0,
+      atts: 0,
     });
   }
   return {
@@ -398,6 +409,28 @@ export function renderSvg(p: Paint, view: SvgView = fullView(p)): string {
         out.push("</g>");
       });
     }
+    const att = attChip(b);
+    if (att) {
+      out.push(
+        `<rect x="${round(att.x)}" y="${round(att.y)}" width="${round(att.w)}" height="${round(att.h)}" rx="2" ` +
+          `fill="none" stroke="${b.line}" stroke-width="1"/>` +
+          `<text x="${round(att.x + att.w / 2)}" y="${round(att.y + att.h / 2 + b.fontSize * 0.22)}" ` +
+          `font-size="${round(b.fontSize * 0.62)}" text-anchor="middle" fill="${b.textColor}">${esc(att.text)}</text>`
+      );
+    }
+    const fc = formulaChip(b);
+    if (fc) {
+      out.push(
+        `<rect x="${round(fc.x)}" y="${round(fc.y)}" width="${round(fc.w)}" height="${round(fc.h)}" rx="3" ` +
+          `fill="none" stroke="${b.line}" stroke-width="1" stroke-dasharray="3 2"/>`
+      );
+      fc.lines.forEach((line, i) => {
+        out.push(
+          `<text x="${round(fc.x + 4)}" y="${round(fc.y + (i + 0.85) * b.fontSize * 1.3)}" ` +
+            `font-size="${round(b.fontSize * 0.72)}" font-family="Consolas, 'Courier New', monospace" fill="${b.textColor}">${esc(line)}</text>`
+        );
+      });
+    }
     out.push(b.dim ? "</g>" : "");
   }
   // 大括号压在主题之上：它是"盖在分支外面"的一层，画在框底下就等于没画。
@@ -509,6 +542,33 @@ export function labelChips(
     }
   });
   return out;
+}
+
+/** 附件章：框顶左角的一枚小 chip（📎 + 数量）。顶左角永远是空的，不会与角标/标签/右上角标记打架。 */
+export function attChip(
+  b: Pick<ShapePaint, "x" | "y" | "fontSize" | "atts">
+): { x: number; y: number; w: number; h: number; text: string } | null {
+  if (!b.atts) return null;
+  const text = `📎 ${b.atts}`;
+  const h = chipHeight(b.fontSize) * 0.8;
+  return { x: b.x + 5, y: b.y + 3, w: chipWidth(text, b.fontSize * 0.62), h, text };
+}
+
+/** 公式章：框底的一块等宽源码区（宽随框，行数与布局共用 formulaCharsPerRow）。 */
+export function formulaChip(
+  b: Pick<ShapePaint, "x" | "y" | "w" | "h" | "fontSize" | "labels" | "stripH" | "formula">
+): { x: number; y: number; w: number; h: number; lines: string[] } | null {
+  if (!b.formula) return null;
+  const { latex, h } = b.formula;
+  const x = b.x + 6;
+  const w = b.w - 12;
+  const cpr = formulaCharsPerRow(b.w, b.fontSize);
+  const rows = Math.max(1, Math.ceil(latex.length / cpr));
+  const lines: string[] = [];
+  for (let i = 0; i < rows; i++) lines.push(latex.slice(i * cpr, (i + 1) * cpr));
+  // 有标签条时章往上让一截，别压到标签
+  const y = b.y + b.h - h - 2 - (b.labels.length ? b.stripH : 0);
+  return { x, y, w, h: Math.max(h, rows * b.fontSize * 1.3 + 6), lines };
 }
 
 function strokeOf(p: Paint, c: ConnectorPath): string {

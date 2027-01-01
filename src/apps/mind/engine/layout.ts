@@ -39,6 +39,8 @@ export interface NodeBox {
   lines: string[];
   /** 标签条在框底占掉的高度；正文要在剩下那部分里居中，否则会压到标签上。 */
   stripH: number;
+  /** 公式章在框底占掉的高度（无公式为 0）。绘制从这一处取，不再自算一遍。 */
+  formulaH: number;
 }
 
 export interface ConnectorPath {
@@ -132,7 +134,7 @@ function shapeText(s: Shape): string {
 export function measureShape(
   s: Shape,
   opts: MeasureOptions = {}
-): { w: number; h: number; lines: string[]; stripH: number } {
+): { w: number; h: number; lines: string[]; stripH: number; formulaH: number } {
   // `opts.fontSize` 是 `styleFor` 已经算好的那一个（主题推导 + 文件写的 + 节点级覆盖都在里面），
   // 所以它必须排在最前：让节点级 `style.font?.size` 抢先，就等于框按一套字号量、字按另一套画（01 A-17）。
   const ownSize = s.style.font?.size ?? assertedFont(s.text).size;
@@ -179,7 +181,28 @@ export function measureShape(
   if (extras.table) h += extras.table.rows * fontSize * 1.6;
   if (extras.attachments?.length) h += fontSize * 0.9;
   if (extras.note) w += 6;
-  return { w: Math.round(w), h: Math.round(h), lines, stripH };
+  const formulaH = formulaBlockHeight(extras.formula?.latex, w, fontSize);
+  h += formulaH;
+  return { w: Math.round(w), h: Math.round(h), lines, stripH, formulaH: Math.round(formulaH) };
+}
+
+/**
+ * 公式章的高度：源码按等宽近似每行 cpr 个字符折行，行数 × 行高 + 上下各 3px 的章边距。
+ * 不引 KaTeX 量真实高度 —— 布局是纯函数（无 DOM），等宽近似对源码文字本来就很准。
+ */
+export function formulaBlockHeight(
+  latex: string | undefined,
+  w: number,
+  fontSize: number
+): number {
+  if (!latex) return 0;
+  const cpr = formulaCharsPerRow(w, fontSize);
+  return Math.max(1, Math.ceil(latex.length / cpr)) * fontSize * 1.3 + 6;
+}
+
+/** 公式折行的每行字符数：与绘制（formulaChip）共用同一个数，两边各算一遍就会溢出框。 */
+export function formulaCharsPerRow(w: number, fontSize: number): number {
+  return Math.max(8, Math.floor((w - DEFAULTS.topicPadX * 2) / (fontSize * 0.58)));
 }
 
 /** 标签条：一条 chip 的字号比例、内边距与行距。布局预留的高和绘制用的坐标都从这里出（P-2）。 */
@@ -571,7 +594,7 @@ function measureOf(
   shape: Shape,
   palette: ThemePalette,
   fixedWidth?: number
-): { w: number; h: number; lines: string[]; stripH: number } {
+): { w: number; h: number; lines: string[]; stripH: number; formulaH: number } {
   return measureShape(shape, {
     fontSize: styleFor(page, shape, palette).font.size,
     fixedWidth,
@@ -602,6 +625,7 @@ interface TreeNode {
   h: number;
   lines: string[];
   stripH: number;
+  formulaH: number;
   x: number;
   y: number;
   side: -1 | 0 | 1;
@@ -627,7 +651,7 @@ function buildTree(
     branchIx,
     children: [],
     ...{ x: shape.transform.x, y: shape.transform.y },
-    ...{ w: 0, h: 0, lines: [] as string[], stripH: 0 },
+    ...{ w: 0, h: 0, lines: [] as string[], stripH: 0, formulaH: 0 },
     side: 0,
   };
   const m = measureOf(page, shape, palette, fixedWidth);
@@ -635,6 +659,7 @@ function buildTree(
   node.h = m.h;
   node.lines = m.lines;
   node.stripH = m.stripH;
+  node.formulaH = m.formulaH;
   const kids = level + 1 <= displayLevel && !shape.extras.collapsed ? shape.childIds : [];
   let i = 0;
   for (const c of kids) {
@@ -1570,6 +1595,7 @@ function buildLayoutBase(
       side: n.side,
       lines: n.lines,
       stripH: n.stripH,
+      formulaH: n.formulaH,
     };
     order.push(n.id);
   };
@@ -1615,6 +1641,7 @@ function buildLayoutBase(
       side: 1,
       lines: m.lines,
       stripH: m.stripH,
+      formulaH: m.formulaH,
     };
     order.push(id);
     let cursor = topY + (slot - group) / 2;
@@ -1640,6 +1667,7 @@ function buildLayoutBase(
       side: 0,
       lines: m.lines,
       stripH: m.stripH,
+      formulaH: m.formulaH,
     };
     order.push(sh.id);
     // 浮动根的组顶在自己的下沿外侧：先把每枝的占位高度算好，placeFloat 只查表。

@@ -59,6 +59,74 @@ export const BUILTIN_DEFAULT: StoredTheme = {
   ...defaultPalette(),
 };
 
+/**
+ * 内置主题族：默认之外再给 8 套原创配色（id 用 b- 前缀，永不与用户主题的 t1/t2 撞号）。
+ *
+ * 还是那条纪律：不编亿图那 47 套的值 —— 这些是我们自己的配色，
+ * 写进文档的 theme.xml 是"这套文件当前用的色值"，没有冒领出处的问题。
+ * 全部浅色底：画布背景还不读页面属性（paintPage 默认 #ffffff），深色主题放进来会
+ * 变成"换了色板没换底"的半成品，等背景链路通了再补。
+ */
+export const BUILTIN_THEMES: StoredTheme[] = [
+  BUILTIN_DEFAULT,
+  {
+    id: "b-lake",
+    name: "湖光",
+    accents: ["#0e7c86", "#1d9e9e", "#2bb3a3", "#4fc2a0", "#79cd9c", "#2596be", "#3aa7c9", "#57b8d4", "#84cbe0", "#a3d8e8"],
+    fontSizes: [...EDRAW_FONT_SIZES],
+    fontFamily: EDRAW_FONT_FAMILY,
+  },
+  {
+    id: "b-sun",
+    name: "暖阳",
+    accents: ["#d9772b", "#e08e3c", "#e7a54e", "#ecbb61", "#f0cf75", "#c9652f", "#b55433", "#a34437", "#e3905e", "#ebaa7e"],
+    fontSizes: [...EDRAW_FONT_SIZES],
+    fontFamily: EDRAW_FONT_FAMILY,
+  },
+  {
+    id: "b-sakura",
+    name: "樱粉",
+    accents: ["#d16d8f", "#dd7f9d", "#e791ab", "#efa3b8", "#f5b5c6", "#b95a7e", "#a44a71", "#c98bb0", "#e8a7c4", "#f2c3d8"],
+    fontSizes: [...EDRAW_FONT_SIZES],
+    fontFamily: EDRAW_FONT_FAMILY,
+  },
+  {
+    id: "b-forest",
+    name: "森绿",
+    accents: ["#3a7d44", "#4c9252", "#5fa661", "#74b871", "#8cc884", "#2c6636", "#55934f", "#6ea763", "#8aba77", "#a5cb8c"],
+    fontSizes: [...EDRAW_FONT_SIZES],
+    fontFamily: EDRAW_FONT_FAMILY,
+  },
+  {
+    id: "b-grape",
+    name: "葡紫",
+    accents: ["#7d5ba6", "#8d6cb4", "#9d7dc1", "#ad8ece", "#bd9fda", "#6b4a92", "#a37ec8", "#b591d4", "#c7a4e0", "#d9b7eb"],
+    fontSizes: [...EDRAW_FONT_SIZES],
+    fontFamily: EDRAW_FONT_FAMILY,
+  },
+  {
+    id: "b-graphite",
+    name: "石墨",
+    accents: ["#5b6770", "#6c7881", "#7d8993", "#8e9aa4", "#a0abb4", "#4d5860", "#77848d", "#8a969f", "#9da9b1", "#b0bcc4"],
+    fontSizes: [...EDRAW_FONT_SIZES],
+    fontFamily: EDRAW_FONT_FAMILY,
+  },
+  {
+    id: "b-ocean",
+    name: "海蓝",
+    accents: ["#2c6eaa", "#3a80ba", "#4891c9", "#57a3d8", "#66b4e4", "#235c96", "#4285bd", "#5598cb", "#68abd8", "#7cbde5"],
+    fontSizes: [...EDRAW_FONT_SIZES],
+    fontFamily: EDRAW_FONT_FAMILY,
+  },
+  {
+    id: "b-wheat",
+    name: "麦金",
+    accents: ["#a67c2e", "#b58c3e", "#c49d4f", "#d2ae61", "#e0bf74", "#96682a", "#c09345", "#cfa456", "#ddb668", "#ebc77b"],
+    fontSizes: [...EDRAW_FONT_SIZES],
+    fontFamily: EDRAW_FONT_FAMILY,
+  },
+];
+
 export function paletteOfTheme(t: StoredTheme): ThemePalette {
   return { accents: [...t.accents], fontSizes: [...t.fontSizes], fontFamily: t.fontFamily };
 }
@@ -215,7 +283,7 @@ export function findTheme(
   id: string | undefined
 ): StoredTheme | undefined {
   if (!id || id === BUILTIN_DEFAULT_ID) return undefined;
-  return list.find((t) => t.id === id);
+  return list.find((t) => t.id === id) ?? BUILTIN_THEMES.find((t) => t.id === id);
 }
 
 /**

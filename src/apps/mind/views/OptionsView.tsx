@@ -30,7 +30,7 @@ import { LoadingState } from "../_shared/index.ts";
 // 主题只有仓级一个真相源：这一页只是把切换入口摆在选项里，不再写 mind 自己的 settings.general.theme。
 import { useTheme } from "../../../_shared";
 import { MENU_ACTION_GROUPS, MENU_PRESETS, keepActions } from "../canvas/menuActions.ts";
-import { BUILTIN_DEFAULT, BUILTIN_DEFAULT_ID } from "../engine/themelib.ts";
+import { BUILTIN_THEMES } from "../engine/themelib.ts";
 import { LAYOUT_LABELS, QUOTA, THEME_LABEL, THEME_ORDER, type ThemeMode } from "../model/constants.ts";
 import { native } from "../services/native.ts";
 import {
@@ -626,7 +626,7 @@ export function OptionsView({ open, onClose }: OptionsViewProps) {
    * 直接显示会是一串裸 id（t7），用户看不出它曾经是什么。
    */
   const themeOptions = [
-    { value: BUILTIN_DEFAULT_ID, label: BUILTIN_DEFAULT.name },
+    ...BUILTIN_THEMES.map((t) => ({ value: t.id, label: t.name })),
     ...settings.themes.custom.map((t) => ({ value: t.id, label: t.name })),
   ];
   if (!themeOptions.some((o) => o.value === settings.format.defaultThemeId))

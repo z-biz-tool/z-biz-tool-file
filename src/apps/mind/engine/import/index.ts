@@ -5,15 +5,16 @@
  * （insertOutline）。这样新增一个导入格式只需要写一个"读出文本行"的函数，
  * 不用碰树操作，也不会出现"导入进来的节点删不掉"这种第二套数据结构的问题。
  */
-import type { DocumentModel, Page } from "../../types/model.ts";
+import type { DocumentModel, Page, ShapeExtras } from "../../types/model.ts";
 import { activePage, createDocument, createPage, withActivePage } from "../../model/factory.ts";
 import { insertOutline, normalizeLevels, parseOutline } from "../outline.ts";
 import type { OutlineLine } from "../outline.ts";
-import { updateText } from "../tree.ts";
+import { insertChild, updateExtras, updateText } from "../tree.ts";
 import { attr, decodeEntities, find, findAll, parseXml } from "../emmx/xparse.ts";
 import type { XmlNode } from "../emmx/xparse.ts";
 import { decodeBytes, readZip } from "../emmx/zip.ts";
 import { parseEmmx, EmmxError } from "../emmx/codec.ts";
+import { markIdFromXmind, sanitizeMarkers } from "../markers.ts";
 
 export type ImportKind =
   "emmx" | "xmind" | "freemind" | "opml" | "markdown" | "text" | "csv" | "html" | "unknown";
@@ -84,19 +85,80 @@ function titleOf(name: string): string {
 /**
  * .xmind 是一个 zip，里面两代格式并存：2020+ 的 content.json（数组，一项一个画布），
  * 老版的 content.xml。两条路都走多页，谁也别只留第一页。
+ *
+ * 结构化旁路：大纲文本管道只装文字，装不下图片/备注/标签/链接/标记 ——
+ * 那些走 XmindEntry 直挂 extras（仅 xmind 一族享受，其余格式照旧走 outline）。
  */
 export async function importXmind(bytes: Uint8Array, name: string): Promise<DocumentModel> {
   const entries = await readZip(bytes);
+  const media: Record<string, Uint8Array> = {};
+  const resolve = imageResolver(entries, media);
   const json = entries.find((e) => /content\.json$/i.test(e.name));
-  if (json) return docFromSheets(xmindSheets(JSON.parse(decodeBytes(json.data))), titleOf(name));
+  if (json) {
+    const sheets = xmindSheets(JSON.parse(decodeBytes(json.data)));
+    return withMedia(docFromSheets(sheets, titleOf(name), resolve), media);
+  }
   const xml = entries.find((e) => /content\.xml$/i.test(e.name));
-  if (xml) return docFromSheets(xmindXmlSheets(decodeBytes(xml.data)), titleOf(name));
+  if (xml) {
+    const sheets = xmindXmlSheets(decodeBytes(xml.data));
+    return withMedia(docFromSheets(sheets, titleOf(name), resolve), media);
+  }
   throw new Error("这个 .xmind 里没有 content.json 或 content.xml，无法导入");
+}
+
+/** 引用到的图片字节收进 media 表；键沿用 zip 内路径，与 .emmx 的 media/ 容器同一套约定。 */
+function withMedia(doc: DocumentModel, media: Record<string, Uint8Array>): DocumentModel {
+  if (!Object.keys(media).length) return doc;
+  return { ...doc, media: { ...doc.media, ...media } };
+}
+
+interface ResolvedImage {
+  relId: string;
+  bytes: Uint8Array;
+}
+
+function imageResolver(
+  entries: { name: string; data: Uint8Array }[],
+  media: Record<string, Uint8Array>
+): (src: string) => ResolvedImage | undefined {
+  return (src) => {
+    const hit = entries.find((e) => e.name.toLowerCase() === src.toLowerCase());
+    if (!hit) return undefined;
+    media[hit.name] = hit.data;
+    return { relId: hit.name, bytes: hit.data };
+  };
+}
+
+/** PNG 头解析：IHDR 宽高在大端 16..24。不是 PNG 或头坏了给 undefined（布局回落默认 64）。 */
+export function pngSize(bytes: Uint8Array): { w: number; h: number } | undefined {
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (bytes.length < 24 || sig.some((b, i) => bytes[i] !== b)) return undefined;
+  const u32 = (o: number) => (bytes[o] << 24) | (bytes[o + 1] << 16) | (bytes[o + 2] << 8) | bytes[o + 3];
+  const w = u32(16);
+  const h = u32(20);
+  return w > 0 && h > 0 ? { w, h } : undefined;
+}
+
+interface XmindEntry {
+  level: number;
+  text: string;
+  note?: string;
+  labels?: string[];
+  href?: string;
+  imageSrc?: string;
+  imageW?: number;
+  imageH?: number;
+  markers?: string[];
 }
 
 interface XmindSheet {
   name: string;
-  outline: string;
+  entries: XmindEntry[];
+}
+
+/** 备注 rich 字段是一小段 HTML：剥标签再解实体，换行保留（备注是多行文本）。 */
+function htmlToText(s: string): string {
+  return decodeEntities(s.replace(/<[^>]*>/g, ""));
 }
 
 /**
@@ -109,26 +171,50 @@ function xmindSheets(content: unknown): XmindSheet[] {
   for (const s of sheets) {
     const rootTopic = s?.rootTopic;
     if (!rootTopic || typeof rootTopic !== "object") continue; // 没有中心主题的画布导进来是空白页
-    const lines: string[] = [];
-    walkTopic(rootTopic, 0, lines);
-    out.push({ name: String(s.title ?? "").trim(), outline: lines.join("\n") });
+    const entries: XmindEntry[] = [];
+    entryOfJsonTopic(rootTopic, 0, entries);
+    out.push({ name: String(s.title ?? "").trim(), entries });
   }
   if (!out.length) throw new Error("这份 .xmind 的 content.json 里没有带 rootTopic 的画布");
   return out;
 }
 
-function walkTopic(topic: any, level: number, lines: string[]): void {
+function entryOfJsonTopic(topic: any, level: number, out: XmindEntry[]): void {
   const title = String(topic.title ?? topic?.plain?.content ?? "")
     .replace(/\s+/g, " ")
     .trim();
-  lines.push("\t".repeat(level) + (title || "未命名"));
+  const e: XmindEntry = { level, text: title || "未命名" };
+  const notes = topic.notes;
+  if (notes && typeof notes === "object") {
+    const plain = typeof notes.plain?.content === "string" ? notes.plain.content : "";
+    const rich = typeof notes.rich?.content === "string" ? notes.rich.content : "";
+    const note = (plain || htmlToText(rich)).trim();
+    if (note) e.note = note;
+  }
+  if (Array.isArray(topic.labels) && topic.labels.length) {
+    const labels = topic.labels.map((t: unknown) => String(t).trim()).filter(Boolean);
+    if (labels.length) e.labels = labels;
+  }
+  if (typeof topic.href === "string" && topic.href.trim()) e.href = topic.href.trim();
+  const img = topic.image;
+  if (img && typeof img === "object" && typeof img.src === "string" && img.src.trim()) {
+    e.imageSrc = img.src.trim();
+    if (Number.isFinite(img.width) && img.width > 0) e.imageW = Number(img.width);
+    if (Number.isFinite(img.height) && img.height > 0) e.imageH = Number(img.height);
+  }
+  const names = (Array.isArray(topic.markers) ? topic.markers : [])
+    .map((m: any) => String(m?.markerId ?? ""))
+    .map(markIdFromXmind)
+    .filter((v: string | undefined): v is string => Boolean(v));
+  if (names.length) e.markers = names;
+  out.push(e);
   // detached 在 XMind 里是"浮动主题"，我们不建模这个摆放位置，但也不能不导 ——
   // 之前写成 attached ?? detached，只要节点有子主题，它挂的浮动主题就整个没了。
   const kids: any[] = [
     ...(Array.isArray(topic.children?.attached) ? topic.children.attached : []),
     ...(Array.isArray(topic.children?.detached) ? topic.children.detached : []),
   ];
-  for (const k of kids) if (k && typeof k === "object") walkTopic(k, level + 1, lines);
+  for (const k of kids) if (k && typeof k === "object") entryOfJsonTopic(k, level + 1, out);
 }
 
 /**
@@ -143,41 +229,124 @@ function xmindXmlSheets(xml: string): XmindSheet[] {
   for (const s of sheets) {
     const topic = find(s, "topic");
     if (!topic) continue;
-    const lines: string[] = [];
-    walkXmlTopic(topic, 0, lines);
+    const entries: XmindEntry[] = [];
+    entryOfXmlTopic(topic, 0, entries);
     out.push({
       name: (find(s, "title")?.text ?? "").replace(/\s+/g, " ").trim(),
-      outline: lines.join("\n"),
+      entries,
     });
   }
   if (!out.length) throw new Error("这份 .xmind 的 content.xml 里没有带中心主题的 <sheet>");
   return out;
 }
 
-function walkXmlTopic(topic: XmlNode, level: number, lines: string[]): void {
+function entryOfXmlTopic(topic: XmlNode, level: number, out: XmindEntry[]): void {
   const title = (find(topic, "title")?.text ?? "").replace(/\s+/g, " ").trim();
-  lines.push("\t".repeat(level) + (title || "未命名"));
+  const e: XmindEntry = { level, text: title || "未命名" };
+  // attr() 缺省给空串而非 undefined：回退链必须用 ||，用 ?? 空串会短路后面的候选
+  const href = attr(topic, "href") || attr(topic, "xlink:href");
+  if (href?.trim()) e.href = href.trim();
+  const notes = find(topic, "notes");
+  if (notes) {
+    const plain = attr(find(notes, "plain"), "content") || "";
+    const rich = attr(find(notes, "rich"), "content") || "";
+    const note = (plain || htmlToText(rich)).trim();
+    if (note) e.note = note;
+  }
+  const labelNodes = findAll(find(topic, "labels") ?? topic, "label");
+  const labels = labelNodes
+    .map((n) => (attr(n, "text") || n.text || "").trim())
+    .filter(Boolean);
+  if (labels.length) e.labels = labels;
+  const img = find(topic, "image");
+  if (img) {
+    const src = attr(img, "src") || attr(img, "xlink:href") || attr(img, "href");
+    if (src?.trim()) e.imageSrc = src.trim();
+  }
+  const refHost = find(topic, "marker-refs") ?? find(topic, "markers") ?? topic;
+  const names = findAll(refHost, "marker-ref")
+    .map((n) => attr(n, "marker-id") ?? "")
+    .map(markIdFromXmind)
+    .filter((v): v is string => Boolean(v));
+  if (names.length) e.markers = names;
+  out.push(e);
   const children = find(topic, "children");
   if (!children) return;
   for (const group of findAll(children, "topics")) {
     const type = attr(group, "type");
     // summary / notes 那两类 <topics> 装的不是主题，跟着挂上去会多出凭空节点。
     if (type && type !== "attached" && type !== "detached") continue;
-    for (const k of findAll(group, "topic")) walkXmlTopic(k, level + 1, lines);
+    for (const k of findAll(group, "topic")) entryOfXmlTopic(k, level + 1, out);
   }
 }
 
 /** 第 1 页沿用文档标题当页名（没起名的话），后面的页按「画布N」补名。 */
-function docFromSheets(sheets: readonly XmindSheet[], title: string): DocumentModel {
+function docFromSheets(
+  sheets: readonly XmindSheet[],
+  title: string,
+  resolve: (src: string) => ResolvedImage | undefined
+): DocumentModel {
   const doc = createDocument(title);
   const first = activePage(doc);
   const base = Number(first.id) || 0;
   const pages = sheets.map((s, i) => {
     const name = s.name || (i === 0 ? title : `画布${i + 1}`);
     const page: Page = i === 0 ? { ...first, name } : { ...createPage(name), id: String(base + i) };
-    return pageFromOutline(outlineOf(s.outline), page);
+    return pageFromEntries(s.entries, page, resolve);
   });
   return { ...doc, pages, activePageId: pages[0].id };
+}
+
+/**
+ * 结构化条目 → 一页。层级栈直接对着 insertChild 走（同层兄弟在条目序列里必连续，
+ * DFS 保证的），extras 逐条挂 —— 不再经过大纲文本，图片备注标记这一路就不再丢。
+ */
+function pageFromEntries(
+  entries: readonly XmindEntry[],
+  page: Page,
+  resolve: (src: string) => ResolvedImage | undefined
+): Page {
+  if (!entries.length) return page;
+  const [root, ...rest] = entries;
+  let p = applyEntryExtras(updateText(page, page.rootId, root.text), page.rootId, root, resolve);
+  const stack: string[] = [p.rootId];
+  for (const e of rest) {
+    const level = Math.min(Math.max(1, e.level), stack.length);
+    const r = insertChild(p, stack[level - 1] ?? p.rootId, e.text);
+    if (!r.id) continue;
+    p = applyEntryExtras(r.page, r.id, e, resolve);
+    stack[level] = r.id;
+    stack.length = level + 1;
+  }
+  return p;
+}
+
+function applyEntryExtras(
+  p: Page,
+  id: string,
+  e: XmindEntry,
+  resolve: (src: string) => ResolvedImage | undefined
+): Page {
+  const extras: Partial<ShapeExtras> = {};
+  if (e.note) extras.note = e.note;
+  if (e.labels?.length) extras.labels = e.labels;
+  if (e.href) extras.hyperlink = { kind: /^https?:\/\//i.test(e.href) ? "web" : "file", target: e.href };
+  if (e.markers?.length) {
+    const list = sanitizeMarkers(e.markers);
+    if (list.length) extras.markers = list;
+  }
+  if (e.imageSrc) {
+    const img = resolve(e.imageSrc);
+    if (img) {
+      const size = pngSize(img.bytes);
+      extras.image = {
+        relId: img.relId,
+        width: e.imageW ?? size?.w,
+        height: e.imageH ?? size?.h,
+      };
+    }
+  }
+  return Object.keys(extras).length ? updateExtras(p, id, extras) : p;
 }
 
 /** FreeMind / 老版 XMind 的 `<node TEXT="…">` 嵌套；备注取 `<richfont>` 的纯文本。 */

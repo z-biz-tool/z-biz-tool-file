@@ -35,6 +35,7 @@ import {
   ACCENT_MIN,
   BUILTIN_DEFAULT,
   BUILTIN_DEFAULT_ID,
+  BUILTIN_THEMES,
   blankTheme,
   extractTheme,
   FONT_LEVEL_MAX,
@@ -399,7 +400,7 @@ export function ThemePanel({ open, onClose }: { open: boolean; onClose: () => vo
   }
 
   function actionsOf(t: StoredTheme, removable: boolean): ReactNode {
-    const isBuiltin = t.id === BUILTIN_DEFAULT_ID;
+    const isBuiltin = t.id === BUILTIN_DEFAULT_ID || BUILTIN_THEMES.some((b) => b.id === t.id);
     const onDefault = defaultId === t.id;
     return (
       <>
@@ -460,7 +461,7 @@ export function ThemePanel({ open, onClose }: { open: boolean; onClose: () => vo
       footer={
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ fontSize: 12, color: "var(--zm-text-2)", marginRight: "auto" }}>
-            内置只有「{BUILTIN_DEFAULT.name}」一套：亿图那 47 套的色值仓库里没有实测依据，不编。
+            内置 {BUILTIN_THEMES.length} 套原创配色（默认那套来自实测的 Angel）；亿图那 47 套的色值仓库里没有实测依据，不编。
           </span>
           <Button onClick={onClose}>关闭</Button>
         </div>
@@ -505,12 +506,15 @@ export function ThemePanel({ open, onClose }: { open: boolean; onClose: () => vo
           )}
 
           <Section title="内置">
-            <Row
-              name={BUILTIN_DEFAULT.name}
-              theme={BUILTIN_DEFAULT}
-              tags={tagsOf(BUILTIN_DEFAULT)}
-              actions={actionsOf(BUILTIN_DEFAULT, false)}
-            />
+            {BUILTIN_THEMES.map((t) => (
+              <Row
+                key={t.id}
+                name={t.name}
+                theme={t}
+                tags={tagsOf(t)}
+                actions={actionsOf(t, false)}
+              />
+            ))}
           </Section>
 
           <Section

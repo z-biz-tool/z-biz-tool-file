@@ -137,6 +137,23 @@ export function toggleMarker(shape: Shape, id: string): string[] | undefined {
 }
 
 /**
+ * XMind marker-id → 本目录 id。同名的直接过；其余按前缀落到目录里最接近的一枚：
+ * task-* 里只有 done 是「完成」，其余是过程态统一落到旗标；priority-4..9 目录里没有
+ * 对应档位，丢弃而不是硬造（画出来是问号不如不导）。
+ */
+export function markIdFromXmind(id: string): string | undefined {
+  if (MARKER_BY_ID.has(id)) return id;
+  if (id === "task-done") return "check";
+  if (id.startsWith("task-")) return "flag";
+  if (id.startsWith("flag-")) return "flag";
+  if (id.startsWith("star-")) return "star";
+  if (id === "symbol-question") return "question";
+  if (id === "symbol-exclam") return "exclaim";
+  if (id.startsWith("people") || id.startsWith("smiley")) return "heart";
+  return undefined;
+}
+
+/**
  * 盒子右上角一排标记的落位：从右上角往左排，贴盒子内边距。
  * 返回每个标记的 translate 原点 —— 画布/SVG/PDF 共用同一份几何，谁都不许自己排。
  */

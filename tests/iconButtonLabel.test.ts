@@ -202,7 +202,8 @@ function scanTsxs(dir = "src"): { total: number; bad: string[] } {
 // RemoteHost 2 个（全局浮条的锁定输入 / 断开会话），全部带 aria-label。
 // 253 → 255：2027-01-01 无损剪辑面板（VideoCutModal）播放/暂停圆按钮 + 删除片段按钮，
 // 共 2 个、全部带 aria-label；同批的录屏 / 滚动截屏结果 / OCR 面板没有新增纯图标按钮。
-const TOTAL_ICON_ONLY = 255;
+// 255 → 256：mind 板块从独立仓回迁附件面板（TopicInfoDialog 移除附件按钮），带 aria-label。
+const TOTAL_ICON_ONLY = 256;
 
 describe("图标按钮的可及名称", () => {
   it("确实扫到了全站绝大多数 tsx 与足够多的图标按钮", () => {
