@@ -546,6 +546,97 @@ pub async fn ocr_screenshot() -> Result<OcrScreenshotResult, String> {
     .map_err(|e| format!("截屏取字任务中断: {}", e))?
 }
 
+// ─────────────────────────── 二维码识别（Umi-OCR 的 QR 解码） ───────────────────────────
+
+/// 一张图里解出的一个二维码。
+#[derive(Debug, Clone, Serialize)]
+pub struct QrCode {
+    /// 二维码内容（URL / 文本 / 名片串…）
+    pub text: String,
+    /// 外接框（图片像素坐标；四条边的最小/最大）
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// 把任意图片转成灰度矩阵（0=黑，255=白），供 rqrr 定位。
+///
+/// 为什么不用 rqrr 自带的 img 集成：它依赖 image 0.24，本仓是 0.25，
+/// 两个版本的类型互不兼容（上一轮 screenshots crate 的同款坑）。
+/// 所以关掉 rqrr 的 default-features，自己用同名灰度化喂 `prepare_from_greyscale`。
+fn to_greyscale(img: &image::DynamicImage) -> (Vec<u8>, usize, usize) {
+    let gray = img.to_luma8();
+    let (w, h) = (gray.width() as usize, gray.height() as usize);
+    (gray.into_raw(), w, h)
+}
+
+/// 从一张已加载的图片里解出全部二维码（纯函数，可单测）。
+///
+/// 为什么不用 `PreparedImage::prepare_from_greyscale(w, h, fill)` 的闭包取值：
+/// 闭包里逐像素查 `Vec<u8>` 要跨边界做一次 `Vec<u8>` 的借用，这里直接传给
+/// `Vec<u8>` 版本更省事（rqrr 提供 `prepare_from_greyscale` 与 `from_vec` 两条路，
+/// 本仓用 `prepare_from_greyscale` 闭包写法与它 0.9 的公开 API 对齐）。
+pub fn decode_qr_from_rgba(gray: &[u8], width: usize, height: usize) -> Vec<QrCode> {
+    let mut prepared = rqrr::PreparedImage::prepare_from_greyscale(width, height, |x, y| {
+        gray.get(y * width + x).copied().unwrap_or(255)
+    });
+    let grids = prepared.detect_grids();
+    let mut out = Vec::new();
+    for grid in grids {
+        let Ok((_meta, content)) = grid.decode() else {
+            // 定位到但解不开（残缺/反光/被遮挡）：跳过，不报错
+            continue;
+        };
+        // bounds 四个角（左上、右上、右下、左下）取外接框
+        let xs: Vec<i32> = grid.bounds.iter().map(|p| p.x).collect();
+        let ys: Vec<i32> = grid.bounds.iter().map(|p| p.y).collect();
+        let (min_x, max_x) = (xs.iter().min().copied().unwrap_or(0), xs.iter().max().copied().unwrap_or(0));
+        let (min_y, max_y) = (ys.iter().min().copied().unwrap_or(0), ys.iter().max().copied().unwrap_or(0));
+        out.push(QrCode {
+            text: content,
+            x: min_x as f32,
+            y: min_y as f32,
+            w: (max_x - min_x) as f32,
+            h: (max_y - min_y) as f32,
+        });
+    }
+    out
+}
+
+/// 识别图片里的二维码（离线、纯 Rust，无外部进程）。
+#[tauri::command]
+pub async fn ocr_qr_codes(path: String) -> Result<Vec<QrCode>, String> {
+    tauri::async_runtime::spawn_blocking(move || qr_codes_blocking(&path))
+        .await
+        .map_err(|e| format!("二维码识别任务中断: {}", e))?
+}
+
+pub fn qr_codes_blocking(path: &str) -> Result<Vec<QrCode>, String> {
+    let p = Path::new(path);
+    if !p.exists() {
+        return Err(format!("文件不存在: {}", path));
+    }
+    crate::path_guard::readable(path)?;
+    let img = image::open(p).map_err(|e| format!("打开图片失败: {}", e))?;
+    let (gray, w, h) = to_greyscale(&img);
+    Ok(decode_qr_from_rgba(&gray, w, h))
+}
+
+/// 用系统默认浏览器打开二维码里的链接。
+///
+/// 二维码内容来自外部图片、不可信，所以**只放行 http/https**：
+/// 其他 scheme（file:/javascript:/ms-settings: 等）一律拒绝，避免借「扫码」触发本地协议。
+#[tauri::command]
+pub fn open_qr_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return Err("只允许打开 http/https 链接".to_string());
+    }
+    opener::open(trimmed).map_err(|e| format!("打开链接失败: {}", e))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -605,5 +696,42 @@ mod tests {
         assert_eq!(pages[1].text, "第二页");
         let single = split_text_layer_pages("没有分页符");
         assert_eq!(single.len(), 1);
+    }
+
+    #[test]
+    fn qr_codes_decode_roundtrip() {
+        // 用 qrcode 编一张码 → 放大 6 倍并留 4 格静区 → rqrr 解回来
+        use qrcode::Color as QrColor;
+        let payload = "https://example.com/zbt-qr?hello=1";
+        let code = qrcode::QrCode::with_error_correction_level(payload.as_bytes(), qrcode::EcLevel::M)
+            .expect("编码二维码");
+        let n = code.width();
+        let (scale, quiet) = (6usize, 4usize);
+        let dim = (n + quiet * 2) * scale;
+        let mut gray = vec![255u8; dim * dim];
+        for y in 0..n {
+            for x in 0..n {
+                if code[(x, y)] == QrColor::Dark {
+                    for py in 0..scale {
+                        for px in 0..scale {
+                            let gx = (x + quiet) * scale + px;
+                            let gy = (y + quiet) * scale + py;
+                            gray[gy * dim + gx] = 0;
+                        }
+                    }
+                }
+            }
+        }
+        let found = decode_qr_from_rgba(&gray, dim, dim);
+        assert_eq!(found.len(), 1, "应恰好解出 1 个二维码");
+        assert_eq!(found[0].text, payload);
+        assert!(found[0].w > 0.0 && found[0].h > 0.0, "外接框应有尺寸");
+    }
+
+    #[test]
+    fn qr_decode_returns_empty_for_plain_image() {
+        // 纯色图没有二维码：应返回空而不是报错
+        let gray = vec![255u8; 64 * 64];
+        assert!(decode_qr_from_rgba(&gray, 64, 64).is_empty());
     }
 }

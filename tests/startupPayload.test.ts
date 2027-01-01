@@ -56,7 +56,9 @@ const DIST = `${ROOT}/dist`;
 // 2027-01-01 第 15 轮：新增「翻译与朗读」「FTS5 索引管理」两个 lazyModal 入口
 // 与 F2 行内重命名接线，首屏闭包多出 ~3KB 的加载器/状态接线代码
 // （三个面板本体都在独立 chunk 里，没被打进首屏）—— 上限随之放宽一档。
-const MAX_STARTUP_BYTES = 1_488_000;
+// 2027-01-01 第 16 轮：新增「视频转码」「启动器」两个 lazyModal 入口 + 快速过滤接
+// advancedFilter（静态 import，~5KB）—— 上限再放宽一档（1460KB → 1475KB）。
+const MAX_STARTUP_BYTES = 1_510_000;
 
 /**
  * 这些组件是「点开才用」的重型功能组件，不许出现在首屏可达集里。

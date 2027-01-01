@@ -566,6 +566,266 @@ pub fn cut_video_blocking(req: &CutRequest) -> Result<CutReport, String> {
     })
 }
 
+// ───────────────────────── 视频转码 / 压缩（重编码） ─────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranscodeRequest {
+    pub input: String,
+    /// 输出路径；不填 = 同目录 `<stem>_<preset>.<ext>`
+    #[serde(default)]
+    pub output: Option<String>,
+    /// 预设：compress（压小）/ h264（1080p H.264）/ 720p / 480p / gif / audio（抽音轨）/ custom
+    #[serde(default = "default_preset")]
+    pub preset: String,
+    /// 自定义 CRF（0-51，越小越清晰越大；留空用预设）
+    #[serde(default)]
+    pub crf: Option<u32>,
+    /// 自定义宽（等比缩；留空用预设）
+    #[serde(default)]
+    pub width: Option<u32>,
+    /// 截取时长（秒；留空=全片）
+    #[serde(default)]
+    pub duration: Option<f64>,
+}
+
+fn default_preset() -> String {
+    "compress".to_string()
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TranscodePreset {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TranscodeReport {
+    pub path: String,
+    pub size_before: u64,
+    pub size_after: u64,
+    pub duration_ms: u64,
+    pub command: String,
+}
+
+/// 预设表（前端下拉直接消费）。每个预设给出：容器/扩展名、H.264 CRF、宽度上限、
+/// 音频策略。`compress` 取 CRF 28 + 原始分辨率，`720p`/`480p` 缩边。
+pub fn transcode_presets() -> Vec<TranscodePreset> {
+    vec![
+        TranscodePreset {
+            id: "compress".into(),
+            label: "压缩（体积优先）".into(),
+            description: "H.264 CRF 28，保留原分辨率，体积通常缩到 1/3~1/2".into(),
+        },
+        TranscodePreset {
+            id: "1080p".into(),
+            label: "1080p H.264 MP4".into(),
+            description: "缩到 1080p 宽上限、CRF 23，兼容性最好".into(),
+        },
+        TranscodePreset {
+            id: "720p".into(),
+            label: "720p H.264 MP4".into(),
+            description: "缩到 720p 宽上限、CRF 26，聊天/分享常用".into(),
+        },
+        TranscodePreset {
+            id: "480p".into(),
+            label: "480p H.264 MP4".into(),
+            description: "缩到 480p 宽上限、CRF 28，最小体积".into(),
+        },
+        TranscodePreset {
+            id: "gif".into(),
+            label: "GIF 动图".into(),
+            description: "生成 480p / 12fps 的 GIF 动图".into(),
+        },
+        TranscodePreset {
+            id: "audio".into(),
+            label: "提取音频（MP3）".into(),
+            description: "只保留音轨，转成 192kbps MP3".into(),
+        },
+        TranscodePreset {
+            id: "custom".into(),
+            label: "自定义".into(),
+            description: "手填 CRF 与宽度上限".into(),
+        },
+    ]
+}
+
+#[derive(Debug, Clone)]
+struct PresetSpec {
+    ext: &'static str,
+    crf: u32,
+    max_width: Option<u32>,
+    gif: bool,
+    audio_only: bool,
+}
+
+fn preset_spec(preset: &str, crf_override: Option<u32>, width_override: Option<u32>) -> Result<PresetSpec, String> {
+    let (ext, crf, max_width, gif, audio_only) = match preset {
+        "compress" => ("mp4", 28, None, false, false),
+        "1080p" => ("mp4", 23, Some(1920), false, false),
+        "720p" => ("mp4", 26, Some(1280), false, false),
+        "480p" => ("mp4", 28, Some(854), false, false),
+        "gif" => ("gif", 0, Some(480), true, false),
+        "audio" => ("mp3", 0, None, false, true),
+        "custom" => ("mp4", 23, None, false, false),
+        other => return Err(format!("未知预设: {}", other)),
+    };
+    Ok(PresetSpec {
+        ext,
+        crf: crf_override.unwrap_or(crf).min(51),
+        max_width: width_override.or(max_width),
+        gif,
+        audio_only,
+    })
+}
+
+/// 构造转码输出路径：优先 req.output；否则同目录 `<stem>_<preset>.<ext>`。
+/// 输出不能与输入重合（否则 -y 会覆盖源文件）。
+fn transcode_output(req: &TranscodeRequest, spec: &PresetSpec) -> Result<PathBuf, String> {
+    let in_path = Path::new(&req.input);
+    let out = match req.output.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(o) => PathBuf::from(o),
+        None => {
+            let stem = in_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("video");
+            let dir = in_path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+            let label = if req.preset.trim().is_empty() { "transcode" } else { &req.preset };
+            dir.join(format!("{}_{}.{}", stem, sanitize_label(label), spec.ext))
+        }
+    };
+    // 大小写不敏感比较（Windows 文件系统）
+    let same = |a: &Path, b: &Path| {
+        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    };
+    if same(&out, in_path) {
+        return Err("输出路径不能与输入相同（会覆盖源文件）".to_string());
+    }
+    Ok(out)
+}
+
+/// 组装 ffmpeg 参数。返回 (参数表, 输出路径)；纯函数可单测。
+fn build_transcode_args(
+    input: &str,
+    output: &Path,
+    spec: &PresetSpec,
+    duration: Option<f64>,
+) -> Vec<String> {
+    let mut a: Vec<String> = vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-nostdin".into(),
+        "-i".into(),
+        input.into(),
+    ];
+    if let Some(d) = duration.filter(|d| *d > 0.0) {
+        a.extend(["-t".into(), format!("{:.3}", d)]);
+    }
+    if spec.audio_only {
+        a.extend([
+            "-vn".into(),
+            "-c:a".into(),
+            "libmp3lame".into(),
+            "-b:a".into(),
+            "192k".into(),
+        ]);
+    } else if spec.gif {
+        // 调色板滤镜：单条 ffmpeg 里 palettegen+paletteuse 需要滤镜图，这里用
+        // split → palettegen → paletteuse 的经典单遍写法（兼容所有 ffmpeg 版本）
+        let w = spec.max_width.unwrap_or(480);
+        a.extend([
+            "-vf".into(),
+            format!(
+                "fps=12,scale={}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
+                w
+            ),
+            "-loop".into(),
+            "0".into(),
+        ]);
+    } else {
+        if let Some(w) = spec.max_width {
+            // 只缩不放：iw 小于上限时不放大；-2 保证宽高是偶数（yuv420p 要求）
+            a.extend([
+                "-vf".into(),
+                format!("scale='min({},iw)':-2", w),
+            ]);
+        }
+        a.extend([
+            "-c:v".into(),
+            "libx264".into(),
+            "-preset".into(),
+            "veryfast".into(),
+            "-crf".into(),
+            spec.crf.to_string(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+            "-c:a".into(),
+            "aac".into(),
+            "-b:a".into(),
+            "128k".into(),
+            "-movflags".into(),
+            "+faststart".into(),
+        ]);
+    }
+    a.push("-y".into());
+    a.push(output.to_string_lossy().into_owned());
+    a
+}
+
+fn new_transcode_job_id() -> String {
+    format!(
+        "transcode-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    )
+}
+
+/// 转码/压缩主流程（阻塞；可在独立线程跑）。支持取消（video_cut_cancel 带返回的 id）。
+pub fn transcode_blocking(req: &TranscodeRequest) -> Result<TranscodeReport, String> {
+    crate::path_guard::readable(&req.input)?;
+    let ffmpeg = ffmpeg_util::ffmpeg().ok_or_else(ffmpeg_util::missing_ffmpeg_error)?;
+    let spec = preset_spec(&req.preset, req.crf, req.width)?;
+    let out = transcode_output(req, &spec)?;
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建输出目录失败: {}", e))?;
+    }
+    crate::path_guard::writable(&out.to_string_lossy())?;
+    let args = build_transcode_args(&req.input, &out, &spec, req.duration);
+    let started = Instant::now();
+    let job_id = new_transcode_job_id();
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    jobs()
+        .lock()
+        .map_err(|_| "任务表锁坏了".to_string())?
+        .push(RunningJob {
+            id: job_id.clone(),
+            cancel: cancel.clone(),
+        });
+    let mut cmd = ffmpeg_util::quiet_command(&ffmpeg);
+    cmd.args(&args);
+    let res = run_with_cancel(cmd, &cancel, "转码");
+    if let Ok(mut list) = jobs().lock() {
+        list.retain(|j| j.id != job_id);
+    }
+    res?;
+    let size_after = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
+    if size_after == 0 {
+        return Err(format!("转码产出 0 字节：{}", out.display()));
+    }
+    let size_before = std::fs::metadata(&req.input).map(|m| m.len()).unwrap_or(0);
+    Ok(TranscodeReport {
+        path: out.to_string_lossy().into_owned(),
+        size_before,
+        size_after,
+        duration_ms: started.elapsed().as_millis() as u64,
+        command: format!("ffmpeg {}", args.join(" ")),
+    })
+}
+
 // ───────────────────────── Tauri 命令 ─────────────────────────
 
 #[tauri::command]
@@ -593,6 +853,20 @@ pub async fn video_cut_run(req: CutRequest) -> Result<CutReport, String> {
 #[tauri::command]
 pub fn video_cut_available() -> bool {
     ffmpeg_util::ffmpeg().is_some() && ffmpeg_util::ffprobe().is_some()
+}
+
+/// 转码/压缩预设列表（视频转码面板下拉用）。
+#[tauri::command]
+pub fn video_transcode_presets() -> Vec<TranscodePreset> {
+    transcode_presets()
+}
+
+/// 执行视频转码/压缩（重编码；阻塞到完成，前端走 loading）。
+#[tauri::command]
+pub async fn video_transcode_run(req: TranscodeRequest) -> Result<TranscodeReport, String> {
+    tauri::async_runtime::spawn_blocking(move || transcode_blocking(&req))
+        .await
+        .map_err(|e| format!("转码任务中断: {}", e))?
 }
 
 #[cfg(test)]
@@ -661,5 +935,115 @@ mod tests {
         assert_eq!(sanitize_label("a/b:c*d"), "a_b_c_d");
         assert_eq!(sanitize_label("  "), "clip");
         assert_eq!(sanitize_label("片段 1"), "片段 1");
+    }
+
+    // ───────────── 转码/压缩 ─────────────
+
+    #[test]
+    fn transcode_presets_cover_all_ids() {
+        let ids: Vec<String> = transcode_presets().into_iter().map(|p| p.id).collect();
+        for want in ["compress", "1080p", "720p", "480p", "gif", "audio", "custom"] {
+            assert!(ids.contains(&want.to_string()), "缺预设 {}", want);
+        }
+    }
+
+    #[test]
+    fn preset_spec_rejects_unknown_and_applies_overrides() {
+        assert!(preset_spec("nope", None, None).is_err());
+
+        let s = preset_spec("720p", None, None).unwrap();
+        assert_eq!(s.ext, "mp4");
+        assert_eq!(s.max_width, Some(1280));
+        assert_eq!(s.crf, 26);
+
+        // 用户手填覆盖预设值
+        let s = preset_spec("720p", Some(30), Some(640)).unwrap();
+        assert_eq!(s.crf, 30);
+        assert_eq!(s.max_width, Some(640));
+
+        // crf 上限夹到 51
+        let s = preset_spec("custom", Some(999), None).unwrap();
+        assert_eq!(s.crf, 51);
+
+        let a = preset_spec("audio", None, None).unwrap();
+        assert!(a.audio_only);
+        let g = preset_spec("gif", None, None).unwrap();
+        assert!(g.gif);
+    }
+
+    #[test]
+    fn transcode_args_build_per_preset() {
+        // compress：H.264 CRF28，无 -vf（不缩）
+        let spec = preset_spec("compress", None, None).unwrap();
+        let out = std::path::Path::new("D:\\in\\clip_compress.mp4");
+        let args = build_transcode_args("D:\\in\\clip.mp4", out, &spec, None);
+        let joined = args.join(" ");
+        assert!(joined.contains("-c:v libx264"));
+        assert!(joined.contains("-crf 28"));
+        assert!(joined.contains("-pix_fmt yuv420p"));
+        assert!(!joined.contains("-vf"));
+        assert!(joined.ends_with("-y D:\\in\\clip_compress.mp4"));
+
+        // 720p：带只缩不放的 scale 滤镜
+        let spec = preset_spec("720p", None, None).unwrap();
+        let args = build_transcode_args("in.mp4", std::path::Path::new("out.mp4"), &spec, Some(5.0));
+        let joined = args.join(" ");
+        assert!(joined.contains("scale='min(1280,iw)':-2"));
+        assert!(joined.contains("-t 5.000"));
+
+        // audio：只要音轨
+        let spec = preset_spec("audio", None, None).unwrap();
+        let args = build_transcode_args("in.mp4", std::path::Path::new("out.mp3"), &spec, None);
+        let joined = args.join(" ");
+        assert!(joined.contains("-vn"));
+        assert!(joined.contains("libmp3lame"));
+        assert!(!joined.contains("libx264"));
+
+        // gif：palette 滤镜
+        let spec = preset_spec("gif", None, None).unwrap();
+        let args = build_transcode_args("in.mp4", std::path::Path::new("out.gif"), &spec, None);
+        let joined = args.join(" ");
+        assert!(joined.contains("palettegen"));
+        assert!(joined.contains("paletteuse"));
+    }
+
+    #[test]
+    fn transcode_output_defaults_and_refuses_same_path() {
+        let spec = preset_spec("compress", None, None).unwrap();
+        let req = TranscodeRequest {
+            input: "D:\\v\\movie.mkv".into(),
+            output: None,
+            preset: "compress".into(),
+            crf: None,
+            width: None,
+            duration: None,
+        };
+        let out = transcode_output(&req, &spec).unwrap();
+        assert_eq!(out.to_string_lossy(), "D:\\v\\movie_compress.mp4");
+
+        // 输出写成与输入相同 → 拒绝（大小写不敏感）
+        let req_same = TranscodeRequest {
+            input: "D:\\v\\movie.mp4".into(),
+            output: Some("d:\\V\\MOVIE.MP4".into()),
+            preset: "compress".into(),
+            crf: None,
+            width: None,
+            duration: None,
+        };
+        assert!(transcode_output(&req_same, &spec).is_err());
+
+        // 显式输出路径照用
+        let req_explicit = TranscodeRequest {
+            input: "D:\\v\\movie.mkv".into(),
+            output: Some("D:\\out\\small.mp4".into()),
+            preset: "compress".into(),
+            crf: None,
+            width: None,
+            duration: None,
+        };
+        assert_eq!(
+            transcode_output(&req_explicit, &spec).unwrap().to_string_lossy(),
+            "D:\\out\\small.mp4"
+        );
     }
 }

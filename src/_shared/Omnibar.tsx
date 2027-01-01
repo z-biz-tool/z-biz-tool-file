@@ -20,12 +20,13 @@
  * 活动栏第一个图标（放大镜）打开搜索面板。用 ⌘F 或 `/` 是**过滤当前目录**
  * （快速过滤，不落盘），两者的区别见快捷键面板。
  */
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { Input, Tooltip } from "antd";
 import { HomeOutlined, ArrowLeftOutlined, ArrowUpOutlined } from "@ant-design/icons";
 import type { FC } from "react";
 import { useShortcutHint } from "./ShortcutHints";
 import { buildBreadcrumbs } from "../utils/breadcrumbs";
+import { suggestPaths } from "../utils/pathSuggest";
 
 interface OmnibarProps {
   currentPath: string;
@@ -37,6 +38,8 @@ interface OmnibarProps {
   onUp: () => void;
   historyIndex: number;
   history: string[];
+  /** 最近访问过的路径（路径编辑时的自动补全候选） */
+  recentPaths?: string[];
 }
 
 /** 图标按钮的统一观感：无底色，hover 才浮出浅底。 */
@@ -61,6 +64,7 @@ const Omnibar: FC<OmnibarProps> = ({
   onUp,
   historyIndex,
   history,
+  recentPaths = [],
 }) => {
   // 键位由 App 的注册表推导：这里写死 "⌥+←" 在 Windows/Linux 上指的是不存在的键
   const hint = useShortcutHint();
@@ -74,6 +78,12 @@ const Omnibar: FC<OmnibarProps> = ({
    * 敲一个字提交一次，URL 会被瞬移到 "/x/y/z"，最后落到完全打错的路径。
    */
   const [pathDraft, setPathDraft] = useState(currentPath);
+  // 自动补全候选与当前高亮项（↑↓ 切换，Tab/Enter 补全，Esc 取消）
+  const [suggestIdx, setSuggestIdx] = useState(0);
+  const suggestions = useMemo(
+    () => (pathEditing ? suggestPaths(pathDraft, recentPaths) : []),
+    [pathEditing, pathDraft, recentPaths],
+  );
   useEffect(() => {
     setPathDraft(currentPath);
   }, [currentPath, pathEditing]);
@@ -84,6 +94,10 @@ const Omnibar: FC<OmnibarProps> = ({
       inputRef.current?.select?.();
     }
   }, [pathEditing]);
+
+  useEffect(() => {
+    setSuggestIdx(0);
+  }, [pathDraft]);
 
   const commitPath = (value: string) => {
     const trimmed = value.trim();
@@ -104,7 +118,7 @@ const Omnibar: FC<OmnibarProps> = ({
 
   if (pathEditing) {
     return (
-      <div style={barStyle}>
+      <div style={{ ...barStyle, position: "relative" }}>
         <Input
           value={pathDraft}
           onChange={(e) => setPathDraft(e.target.value)}
@@ -116,6 +130,25 @@ const Omnibar: FC<OmnibarProps> = ({
               e.stopPropagation();
               e.preventDefault();
               cancelPathEditing();
+              return;
+            }
+            // 自动补全：↑↓ 选候选，Tab 填进草稿（不提交）
+            if (suggestions.length > 0) {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setSuggestIdx((i) => (i + 1) % suggestions.length);
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setSuggestIdx((i) => (i - 1 + suggestions.length) % suggestions.length);
+                return;
+              }
+              if (e.key === "Tab") {
+                e.preventDefault();
+                setPathDraft(suggestions[suggestIdx] ?? pathDraft);
+                return;
+              }
             }
           }}
           ref={inputRef}
@@ -124,6 +157,50 @@ const Omnibar: FC<OmnibarProps> = ({
           placeholder="输入路径，Enter 跳转，Esc 取消"
           style={{ width: "100%", fontWeight: 500 }}
         />
+        {suggestions.length > 0 && (
+          <div
+            role="listbox"
+            aria-label="路径补全建议"
+            style={{
+              position: "absolute",
+              left: 10,
+              right: 10,
+              top: "100%",
+              marginTop: 4,
+              zIndex: 20,
+              background: "var(--ant-color-bg-container)",
+              border: "1px solid var(--ant-color-border-secondary)",
+              borderRadius: 8,
+              boxShadow: "0 6px 16px rgba(0,0,0,0.12)",
+              overflow: "hidden",
+            }}
+          >
+            {suggestions.map((s, i) => (
+              <div
+                key={s}
+                role="option"
+                aria-selected={i === suggestIdx}
+                onMouseEnter={() => setSuggestIdx(i)}
+                // preventDefault：不让输入框先 blur 触发 commitPath，由 click 提交
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  commitPath(s);
+                }}
+                style={{
+                  padding: "6px 10px",
+                  fontSize: 12,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  background: i === suggestIdx ? "var(--ant-color-primary-bg)" : undefined,
+                }}
+              >
+                {s}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     );
   }

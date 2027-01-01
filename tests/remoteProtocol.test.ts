@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatBytes,
   formatDuration,
   formatRate,
   generateDeviceId,
   generatePassword,
   isValidDeviceId,
   isValidPassword,
+  joinRemotePath,
   normalizeRelayUrl,
   osLabel,
+  pathBasename,
   ratioToPoint,
   relayHostOf,
   wheelDeltaToNotches,
@@ -87,5 +90,29 @@ describe("remote protocol 纯函数", () => {
     expect(osLabel("macos")).toBe("macOS");
     expect(osLabel("linux")).toBe("Linux");
     expect(osLabel("")).toBe("未知系统");
+  });
+
+  it("文件传输辅助：joinRemotePath 按路径风格拼分隔符，pathBasename 取末段", () => {
+    expect(joinRemotePath("C:\\Users\\a", "b.txt")).toBe("C:\\Users\\a\\b.txt");
+    expect(joinRemotePath("C:\\", "x")).toBe("C:\\x");
+    expect(joinRemotePath("C:\\Users\\a\\", "x")).toBe("C:\\Users\\a\\x");
+    expect(joinRemotePath("/home/u", "f")).toBe("/home/u/f");
+    expect(joinRemotePath("/home/u/", "f")).toBe("/home/u/f");
+    expect(joinRemotePath("/", "f")).toBe("/f");
+
+    expect(pathBasename("C:\\a\\b.txt")).toBe("b.txt");
+    expect(pathBasename("/a/b")).toBe("b");
+    expect(pathBasename("onlyname")).toBe("onlyname");
+  });
+
+  it("formatBytes 各量级可读且边界稳定", () => {
+    expect(formatBytes(0)).toBe("0 B");
+    expect(formatBytes(-1)).toBe("0 B");
+    expect(formatBytes(512)).toBe("512 B");
+    expect(formatBytes(1024)).toBe("1.0 KB");
+    expect(formatBytes(1536)).toBe("1.5 KB");
+    expect(formatBytes(10 * 1024)).toBe("10 KB");
+    expect(formatBytes(1024 * 1024)).toBe("1.0 MB");
+    expect(formatBytes(12.5 * 1024 * 1024)).toBe("13 MB");
   });
 });

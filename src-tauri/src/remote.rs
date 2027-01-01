@@ -16,7 +16,9 @@
 //! - macOS / Linux：`enigo`（与旧 remote 仓同一版本 0.3，API 用法照搬其 input.rs）。
 //!   字符走 Unicode 注入，修饰键组合在这条路径上是尽力而为。
 
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
+use std::io::{Read, Seek, SeekFrom, Write};
 
 /// 一台显示器。坐标/宽高的单位：Windows 是物理像素（rcMonitor），
 /// macOS/Linux 是逻辑点 —— 两种都是「注入时要用的那个坐标系」，
@@ -559,6 +561,373 @@ pub fn apply_input(event: RemoteInput) -> Result<(), String> {
     imp::apply(event)
 }
 
+// ---------- 文件传输原语（被控端与控制端共用：浏览 / 读块 / 写块 / 建目录） ----------
+
+/// 单次读取上限（与前端 FS_CHUNK_BYTES=128KB 配套；这里放宽到 512KB 仅作硬上限）
+pub const FS_CHUNK_MAX: u32 = 512 * 1024;
+const FS_LIST_LIMIT: usize = 4000;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteFsRoot {
+    pub path: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteFsEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub modified_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteFsListing {
+    pub path: String,
+    pub parent: Option<String>,
+    pub entries: Vec<RemoteFsEntry>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteFsStat {
+    pub path: String,
+    pub name: String,
+    pub size: u64,
+    pub is_dir: bool,
+    pub modified_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteFsChunk {
+    pub data: String,
+    pub offset: u64,
+    pub size: u64,
+    /// 本块实际字节数（base64 解码后的长度，前端据此推进偏移）
+    pub bytes: usize,
+    pub eof: bool,
+}
+
+fn home_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_dir())
+}
+
+fn modified_ms(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// 文件传输路径校验：必须是绝对路径、不含 `..` 段。
+/// 不套 path_guard 的系统目录黑名单 —— 远程文件管理的用途就是管理整台机器，
+/// 越权风险由被控端的「允许文件传输」权限开关兜底。
+fn validate_fs_path(raw: &str) -> Result<std::path::PathBuf, String> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return Err("路径为空".into());
+    }
+    let p = std::path::PathBuf::from(s);
+    if !p.is_absolute() {
+        return Err("只支持绝对路径".into());
+    }
+    if p.components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("路径不允许包含 ..".into());
+    }
+    Ok(p)
+}
+
+pub fn fs_roots() -> Vec<RemoteFsRoot> {
+    let mut out = Vec::new();
+    if let Some(home) = home_dir() {
+        out.push(RemoteFsRoot {
+            path: home.to_string_lossy().to_string(),
+            label: "主目录".into(),
+        });
+    }
+    #[cfg(target_os = "windows")]
+    {
+        for c in b'A'..=b'Z' {
+            let root = format!("{}:\\", c as char);
+            if std::fs::metadata(&root).map(|m| m.is_dir()).unwrap_or(false) {
+                out.push(RemoteFsRoot {
+                    path: root,
+                    label: format!("{}:", c as char),
+                });
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        out.push(RemoteFsRoot {
+            path: "/".into(),
+            label: "根目录".into(),
+        });
+    }
+    out
+}
+
+pub fn fs_list(raw_path: &str) -> Result<RemoteFsListing, String> {
+    let path = validate_fs_path(raw_path)?;
+    let meta = std::fs::metadata(&path).map_err(|e| format!("读取目录失败: {e}"))?;
+    if !meta.is_dir() {
+        return Err("路径不是目录".into());
+    }
+    let mut entries = Vec::new();
+    let rd = std::fs::read_dir(&path).map_err(|e| format!("读取目录失败: {e}"))?;
+    for item in rd.flatten() {
+        if entries.len() >= FS_LIST_LIMIT {
+            break;
+        }
+        let name = item.file_name().to_string_lossy().to_string();
+        let Ok(m) = item.metadata() else { continue };
+        let is_dir = m.is_dir();
+        entries.push(RemoteFsEntry {
+            name,
+            path: item.path().to_string_lossy().to_string(),
+            is_dir,
+            size: if is_dir { 0 } else { m.len() },
+            modified_ms: modified_ms(&m),
+        });
+    }
+    entries.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(RemoteFsListing {
+        path: path.to_string_lossy().to_string(),
+        parent: path.parent().map(|p| p.to_string_lossy().to_string()),
+        entries,
+    })
+}
+
+pub fn fs_stat(raw_path: &str) -> Result<RemoteFsStat, String> {
+    let path = validate_fs_path(raw_path)?;
+    let m = std::fs::metadata(&path).map_err(|e| format!("读取文件信息失败: {e}"))?;
+    let is_dir = m.is_dir();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string_lossy().to_string());
+    Ok(RemoteFsStat {
+        path: path.to_string_lossy().to_string(),
+        name,
+        size: if is_dir { 0 } else { m.len() },
+        is_dir,
+        modified_ms: modified_ms(&m),
+    })
+}
+
+pub fn fs_read_chunk(raw_path: &str, offset: u64, max_bytes: u32) -> Result<RemoteFsChunk, String> {
+    let path = validate_fs_path(raw_path)?;
+    let mut f = std::fs::File::open(&path).map_err(|e| format!("打开文件失败: {e}"))?;
+    let size = f.metadata().map(|m| m.len()).unwrap_or(0);
+    if offset > size {
+        return Err("读取偏移超出文件大小".into());
+    }
+    f.seek(SeekFrom::Start(offset))
+        .map_err(|e| format!("定位失败: {e}"))?;
+    let want = if max_bytes == 0 {
+        128 * 1024
+    } else {
+        max_bytes.min(FS_CHUNK_MAX)
+    } as usize;
+    let mut buf = vec![0u8; want];
+    let mut read_total = 0usize;
+    while read_total < want {
+        let n = f
+            .read(&mut buf[read_total..])
+            .map_err(|e| format!("读取失败: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        read_total += n;
+    }
+    buf.truncate(read_total);
+    Ok(RemoteFsChunk {
+        data: base64::engine::general_purpose::STANDARD.encode(&buf),
+        offset,
+        size,
+        bytes: read_total,
+        eof: offset + read_total as u64 >= size,
+    })
+}
+
+pub fn fs_write_chunk(raw_path: &str, offset: u64, data_b64: &str) -> Result<u64, String> {
+    let path = validate_fs_path(raw_path)?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data_b64.as_bytes())
+        .map_err(|e| format!("数据不是合法 base64: {e}"))?;
+    if let Ok(m) = std::fs::metadata(&path) {
+        if m.is_dir() {
+            return Err("目标路径是目录".into());
+        }
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true);
+    if offset == 0 {
+        opts.create(true).truncate(true);
+    } else {
+        opts.create(false);
+    }
+    let mut f = opts.open(&path).map_err(|e| format!("打开文件失败: {e}"))?;
+    f.seek(SeekFrom::Start(offset))
+        .map_err(|e| format!("定位失败: {e}"))?;
+    f.write_all(&bytes).map_err(|e| format!("写入失败: {e}"))?;
+    f.flush().map_err(|e| format!("刷新失败: {e}"))?;
+    Ok(offset + bytes.len() as u64)
+}
+
+pub fn fs_mkdir(raw_path: &str) -> Result<(), String> {
+    let path = validate_fs_path(raw_path)?;
+    if let Ok(m) = std::fs::metadata(&path) {
+        return if m.is_dir() {
+            Ok(())
+        } else {
+            Err("已存在同名文件".into())
+        };
+    }
+    std::fs::create_dir_all(&path).map_err(|e| format!("创建目录失败: {e}"))
+}
+
+// ---------- 开机自启（无人值守）：Windows 走 HKCU Run，macOS 走 LaunchAgent，Linux 走 XDG autostart ----------
+
+#[cfg(target_os = "windows")]
+const AUTOSTART_REG_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+#[cfg(target_os = "windows")]
+const AUTOSTART_REG_NAME: &str = "ZBizToolRemote";
+
+#[cfg(target_os = "windows")]
+fn autostart_enabled_impl() -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let out = std::process::Command::new("reg")
+        .args(["query", AUTOSTART_REG_KEY, "/v", AUTOSTART_REG_NAME])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    matches!(out, Ok(o) if o.status.success())
+}
+
+#[cfg(target_os = "windows")]
+fn autostart_set_impl(enabled: bool) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    if enabled {
+        let exe = std::env::current_exe().map_err(|e| format!("无法定位当前程序路径: {e}"))?;
+        let value = format!("\"{}\"", exe.display());
+        let out = std::process::Command::new("reg")
+            .args([
+                "add",
+                AUTOSTART_REG_KEY,
+                "/v",
+                AUTOSTART_REG_NAME,
+                "/t",
+                "REG_SZ",
+                "/d",
+                &value,
+                "/f",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("写入开机自启失败: {e}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "写入开机自启失败: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+    } else {
+        // 项不存在时 reg delete 返回非 0，视为已关闭
+        let _ = std::process::Command::new("reg")
+            .args(["delete", AUTOSTART_REG_KEY, "/v", AUTOSTART_REG_NAME, "/f"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn autostart_file() -> Result<std::path::PathBuf, String> {
+    home_dir()
+        .map(|h| h.join("Library").join("LaunchAgents").join("top.zopc.zbt-remote.plist"))
+        .ok_or_else(|| "找不到用户主目录".to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn autostart_content(exe: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>Label</key><string>top.zopc.zbt-remote</string>\n  <key>ProgramArguments</key><array><string>{exe}</string></array>\n  <key>RunAtLoad</key><true/>\n</dict>\n</plist>\n"
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn autostart_enabled_impl() -> bool {
+    autostart_file().map(|p| p.exists()).unwrap_or(false)
+}
+
+#[cfg(target_os = "macos")]
+fn autostart_set_impl(enabled: bool) -> Result<(), String> {
+    let file = autostart_file()?;
+    if enabled {
+        let exe = std::env::current_exe().map_err(|e| format!("无法定位当前程序路径: {e}"))?;
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {e}"))?;
+        }
+        std::fs::write(&file, autostart_content(&exe.to_string_lossy()))
+            .map_err(|e| format!("写入开机自启失败: {e}"))?;
+    } else if file.exists() {
+        std::fs::remove_file(&file).map_err(|e| format!("关闭开机自启失败: {e}"))?;
+    }
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn autostart_file() -> Result<std::path::PathBuf, String> {
+    home_dir()
+        .map(|h| h.join(".config").join("autostart").join("zbt-remote.desktop"))
+        .ok_or_else(|| "找不到用户主目录".to_string())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn autostart_content(exe: &str) -> String {
+    format!(
+        "[Desktop Entry]\nType=Application\nName=ZBT Remote Control\nExec=\"{exe}\"\nX-GNOME-Autostart-enabled=true\n"
+    )
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn autostart_enabled_impl() -> bool {
+    autostart_file().map(|p| p.exists()).unwrap_or(false)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn autostart_set_impl(enabled: bool) -> Result<(), String> {
+    let file = autostart_file()?;
+    if enabled {
+        let exe = std::env::current_exe().map_err(|e| format!("无法定位当前程序路径: {e}"))?;
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {e}"))?;
+        }
+        std::fs::write(&file, autostart_content(&exe.to_string_lossy()))
+            .map_err(|e| format!("写入开机自启失败: {e}"))?;
+    } else if file.exists() {
+        std::fs::remove_file(&file).map_err(|e| format!("关闭开机自启失败: {e}"))?;
+    }
+    Ok(())
+}
+
 // ---------- Tauri 命令 ----------
 
 #[tauri::command]
@@ -592,6 +961,50 @@ pub fn remote_clipboard_get() -> Result<String, String> {
 pub fn remote_clipboard_set(text: String) -> Result<(), String> {
     let mut cb = arboard::Clipboard::new().map_err(|e| format!("打开剪贴板失败: {e}"))?;
     cb.set_text(text).map_err(|e| format!("写入剪贴板失败: {e}"))
+}
+
+// ---------- 远程文件传输命令（被控端与控制端共用同一组原语） ----------
+
+#[tauri::command]
+pub fn remote_fs_roots() -> Vec<RemoteFsRoot> {
+    fs_roots()
+}
+
+#[tauri::command]
+pub fn remote_fs_list(path: String) -> Result<RemoteFsListing, String> {
+    fs_list(&path)
+}
+
+#[tauri::command]
+pub fn remote_fs_stat(path: String) -> Result<RemoteFsStat, String> {
+    fs_stat(&path)
+}
+
+#[tauri::command]
+pub fn remote_fs_read_chunk(path: String, offset: u64, max_bytes: Option<u32>) -> Result<RemoteFsChunk, String> {
+    fs_read_chunk(&path, offset, max_bytes.unwrap_or(128 * 1024))
+}
+
+#[tauri::command]
+pub fn remote_fs_write_chunk(path: String, offset: u64, data: String) -> Result<u64, String> {
+    fs_write_chunk(&path, offset, &data)
+}
+
+#[tauri::command]
+pub fn remote_fs_mkdir(path: String) -> Result<(), String> {
+    fs_mkdir(&path)
+}
+
+// ---------- 开机自启（无人值守） ----------
+
+#[tauri::command]
+pub fn remote_autostart_get() -> bool {
+    autostart_enabled_impl()
+}
+
+#[tauri::command]
+pub fn remote_autostart_set(enabled: bool) -> Result<(), String> {
+    autostart_set_impl(enabled)
 }
 
 #[cfg(test)]
@@ -638,6 +1051,111 @@ mod tests {
         assert_eq!(vk_for_code("NumpadEnter").unwrap(), (0x0D, true));
         assert!(vk_for_code("NoSuchKey").is_none());
         assert!(vk_for_code("F13").is_none());
+    }
+
+    use base64::Engine as _;
+
+    fn temp_fs_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "zbt-remote-fs-{}-{}-{}",
+            tag,
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("建临时目录");
+        dir
+    }
+
+    fn b64(text: &[u8]) -> String {
+        base64::engine::general_purpose::STANDARD.encode(text)
+    }
+
+    #[test]
+    fn fs_path_validation_rejects_relative_and_parent() {
+        assert!(validate_fs_path("").is_err());
+        assert!(validate_fs_path("relative/path").is_err());
+        assert!(validate_fs_path("../escape").is_err());
+        let abs = temp_fs_dir("v");
+        assert!(validate_fs_path(&abs.to_string_lossy()).is_ok());
+        let with_parent = abs.join("..").join("x");
+        assert!(validate_fs_path(&with_parent.to_string_lossy()).is_err());
+        let _ = std::fs::remove_dir_all(&abs);
+    }
+
+    #[test]
+    fn fs_write_read_chunk_roundtrip_and_eof() {
+        let dir = temp_fs_dir("rw");
+        let file = dir.join("hello.txt");
+        let path = file.to_string_lossy().to_string();
+
+        // 写第一段（offset 0 创建/截断），再按偏移续写
+        assert_eq!(fs_write_chunk(&path, 0, &b64(b"hello")).unwrap(), 5);
+        assert_eq!(fs_write_chunk(&path, 5, &b64(b" world")).unwrap(), 11);
+
+        // 整文件读：eof=true、bytes 准确
+        let whole = fs_read_chunk(&path, 0, 1024).unwrap();
+        assert_eq!(whole.size, 11);
+        assert_eq!(whole.bytes, 11);
+        assert!(whole.eof);
+        let decoded = base64::engine::general_purpose::STANDARD.decode(&whole.data).unwrap();
+        assert_eq!(decoded, b"hello world");
+
+        // 分块读：每次 4 字节，偏移推进到 eof
+        let c1 = fs_read_chunk(&path, 0, 4).unwrap();
+        assert_eq!((c1.offset, c1.bytes, c1.eof), (0, 4, false));
+        let c2 = fs_read_chunk(&path, 4, 4).unwrap();
+        assert_eq!((c2.offset, c2.bytes, c2.eof), (4, 4, false));
+        let c3 = fs_read_chunk(&path, 8, 4).unwrap();
+        assert_eq!((c3.offset, c3.bytes, c3.eof), (8, 3, true));
+
+        // 偏移越界要报错
+        assert!(fs_read_chunk(&path, 99, 4).is_err());
+
+        // 写入偏移 0 再次调用应截断旧内容
+        assert_eq!(fs_write_chunk(&path, 0, &b64(b"new")).unwrap(), 3);
+        assert_eq!(fs_stat(&path).unwrap().size, 3);
+
+        // 空文件：0 字节也要立刻 eof（否则前端会陷入空转）
+        let empty = dir.join("empty.bin");
+        let epath = empty.to_string_lossy().to_string();
+        assert_eq!(fs_write_chunk(&epath, 0, "").unwrap(), 0);
+        let ec = fs_read_chunk(&epath, 0, 16).unwrap();
+        assert_eq!(ec.bytes, 0);
+        assert!(ec.eof);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fs_list_and_mkdir_work() {
+        let dir = temp_fs_dir("ls");
+        let root = dir.to_string_lossy().to_string();
+        assert!(fs_mkdir(&root).is_ok()); // 已存在目录幂等
+        let sub = dir.join("sub");
+        fs_mkdir(&sub.to_string_lossy()).unwrap();
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"abc").unwrap();
+
+        let listing = fs_list(&root).unwrap();
+        // 目录排前面、文件排后面
+        assert_eq!(listing.entries.len(), 2);
+        assert!(listing.entries[0].is_dir);
+        assert_eq!(listing.entries[0].name, "sub");
+        assert!(!listing.entries[1].is_dir);
+        assert_eq!(listing.entries[1].size, 3);
+        assert_eq!(listing.parent.as_deref(), dir.parent().map(|p| p.to_string_lossy()).as_deref());
+
+        // 对文件调用 list 应报错
+        assert!(fs_list(&file.to_string_lossy()).is_err());
+        // 往已存在同名文件上建目录应报错
+        assert!(fs_mkdir(&file.to_string_lossy()).is_err());
+        // 写块目标为目录应报错
+        assert!(fs_write_chunk(&sub.to_string_lossy(), 0, &b64(b"x")).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// 枚举真实显示器并打印 —— 依赖机器环境，默认 ignore。

@@ -131,3 +131,37 @@ export function osLabel(os: string): string {
   if (o.includes("linux")) return "Linux";
   return os || "未知系统";
 }
+
+/** 文件传输单块上限（与 Rust remote_fs_read_chunk 的 FS_CHUNK_MAX 配套；JSON base64 后约 170KB） */
+export const FS_CHUNK_BYTES = 128 * 1024;
+
+/** 字节数 → 可读大小（文件传输面板用） */
+export function formatBytes(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "0 B";
+  if (n < 1024) return `${Math.round(n)} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i += 1;
+  }
+  return `${v >= 10 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
+
+/** 拼接远端目录与文件名（按目录的路径风格选分隔符；已生效于被控端上传落盘） */
+export function joinRemotePath(dir: string, name: string): string {
+  const windows = /^[A-Za-z]:[\\/]/.test(dir) || (dir.includes("\\") && !dir.includes("/"));
+  if (windows) {
+    const base = dir.replace(/[\\/]+$/, "");
+    return base ? `${base}\\${name}` : `\\${name}`;
+  }
+  const base = dir.replace(/\/+$/, "");
+  return base ? `${base}/${name}` : `/${name}`;
+}
+
+/** 取路径最后一段（兼容 / 与 \） */
+export function pathBasename(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : path;
+}

@@ -63,6 +63,18 @@ interface ReadResult {
   content: string;
 }
 
+/** 大文本分片（>10MB 不再整份读进内存；按字节偏移逐片拉） */
+interface TextChunk {
+  content: string;
+  offset: number;
+  next_offset: number;
+  total: number;
+  eof: boolean;
+  is_binary: boolean;
+}
+
+const BIG_TEXT_CHUNK_BYTES = 256 * 1024;
+
 interface FileInfo {
   path: string;
   size: number;
@@ -90,6 +102,10 @@ export default function FileContentPreview({
   const [error, setError] = useState("");
   const [textContent, setTextContent] = useState("");
   const [fileInfo, setFileInfo] = useState<FileInfo | null>(null);
+  // 大文本分片（>10MB 自动进入）：bigNext 是下一片的 offset，bigTotal 是文件总字节
+  const [bigNext, setBigNext] = useState<number | null>(null);
+  const [bigTotal, setBigTotal] = useState(0);
+  const [bigLoading, setBigLoading] = useState(false);
   // 内部状态兜底：外部没传 editingImage 时用本地 state
   const [editingImageLocal, setEditingImageLocal] = useState(false);
   const editingImage = editingImageProp ?? editingImageLocal;
@@ -118,6 +134,9 @@ export default function FileContentPreview({
     setTextContent("");
     setFileInfo(null);
     setExif(null);
+    setBigNext(null);
+    setBigTotal(0);
+    setBigLoading(false);
     if (file.is_dir) {
       setLoading(false);
       return;
@@ -133,18 +152,72 @@ export default function FileContentPreview({
 
     if (fileType === "text" || fileType === "markdown") {
       setLoading(true);
+      let cancelled = false;
       invoke<ReadResult>("read_file_content", { path: file.path })
         .then((r) => {
+          if (cancelled) return;
           if (r.is_binary) {
             setError(r.content);
           } else {
             setTextContent(r.content);
           }
         })
-        .catch((err) => setError("读取文件失败: " + err))
-        .finally(() => setLoading(false));
+        .catch(async (err) => {
+          if (cancelled) return;
+          const msg = String(err);
+          if (!msg.includes("过大")) {
+            setError("读取文件失败: " + msg);
+            return;
+          }
+          // 大文本：整份读失败后自动改走分片模式（第一片 256KB + 「加载更多」）
+          setBigLoading(true);
+          try {
+            const c = await invoke<TextChunk>("read_text_chunk", {
+              path: file.path,
+              offset: 0,
+              limit: BIG_TEXT_CHUNK_BYTES,
+            });
+            if (cancelled) return;
+            if (c.is_binary) {
+              setError(c.content);
+            } else {
+              setTextContent(c.content);
+              setBigNext(c.eof ? null : c.next_offset);
+              setBigTotal(c.total);
+            }
+          } catch (e2) {
+            if (!cancelled) setError("读取大文件失败: " + String(e2));
+          } finally {
+            if (!cancelled) setBigLoading(false);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
     }
   }, [file.path, file.is_dir, fileType]);
+
+  /** 大文本「加载更多」：再拉一片接在末尾 */
+  const loadMoreBigText = useCallback(async () => {
+    if (bigNext == null || bigLoading) return;
+    setBigLoading(true);
+    try {
+      const c = await invoke<TextChunk>("read_text_chunk", {
+        path: file.path,
+        offset: bigNext,
+        limit: BIG_TEXT_CHUNK_BYTES,
+      });
+      setTextContent((prev) => prev + c.content);
+      setBigNext(c.eof ? null : c.next_offset);
+    } catch (e) {
+      antdMessage.error("读取下一片失败: " + String(e));
+    } finally {
+      setBigLoading(false);
+    }
+  }, [bigNext, bigLoading, file.path, antdMessage]);
 
   // EXIF 只能在 effect 里拉：放在 render 里每次重渲染都会再 invoke 一次（setExif 触发重渲染 → 死循环）
   useEffect(() => {
@@ -307,8 +380,20 @@ export default function FileContentPreview({
           }
         } else {
           body = (
-            <div style={{ position: "relative", height: "100%" }}>
+            <div style={{ position: "relative", height: "100%", overflow: "auto" }}>
               <pre className="preview-text">{textContent}</pre>
+              {bigNext != null && (
+                <div style={{ textAlign: "center", padding: "12px 0 24px" }}>
+                  <Button onClick={() => void loadMoreBigText()} loading={bigLoading}>
+                    {`加载更多（已读 ${(bigNext / 1024).toFixed(0)}KB / ${(bigTotal / 1024 / 1024).toFixed(1)}MB）`}
+                  </Button>
+                </div>
+              )}
+              {bigNext == null && bigTotal > 0 && bigTotal > BIG_TEXT_CHUNK_BYTES && (
+                <div style={{ textAlign: "center", padding: "8px 0 16px", color: "var(--ant-color-text-tertiary)", fontSize: 12 }}>
+                  已读完全部 {(bigTotal / 1024 / 1024).toFixed(1)}MB
+                </div>
+              )}
               <Button
                 icon={<SwapOutlined />}
                 onClick={() => setShowConverter(true)}

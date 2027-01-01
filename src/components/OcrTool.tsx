@@ -35,6 +35,7 @@ import {
   FilePdfOutlined,
   CameraOutlined,
   ClearOutlined,
+  QrcodeOutlined,
 } from "@ant-design/icons";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -84,6 +85,14 @@ interface OcrExcludeResult {
   kept: number;
   dropped: number;
   duration_ms: number;
+}
+
+export interface QrCodeHit {
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 interface OcrToolProps {
@@ -186,6 +195,9 @@ export default function OcrTool({ open, onClose, initialPath }: OcrToolProps) {
   const [showBoxes, setShowBoxes] = useState(true);
   const [imgDims, setImgDims] = useState<{ w: number; h: number } | null>(null);
   const imgRef = useRef<HTMLImageElement>(null);
+  // 二维码识别（纯 Rust 离线解码，与文字识别互相独立）
+  const [qrRunning, setQrRunning] = useState(false);
+  const [qrCodes, setQrCodes] = useState<QrCodeHit[]>([]);
 
   // PDF tab
   const [pdfPath, setPdfPath] = useState<string | null>(null);
@@ -248,6 +260,7 @@ export default function OcrTool({ open, onClose, initialPath }: OcrToolProps) {
     setText("");
     setConfidence(0);
     setImgDims(null);
+    setQrCodes([]);
   }, [imagePath]);
 
   useEffect(() => {
@@ -308,6 +321,27 @@ export default function OcrTool({ open, onClose, initialPath }: OcrToolProps) {
       message.error(`OCR 失败：${errorText(e)}`);
     } finally {
       setRunning(false);
+    }
+  };
+
+  const doQrScan = async () => {
+    if (!imagePath) {
+      message.warning("请选择图片");
+      return;
+    }
+    setQrRunning(true);
+    try {
+      const found = await invoke<QrCodeHit[]>("ocr_qr_codes", { path: imagePath });
+      setQrCodes(found);
+      if (found.length > 0) {
+        message.success(`识别到 ${found.length} 个二维码`);
+      } else {
+        message.info("图片里没有识别到二维码");
+      }
+    } catch (e) {
+      message.error(`二维码识别失败：${errorText(e)}`);
+    } finally {
+      setQrRunning(false);
     }
   };
 
@@ -535,6 +569,15 @@ export default function OcrTool({ open, onClose, initialPath }: OcrToolProps) {
                   >
                     开始识别
                   </Button>
+                  <Button
+                    size="large"
+                    icon={<QrcodeOutlined />}
+                    onClick={doQrScan}
+                    loading={qrRunning}
+                    disabled={!imagePath}
+                  >
+                    识别二维码
+                  </Button>
                   {boxes.length > 0 && (
                     <Button onClick={() => setShowBoxes((v) => !v)}>
                       {showBoxes ? "隐藏文本框" : `显示文本框（${boxes.length}）`}
@@ -542,6 +585,45 @@ export default function OcrTool({ open, onClose, initialPath }: OcrToolProps) {
                   )}
                 </Space>
                 {imagePreview}
+                {qrCodes.length > 0 && (
+                  <Card
+                    size="small"
+                    title={`二维码（${qrCodes.length} 个）`}
+                    extra={
+                      <Button
+                        size="small"
+                        icon={<CopyOutlined />}
+                        onClick={() => copyText(qrCodes.map((q) => q.text).join("\n"))}
+                      >
+                        复制全部
+                      </Button>
+                    }
+                  >
+                    <Space orientation="vertical" style={{ width: "100%" }} size={8}>
+                      {qrCodes.map((q, i) => (
+                        <Space.Compact key={i} style={{ width: "100%" }}>
+                          <Input value={q.text} readOnly />
+                          <Button
+                            icon={<CopyOutlined />}
+                            onClick={() => copyText(q.text)}
+                            aria-label="复制二维码内容"
+                          />
+                          {/^https?:\/\//i.test(q.text) && (
+                            <Button
+                              icon={<GlobalOutlined />}
+                              onClick={() => {
+                                invoke("open_qr_url", { url: q.text }).catch((e) =>
+                                  message.error(`打开链接失败：${errorText(e)}`),
+                                );
+                              }}
+                              aria-label="在浏览器打开"
+                            />
+                          )}
+                        </Space.Compact>
+                      ))}
+                    </Space>
+                  </Card>
+                )}
                 {running && (
                   <div style={{ textAlign: "center", padding: 24 }}>
                     <Spin size="large" />

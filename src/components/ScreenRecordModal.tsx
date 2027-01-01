@@ -139,7 +139,7 @@ export default function ScreenRecordModal({
         <Alert
           type="info"
           showIcon
-          message="录制主屏画面为 MP4（H.264）。v1 只录画面、不录系统声音；首次使用会后台启动 ffmpeg，结束后自动落盘。"
+          message="录制主屏画面为 MP4（H.264）或 GIF 动图（输出文件名以 .gif 结尾即走 GIF）。v1 只录画面、不录系统声音；首次使用会后台启动 ffmpeg，结束后自动落盘。"
         />
         <Row gutter={8} align="middle">
           <Col span={6}>
@@ -168,7 +168,7 @@ export default function ScreenRecordModal({
             />
           </Col>
           <Col span={10}>
-            <Text>输出文件（留空=临时目录）</Text>
+            <Text>输出文件（留空=临时目录；.gif 结尾=GIF 动图）</Text>
             <Input
               value={output}
               onChange={(e) => setOutput(e.target.value)}

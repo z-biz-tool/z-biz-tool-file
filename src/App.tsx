@@ -83,7 +83,15 @@ import { putMindHandoff } from "./apps/mind/handoff";
 // AI 内容工厂板块的深链分流槽（2026-11-19 搬入，与 mind 同一个模式）
 import { putAigenHandoff } from "./apps/aigen/handoff";
 import { getFileTypeVisual, compareByKindThenName } from "./utils/fileTypeIcon";
-import { fuzzyFilter } from "./utils/fuzzyMatch";
+import { applyAdvancedFilter } from "./utils/advancedFilter";
+import { describeUndo, popUndo, pushUndo, undoInvokePlan, type UndoAction } from "./utils/undoStack";
+import { loadRecentPaths, recordRecentPath, saveRecentPaths } from "./utils/pathSuggest";
+import {
+  applyShortcutOverrides,
+  loadShortcutOverrides,
+  saveShortcutOverrides,
+  type KeyCombo,
+} from "./utils/shortcutOverrides";
 import { toKeySet } from "./utils/virtualList";
 // 标签色板与配色函数单独住一个文件：App.tsx 只用 getTagColor 一个纯函数，
 // 从 TagEditModal 里 import 会把整个弹窗（连带 antd Form/Select）静态拖回首屏。
@@ -392,6 +400,7 @@ const StorageAnalyzerModal = lazyModal(() => import("./components/StorageAnalyze
 const QuickActionsModal = lazyModal(() => import("./components/QuickActionsModal"));
 const ClipboardHistoryModal = lazyModal(() => import("./components/ClipboardHistoryModal"));
 const UnifiedSearchModal = lazyModal(() => import("./components/UnifiedSearchModal"));
+const LauncherModal = lazyModal(() => import("./components/LauncherModal"));
 const SnapshotModal = lazyModal(() => import("./components/SnapshotModal"));
 const BatchImageModal = lazyModal(() => import("./components/BatchImageModal"));
 const ShortcutHelp = lazyModal(() => import("./components/ShortcutHelp"));
@@ -403,6 +412,7 @@ const OcrTool = lazyModal(() => import("./components/OcrTool"));
 const TranslateTool = lazyModal(() => import("./components/TranslateTool"));
 const FtsIndexPanel = lazyModal(() => import("./components/FtsIndexPanel"));
 const VideoCutModal = lazyModal(() => import("./components/VideoCutModal"));
+const VideoTranscodeModal = lazyModal(() => import("./components/VideoTranscodeModal"));
 const ScreenRecordModal = lazyModal(() => import("./components/ScreenRecordModal"));
 const ScrollShotResultModal = lazyModal(() => import("./components/ScrollShotResultModal"));
 const Aria2Manager = lazyModal(() => import("./components/Aria2Manager"));
@@ -498,9 +508,11 @@ function AppShellInner() {
   const [translateOpen, setTranslateOpen] = useState(false);
   const [ftsIndexOpen, setFtsIndexOpen] = useState(false);
   const [translateInitialText, setTranslateInitialText] = useState<string | undefined>(undefined);
-  // 无损视频剪辑（LosslessCut 式）与录屏（snow-shot 式）
+  // 无损视频剪辑（LosslessCut 式）、视频转码/压缩 与 录屏（snow-shot 式）
   const [videoCutOpen, setVideoCutOpen] = useState(false);
   const [videoCutPath, setVideoCutPath] = useState<string | null>(null);
+  const [videoTranscodeOpen, setVideoTranscodeOpen] = useState(false);
+  const [videoTranscodePath, setVideoTranscodePath] = useState<string | null>(null);
   const [screenRecordOpen, setScreenRecordOpen] = useState(false);
   // 滚动截屏成品（遮罩窗 emit scrollshot-done 后弹预览）
   const [scrollShotResult, setScrollShotResult] = useState<{
@@ -536,6 +548,8 @@ function AppShellInner() {
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [clipboardHistoryOpen, setClipboardHistoryOpen] = useState(false);
   const [unifiedSearchOpen, setUnifiedSearchOpen] = useState(false);
+  // 全局启动器（Alt+Space，Flow.Launcher 式）
+  const [launcherOpen, setLauncherOpen] = useState(false);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
   const [snapshotPath, setSnapshotPath] = useState<string | null>(null);
   const [batchImageOpen, setBatchImageOpen] = useState(false);
@@ -575,8 +589,25 @@ function AppShellInner() {
   const [mediaLibraryPath, setMediaLibraryPath] = useState<string>("");
   // 预览面板的图片编辑态（右键「图片编辑」与预览顶栏那颗按钮共用这一个开关）
   const [previewEditImage, setPreviewEditImage] = useState(false);
-  // 当前目录的快速过滤（subsequence 模糊匹配）
+  // 当前目录的快速过滤（subsequence 模糊匹配 + type:/size:/date: 高级语法）
   const [quickFilter, setQuickFilter] = useState("");
+  // 撤销栈（最近 50 步）：删除进回收站 / 重命名 / 新建 三类可逆操作
+  const [undoStack, setUndoStack] = useState<UndoAction[]>([]);
+  // 自定义快捷键覆盖表（description → key combo），localStorage 持久化
+  const [shortcutOverrides, setShortcutOverrides] = useState<Record<string, KeyCombo>>(() =>
+    loadShortcutOverrides(),
+  );
+  const changeShortcutOverride = useCallback((description: string, combo: KeyCombo | null) => {
+    setShortcutOverrides((prev) => {
+      const next = { ...prev };
+      if (combo) next[description] = combo;
+      else delete next[description];
+      saveShortcutOverrides(next);
+      return next;
+    });
+  }, []);
+  // 最近访问过的路径（Omnibar 路径自动补全候选）
+  const [recentPaths, setRecentPaths] = useState<string[]>(() => loadRecentPaths());
   const [siderCollapsed, setSiderCollapsed] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return localStorage.getItem("z-tool-sider-collapsed") === "1";
@@ -905,6 +936,12 @@ function AppShellInner() {
   const navigateTo = useCallback((path: string, isRoot: boolean = false) => {
     if (path === currentPathRef.current) setDirectoryVersion((version) => version + 1);
     else setCurrentPath(path);
+    // 最近访问历史（Omnibar 路径自动补全用）
+    setRecentPaths((prev) => {
+      const next = recordRecentPath(prev, path);
+      saveRecentPaths(next);
+      return next;
+    });
     // 同步更新 active tab 的 path
     if (activeTabId) updateActiveTabPath(path);
     // 切目录：清掉旧目录的多选状态（macOS Finder 行为）
@@ -1098,6 +1135,14 @@ function AppShellInner() {
     });
     return () => stop();
   }, []);
+  // 全局启动器（Alt+Space）：后端快捷键聚焦主窗并广播这条事件
+  useEffect(() => {
+    let stop = () => {};
+    void listen("launcher-toggle", () => setLauncherOpen((v) => !v)).then((un) => {
+      stop = un;
+    });
+    return () => stop();
+  }, []);
   // 滚动截屏成品：遮罩窗（scrollshot 窗口）拼完长图后 emit 到主窗弹预览
   useEffect(() => {
     let stop = () => {};
@@ -1131,9 +1176,13 @@ function AppShellInner() {
     resolveHomeDir().then((defaultPath) => {
       if (cancelled) return;
       setRootPath(defaultPath);
-      navigateTo(defaultPath, true);
+      // 上次的标签页已持久化恢复：落在当前激活的目录 tab 上（library/media 伪路径不加载目录）
+      const restored = useFileStore.getState();
+      const activeTab = restored.tabs.find((t) => t.id === restored.activeTabId);
+      const startPath = activeTab && activeTab.kind === "directory" ? activeTab.path : defaultPath;
+      navigateTo(startPath, true);
       // 初始化第一个 tab
-      if (tabs.length === 0) openTab(defaultPath);
+      if (restored.tabs.length === 0) openTab(defaultPath);
     });
     return () => {
       cancelled = true;
@@ -1292,6 +1341,7 @@ function AppShellInner() {
         await invoke("create_directory", { path: fullPath });
         message.success(`已创建文件夹「${check.name}」`);
       }
+      setUndoStack((prev) => pushUndo(prev, { kind: "create", label: check.name, path: fullPath }));
       loadDirectory(currentPath);
       // 只有成功才关窗：失败时把弹窗留着，用户改个名字就能重试，不必重填一遍
       setCreateModal({ visible: false, type: "file" });
@@ -1300,6 +1350,29 @@ function AppShellInner() {
       message.error(`创建「${check.name}」失败：${errorText(err)}`);
     }
   }, [createName, createModal.type, currentPath, fileList, loadDirectory, message]);
+
+  /**
+   * 撤销最近一步（Ctrl+Z）。栈顶动作 → undoInvokePlan 给出要调的 Tauri 命令，
+   * 成功才真的出栈；失败（目标被占/文件已被改）报错并把动作留在栈上让用户看原因。
+   */
+  const triggerUndo = useCallback(async () => {
+    if (undoStack.length === 0) {
+      message.info("没有可撤销的操作");
+      return;
+    }
+    const { rest, action } = popUndo(undoStack);
+    if (!action) return;
+    const plan = undoInvokePlan(action);
+    if (!plan) return;
+    try {
+      await invoke(plan.cmd, plan.args);
+      setUndoStack(rest);
+      message.success(`已${describeUndo(action)}`);
+      loadDirectory(currentPath);
+    } catch (err) {
+      message.error(`撤销失败：${errorText(err)}`);
+    }
+  }, [undoStack, currentPath, loadDirectory, message]);
 
   /**
    * 弹窗里需要"实时知道 createName 是否与现有条目冲突"。
@@ -1462,8 +1535,16 @@ function AppShellInner() {
               await invoke("delete_file", { path: entry.path });
               message.success(`已永久删除「${entry.name}」`);
             } else {
-              await invoke("delete_to_trash", { path: entry.path });
-              message.success(`已把「${entry.name}」移到回收站`);
+              const trashPath = await invoke<string>("delete_to_trash", { path: entry.path });
+              message.success(`已把「${entry.name}」移到回收站（Ctrl+Z 可撤销）`);
+              setUndoStack((prev) =>
+                pushUndo(prev, {
+                  kind: "delete",
+                  label: entry.name,
+                  originalPath: entry.path,
+                  trashPath,
+                }),
+              );
             }
             // 调用方（比如画廊）要在这之后才摘掉自己那份列表：删除失败时列表不能骗人
             onDone?.();
@@ -1499,9 +1580,15 @@ function AppShellInner() {
         onOk: async () => {
           let ok = 0;
           const failed: string[] = [];
+          const undone: UndoAction[] = [];
           for (const r of entries) {
             try {
-              await invoke(permanent ? "delete_file" : "delete_to_trash", { path: r.path });
+              if (permanent) {
+                await invoke("delete_file", { path: r.path });
+              } else {
+                const trashPath = await invoke<string>("delete_to_trash", { path: r.path });
+                undone.push({ kind: "delete", label: r.name, originalPath: r.path, trashPath });
+              }
               ok++;
             } catch (err) {
               failed.push(`${r.name}: ${errorText(err)}`);
@@ -1509,6 +1596,9 @@ function AppShellInner() {
           }
           // 一项都没成功就别报「已处理」：那会让用户以为删掉了
           if (ok > 0) message.success(`已删除 ${ok} 项`);
+          if (undone.length > 0) {
+            setUndoStack((prev) => undone.reduce((acc, a) => pushUndo(acc, a), prev));
+          }
           // 被拦下的那条路径往往才是用户要的答案（path_guard 会说明原因），只报第一条
           if (failed.length) message.error(`${failed.length} 项没有删除：${failed[0]}`);
           setSelectedRowKeys([]);
@@ -1530,8 +1620,11 @@ function AppShellInner() {
         return;
       }
       try {
-        await invoke("rename_file", { oldPath, newName: target });
+        const newPath = await invoke<string>("rename_file", { oldPath, newName: target });
         message.success(`已把「${oldName}」重命名为「${target}」`);
+        setUndoStack((prev) =>
+          pushUndo(prev, { kind: "rename", label: oldName, oldPath, newPath }),
+        );
         loadDirectory(currentPath);
         setInlineRename(null);
         // 失败时留着编辑框：用户改一下名字就能重试
@@ -1722,6 +1815,8 @@ function AppShellInner() {
       }] : []),
       ...(isVideo ? [{
         key: "video-cut", label: "无损剪辑（LosslessCut 式）", icon: <ScissorOutlined />, onClick: () => { setVideoCutPath(record.path); setVideoCutOpen(true); },
+      }, {
+        key: "video-transcode", label: "转码 / 压缩（H.264 / 720p / GIF / MP3）", icon: <ThunderboltOutlined />, onClick: () => { setVideoTranscodePath(record.path); setVideoTranscodeOpen(true); },
       }] : []),
       ...(isImage ? [{
         key: "ocr", label: "OCR 文字识别", icon: <ScanOutlined />, onClick: () => { setSelectedFile(record); setOcrOpen(true); },
@@ -2247,9 +2342,9 @@ function AppShellInner() {
     },
   ], [selectedFile, handleRowDragStart, handleRowDragEnd, navigateTo, handleOpen, columnWidths, inlineRename, commitRename]);
 
-  // 快速过滤后的 fileList（用于表格）
+  // 快速过滤后的 fileList（用于表格）——支持高级语法：type:/ext:/size:/date: + 普通模糊词
   const filteredFileList = useMemo(
-    () => (quickFilter ? fuzzyFilter(quickFilter, fileList) : fileList),
+    () => (quickFilter ? applyAdvancedFilter(quickFilter, fileList) : fileList),
     [quickFilter, fileList],
   );
 
@@ -2396,6 +2491,7 @@ function AppShellInner() {
     quickActions: quickActionsOpen,
     clipboardHistory: clipboardHistoryOpen,
     unifiedSearch: unifiedSearchOpen,
+    launcher: launcherOpen,
     snapshot: snapshotOpen,
     batchImage: batchImageOpen,
     tagEdit: tagEditOpen,
@@ -2406,6 +2502,7 @@ function AppShellInner() {
     translate: translateOpen,
     ftsIndex: ftsIndexOpen,
     videoCut: videoCutOpen,
+    videoTranscode: videoTranscodeOpen,
     screenRecord: screenRecordOpen,
     scrollShot: !!scrollShotResult,
     aria2: aria2Open,
@@ -2527,6 +2624,8 @@ function AppShellInner() {
       if (selectedFiles.length === 0) return;
       void copyToClipboard(selectedFiles.map((f) => f.path).join("\n"), selectedFiles.length > 1 ? `已复制 ${selectedFiles.length} 个路径` : "已复制路径");
     }, description: "复制选中项路径", group: "编辑" },
+    // Ctrl/⌘+Z 撤销最近一步（删除进回收站 / 重命名 / 新建，最多 50 步）
+    { key: "z", meta: true, handler: () => { void triggerUndo(); }, description: "撤销最近一步（删除/重命名/新建）", group: "编辑" },
     // Alt+Enter 打开属性（Files 同款）
     { key: "Enter", alt: true, handler: () => { if (selectedFile) setPropertiesOpen(true); }, description: "打开选中项属性", group: "文件" },
     // 无修饰的 ← → **只在网格视图**注册。
@@ -2652,6 +2751,7 @@ function AppShellInner() {
         quickActions: () => setQuickActionsOpen(false),
         clipboardHistory: () => setClipboardHistoryOpen(false),
         unifiedSearch: () => setUnifiedSearchOpen(false),
+        launcher: () => setLauncherOpen(false),
         snapshot: () => setSnapshotOpen(false),
         batchImage: () => setBatchImageOpen(false),
         tagEdit: () => setTagEditOpen(false),
@@ -2662,6 +2762,7 @@ function AppShellInner() {
         translate: () => { setTranslateOpen(false); setTranslateInitialText(undefined); },
         ftsIndex: () => setFtsIndexOpen(false),
         videoCut: () => { setVideoCutOpen(false); setVideoCutPath(null); },
+        videoTranscode: () => { setVideoTranscodeOpen(false); setVideoTranscodePath(null); },
         screenRecord: () => setScreenRecordOpen(false),
         scrollShot: () => setScrollShotResult(null),
         aria2: () => setAria2Open(false),
@@ -2710,16 +2811,23 @@ function AppShellInner() {
     // 行内重命名态：F2 在编辑中要忽略它，spec 闭包里读的是最新值
     inlineRename,
     newFileTemplateOpen, terminalVisible, shortcutHelpOpen,
+    // Ctrl+Z 撤销：栈变化后 spec 闭包必须拿到最新的 undoStack
+    triggerUndo,
   ]);
+  // 自定义键位套用（P2）：覆盖表以 description 为 id，套用后 hook / 面板 / hint 全用同一份
+  const effectiveShortcutSpecs = useMemo(
+    () => applyShortcutOverrides(shortcutSpecs, shortcutOverrides),
+    [shortcutSpecs, shortcutOverrides],
+  );
   // 只在「文件管理」板块内生效：终端板块自己也注册了一套全局快捷键（分屏、搜索、
   // 命令面板…），两套同时在 window 上监听会让 ⌘F / ⌘K 这类键一次触发两个动作。
   // 换板块时把文件管理这套整体关掉，比逐个判断"当前在哪个 app"干净。
-  useKeyboardShortcuts(shortcutSpecs, activeApp === "files");
+  useKeyboardShortcuts(effectiveShortcutSpecs, activeApp === "files");
 
   // tooltip / 右键菜单里的键位提示全部从这份注册表现算。写死 "刷新 (⌘+R)" 有两个错：
   // Windows/Linux 上用户在按一个不存在的键（matchSpec 的主修饰键在那边是 Ctrl），
   // 以及快捷键一改，tooltip 就悄悄开始说谎。
-  const shortcutHintMap = useMemo(() => shortcutHints(shortcutSpecs), [shortcutSpecs]);
+  const shortcutHintMap = useMemo(() => shortcutHints(effectiveShortcutSpecs), [effectiveShortcutSpecs]);
   const hint = useCallback((desc: string) => hintSuffixOf(shortcutHintMap, desc), [
     shortcutHintMap,
   ]);
@@ -3122,6 +3230,7 @@ function AppShellInner() {
               onUp={goUp}
               historyIndex={historyIndex}
               history={history}
+              recentPaths={recentPaths}
             />
           }
           onOpenNewTab={() => {
@@ -3149,16 +3258,16 @@ function AppShellInner() {
             flexWrap: "wrap",
           }}
         >
-          {/* 快速过滤（当前目录的模糊搜索） */}
+          {/* 快速过滤（当前目录的模糊搜索；支持 type:/ext:/size:/date: 高级语法） */}
           <Input
             size="small"
             allowClear
             prefix={<SearchOutlined style={{ color: "var(--ant-color-text-tertiary)" }} />}
-            placeholder="过滤…"
+            placeholder="过滤…（支持 type: size: date:）"
             id="z-tool-quick-filter"
             value={quickFilter}
             onChange={(e) => setQuickFilter(e.target.value)}
-            style={{ width: 180 }}
+            style={{ width: 220 }}
             aria-label="快速过滤当前目录"
           />
           {/* 新建三兄弟合一个下拉：文件 / 模板 / 文件夹都是低频组合动作 */}
@@ -3261,7 +3370,9 @@ function AppShellInner() {
                   },
                 },
                 { key: "video-cut", icon: <ScissorOutlined />, label: "无损视频剪辑（LosslessCut 式）", onClick: () => { setVideoCutPath(null); setVideoCutOpen(true); } },
-                { key: "screen-record", icon: <VideoCameraOutlined />, label: "录屏（MP4）", onClick: () => setScreenRecordOpen(true) },
+                { key: "video-transcode", icon: <VideoCameraOutlined />, label: "视频转码 / 压缩（H.264 / 720p / GIF / MP3）", onClick: () => { setVideoTranscodePath(null); setVideoTranscodeOpen(true); } },
+                { key: "screen-record", icon: <VideoCameraOutlined />, label: "录屏（MP4 / GIF）", onClick: () => setScreenRecordOpen(true) },
+                { key: "launcher", icon: <ThunderboltOutlined />, label: "启动器（Alt+Space）", onClick: () => setLauncherOpen(true) },
                 { type: "divider" },
                 { key: "ssh", icon: <CloudServerOutlined />, label: "SSH / SFTP 远程浏览", onClick: () => setSftpOpen(true) },
                 { key: "aria2", icon: <CloudDownloadOutlined />, label: "离线下载（HTTP/FTP/magnet/BT）", onClick: () => setAria2Open(true) },
@@ -3498,7 +3609,7 @@ function AppShellInner() {
                           // 过滤到 0 条 ≠ 目录为空（契约四.2）：说清是过滤造成的，并给一键清空
                           <EmptyState
                             title="没有匹配的文件"
-                            description={`当前目录里没有包含「${quickFilter}」的条目`}
+                            description={`当前目录里没有匹配「${quickFilter}」的条目（支持 type:/ext:/size:/date: 语法）`}
                             action={
                               <Button size="small" onClick={() => setQuickFilter("")}>
                                 清空过滤
@@ -3992,6 +4103,13 @@ function AppShellInner() {
         initialPath={videoCutPath}
       />
 
+      {/* 视频转码 / 压缩 */}
+      <VideoTranscodeModal
+        open={videoTranscodeOpen}
+        onClose={() => { setVideoTranscodeOpen(false); setVideoTranscodePath(null); }}
+        initialPath={videoTranscodePath}
+      />
+
       {/* 录屏（snow-shot 式） */}
       <ScreenRecordModal
         open={screenRecordOpen}
@@ -4202,6 +4320,41 @@ function AppShellInner() {
           onNavigate={(app) => setActiveApp(app)}
         />
       )}
+      {launcherOpen && (
+        <LauncherModal
+          open={launcherOpen}
+          onClose={() => setLauncherOpen(false)}
+          apps={RAIL_APPS.map((a) => ({ key: a.key, label: a.label }))}
+          commands={[
+            { id: "search", label: "统一搜索", keywords: "search tongyi", action: () => setUnifiedSearchOpen(true) },
+            { id: "translate", label: "翻译与朗读", keywords: "translate fanyi tts", action: () => { setTranslateInitialText(undefined); setTranslateOpen(true); } },
+            { id: "ocr", label: "OCR 文字识别", keywords: "ocr shibie", action: () => setOcrOpen(true) },
+            { id: "fts", label: "全盘秒搜索引管理", keywords: "fts index suosuo", action: () => setFtsIndexOpen(true) },
+            { id: "video-cut", label: "无损视频剪辑", keywords: "video cut jianji", action: () => { setVideoCutPath(null); setVideoCutOpen(true); } },
+            { id: "video-transcode", label: "视频转码 / 压缩", keywords: "video transcode zhuanma yasuo", action: () => { setVideoTranscodePath(null); setVideoTranscodeOpen(true); } },
+            { id: "screen-record", label: "录屏", keywords: "screen record luping", action: () => setScreenRecordOpen(true) },
+            { id: "clipboard-history", label: "剪贴板历史", keywords: "clipboard jiantieban", action: () => setClipboardHistoryOpen(true) },
+            { id: "duplicate", label: "重复文件查找", keywords: "duplicate chongfu", action: () => setDuplicateFinderOpen(true) },
+            { id: "storage", label: "存储分析", keywords: "storage cunchu", action: () => setStorageOpen(true) },
+            { id: "trash", label: "回收站", keywords: "trash huishouzhan", action: () => setTrashOpen(true) },
+            { id: "aria2", label: "离线下载（BT / magnet）", keywords: "aria2 download xiazai bt", action: () => setAria2Open(true) },
+            { id: "sftp", label: "SSH / SFTP 远程浏览", keywords: "sftp ssh remote", action: () => setSftpOpen(true) },
+            { id: "settings", label: "设置", keywords: "settings shezhi", action: () => openSettings("llm") },
+            { id: "shortcut-help", label: "快捷键面板", keywords: "shortcut help kuaijiejian", action: () => setShortcutHelpOpen(true) },
+          ]}
+          onOpenApp={(key) => setActiveApp(key)}
+          onOpenBook={(id) => {
+            try {
+              sessionStorage.setItem("zbt-library-pending-open", id);
+            } catch {
+              /* 隐私模式存不进就只走事件 */
+            }
+            setActiveApp("library");
+            window.dispatchEvent(new CustomEvent("zbt-library-open", { detail: { id } }));
+          }}
+          onNavigate={(app) => setActiveApp(app)}
+        />
+      )}
       {snapshotOpen && (
         <SnapshotModal open={snapshotOpen} onClose={() => setSnapshotOpen(false)} path={snapshotPath} />
       )}
@@ -4216,6 +4369,8 @@ function AppShellInner() {
         open={shortcutHelpOpen}
         onClose={() => setShortcutHelpOpen(false)}
         specs={shortcutSpecs}
+        overrides={shortcutOverrides}
+        onChangeOverride={changeShortcutOverride}
       />
 
       {/* 传输队列 */}

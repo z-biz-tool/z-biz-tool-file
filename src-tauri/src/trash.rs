@@ -446,6 +446,43 @@ pub fn cleanup_expired_trash(
     cleanup_expired_in(&root, now_secs, days)
 }
 
+/// 启动时自动清理回收站超期条目（「回收站自动清理策略」）。
+///
+/// 后台线程延迟 10 秒开跑（避开启动高峰），随后每 24 小时一次。
+/// 与手动「清理超期」共用同一套清理规则（`cleanup_expired_in`）：
+/// 拿不到可靠删除时间的条目一律保留，不会误删。
+pub fn spawn_auto_cleanup(app: tauri::AppHandle) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        std::thread::Builder::new()
+            .name("zbt-trash-autoclean".to_string())
+            .spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(10));
+                loop {
+                    match trash_root(&app) {
+                        Ok(root) => {
+                            let now = Local::now().timestamp();
+                            match cleanup_expired_in(&root, now, DEFAULT_TRASH_RETAIN_DAYS) {
+                                Ok(r) if r.removed > 0 => {
+                                    eprintln!(
+                                        "[trash] 自动清理超期条目 {} 项，释放 {} 字节",
+                                        r.removed, r.bytes_freed
+                                    );
+                                }
+                                Ok(_) => {}
+                                Err(e) => eprintln!("[trash] 自动清理失败: {}", e),
+                            }
+                        }
+                        Err(e) => eprintln!("[trash] 自动清理取回收站目录失败: {}", e),
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(24 * 3600));
+                }
+            })
+            .ok();
+    });
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;

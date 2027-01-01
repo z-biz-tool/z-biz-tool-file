@@ -135,6 +135,10 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 # 写在通用依赖里会让 Linux/Windows（无 coreml 预编译）和 macOS-Intel
 # （xcframework 不支持 x86_64 交叉编译）四平台 CI 打包全挂（2026-11-18 实测）。
 oar-ocr = { version = "0.10", features = ["auto-download"] }
+# 二维码识别（Umi-OCR 同款能力面）：纯 Rust 的 QR 解码器，无 C 依赖、无外部进程。
+# 关默认 feature（img 会拉 image 0.24，和本仓 image 0.25 冲突）——
+# 用 prepare_from_greyscale 直接喂灰度像素，不依赖 rqrr 的 image 集成。
+rqrr = { version = "0.9", default-features = false }
 dirs = "5"
 
 # ─────────────────────── 终端板块（2026-11-04 从 z-biz-tool-terminal 仓搬入）──
@@ -251,6 +255,9 @@ windows = { version = "0.62", default-features = false, features = [
 oar-ocr = { version = "0.10", features = ["auto-download", "coreml"] }
 
 [dev-dependencies]
+# 二维码单测用：QrCode 编码器（qrcode）只在测试里造一张二维码图，生产代码不引。
+# 关掉默认 feature（不带 image 集成）——我们只要模块矩阵，自己拼成灰度图。
+qrcode = { version = "0.14", default-features = false }
 # lopdf 的解析/改写能力已随文档模块迁入 cap-doc，**生产代码不再直接使用**。
 # 但 tests/integration_pdf_{compress,watermark}.rs 要用它构造与检查 PDF 对象，
 # 因此降级为仅测试可见 —— 依赖面收窄，而不是简单删掉（删了集成测试就编不过）。

@@ -10,8 +10,11 @@ import { Button, Segmented, Select, Tooltip } from "antd";
 import {
   CopyOutlined,
   DisconnectOutlined,
+  FolderOpenOutlined,
+  LockOutlined,
   PauseOutlined,
   PlayCircleOutlined,
+  SafetyCertificateOutlined,
   ScissorOutlined,
 } from "@ant-design/icons";
 import { readText as clipboardReadText } from "@tauri-apps/plugin-clipboard-manager";
@@ -19,6 +22,7 @@ import { remoteLink } from "./link";
 import { useRemoteStore } from "./remoteStore";
 import { QUALITY_ORDER, QUALITY_PRESETS, type RemoteFrame, type QualityPreset } from "./types";
 import { formatDuration, formatRate, osLabel, wheelDeltaToNotches } from "./protocol";
+import FileTransferPanel from "./FileTransferPanel";
 
 export default function ControlSurface() {
   const session = useRemoteStore((s) => s.session);
@@ -27,12 +31,18 @@ export default function ControlSurface() {
   const peerDisplays = useRemoteStore((s) => s.peerDisplays);
   const viewingDisplayId = useRemoteStore((s) => s.viewingDisplayId);
   const notice = useRemoteStore((s) => s.notice);
+  const secure = useRemoteStore((s) => s.secure);
+  const sasCode = useRemoteStore((s) => s.sasCode);
+  const peerPermissions = useRemoteStore((s) => s.peerPermissions);
   const setQuality = useRemoteStore((s) => s.setQuality);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [hasFrame, setHasFrame] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [fsOpen, setFsOpen] = useState(false);
+  const sessionPending = session?.pending === true;
+  const canInput = !sessionPending && peerPermissions.input;
   const [kbFocus, setKbFocus] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const pausedRef = useRef(false);
@@ -145,7 +155,7 @@ export default function ControlSurface() {
   );
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.pointerType !== "mouse") return;
+    if (e.pointerType !== "mouse" || !canInput) return;
     e.preventDefault();
     (e.target as HTMLElement).focus?.();
     try {
@@ -163,7 +173,7 @@ export default function ControlSurface() {
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.pointerType !== "mouse") return;
+    if (e.pointerType !== "mouse" || !canInput) return;
     const pos = ratioOf(e.clientX, e.clientY);
     const button = e.button === 2 ? "right" : e.button === 1 ? "middle" : "left";
     if (pos) remoteLink.sendInput({ kind: "mouseButton", button, down: false, x: pos.x, y: pos.y, displayId });
@@ -175,12 +185,13 @@ export default function ControlSurface() {
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.pointerType !== "mouse") return;
+    if (e.pointerType !== "mouse" || !canInput) return;
     sendMove(e.clientX, e.clientY, e.buttons !== 0);
   };
 
   const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
+    if (!canInput) return;
     const pos = ratioOf(e.clientX, e.clientY);
     if (!pos) return;
     const n = wheelDeltaToNotches(e.deltaX, e.deltaY);
@@ -194,6 +205,7 @@ export default function ControlSurface() {
     if (!e.code) return;
     e.preventDefault();
     e.stopPropagation();
+    if (!canInput) return;
     pressedRef.current.add(e.code);
     remoteLink.sendInput({ kind: "key", code: e.code, key: e.key, down: true });
   };
@@ -203,6 +215,7 @@ export default function ControlSurface() {
     e.preventDefault();
     e.stopPropagation();
     pressedRef.current.delete(e.code);
+    if (!canInput) return;
     remoteLink.sendInput({ kind: "key", code: e.code, key: e.key, down: false });
   };
 
@@ -247,7 +260,11 @@ export default function ControlSurface() {
             size="small"
             icon={paused ? <PlayCircleOutlined /> : <PauseOutlined />}
             aria-label={paused ? "继续画面" : "暂停画面"}
-            onClick={() => setPaused((v) => !v)}
+            onClick={() => {
+              const next = !paused;
+              setPaused(next);
+              remoteLink.setPeerPaused(next);
+            }}
           />
         </Tooltip>
         {peerDisplays.length > 1 && (
@@ -274,14 +291,50 @@ export default function ControlSurface() {
           options={QUALITY_ORDER.map((k) => ({ value: k, label: QUALITY_PRESETS[k].label }))}
         />
         <Tooltip title="把本机剪贴板文字粘贴到远端（当前光标处）">
-          <Button size="small" icon={<ScissorOutlined />} onClick={pasteToRemote}>
+          <Button size="small" icon={<ScissorOutlined />} disabled={!canInput} onClick={pasteToRemote}>
             粘贴到远端
           </Button>
         </Tooltip>
         <Tooltip title="复制远端剪贴板内容到本机">
-          <Button size="small" icon={<CopyOutlined />} onClick={() => remoteLink.requestClipboard()}>
+          <Button
+            size="small"
+            icon={<CopyOutlined />}
+            disabled={sessionPending || !peerPermissions.clipboard}
+            onClick={() => remoteLink.requestClipboard()}
+          >
             取远端剪贴板
           </Button>
+        </Tooltip>
+        <Tooltip title={peerPermissions.fileTransfer ? "浏览/上传/下载远端文件" : "对方已关闭文件传输"}>
+          <Button
+            size="small"
+            type={fsOpen ? "primary" : "default"}
+            icon={<FolderOpenOutlined />}
+            disabled={sessionPending || !peerPermissions.fileTransfer}
+            onClick={() => setFsOpen((v) => !v)}
+          >
+            文件传输
+          </Button>
+        </Tooltip>
+        <Tooltip title={sasCode ? `两端一致的校验码：${sasCode}（与对方屏幕上一致即无中间人）` : "配对后自动协商端到端加密"}>
+          <span
+            data-testid="remote-e2e-badge"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              fontSize: 12,
+              padding: "0 8px",
+              lineHeight: "22px",
+              borderRadius: 4,
+              color: secure ? "var(--ant-color-success)" : "var(--ant-color-warning)",
+              border: "1px solid var(--ant-color-border-secondary)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {secure ? <LockOutlined /> : <SafetyCertificateOutlined />}
+            {secure ? `端到端加密 ${sasCode ?? ""}` : "协商加密中…"}
+          </span>
         </Tooltip>
         <Tooltip title={kbFocus ? "键盘已接入画面（点击窗口其它处可释放）" : "点击画面以捕获键盘"}>
           <span
@@ -319,69 +372,115 @@ export default function ControlSurface() {
         </div>
       )}
 
-      {/* 画面区 */}
-      <div
-        ref={wrapRef}
-        tabIndex={0}
-        onKeyDown={onKeyDown}
-        onKeyUp={onKeyUp}
-        onFocus={() => setKbFocus(true)}
-        onBlur={onBlur}
-        style={{
-          flex: 1,
-          minHeight: 0,
-          position: "relative",
-          background: "#0b0b0c",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          outline: "none",
-          overflow: "hidden",
-          cursor: hasFrame ? "default" : "wait",
-        }}
-      >
-        <canvas
-          ref={canvasRef}
-          onPointerDown={onPointerDown}
-          onPointerUp={onPointerUp}
-          onPointerMove={onPointerMove}
-          onContextMenu={(e) => e.preventDefault()}
-          onWheel={onWheel}
-          tabIndex={-1}
+      {/* 画面区 + 文件传输侧栏 */}
+      <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
+        <div
+          ref={wrapRef}
+          tabIndex={0}
+          onKeyDown={onKeyDown}
+          onKeyUp={onKeyUp}
+          onFocus={() => setKbFocus(true)}
+          onBlur={onBlur}
           style={{
-            maxWidth: "100%",
-            maxHeight: "100%",
-            width: "auto",
-            height: "auto",
-            display: hasFrame ? "block" : "none",
-            touchAction: "none",
+            flex: 1,
+            minWidth: 0,
+            minHeight: 0,
+            position: "relative",
+            background: "#0b0b0c",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            outline: "none",
+            overflow: "hidden",
+            cursor: hasFrame ? "default" : "wait",
           }}
-        />
-        {!hasFrame && (
-          <div style={{ color: "#9aa0a6", fontSize: 13 }}>等待远端画面…（若长时间无画面，请确认对方已开启「允许被控」且网络畅通）</div>
-        )}
-        {paused && hasFrame && (
-          <div
+        >
+          <canvas
+            ref={canvasRef}
+            onPointerDown={onPointerDown}
+            onPointerUp={onPointerUp}
+            onPointerMove={onPointerMove}
+            onContextMenu={(e) => e.preventDefault()}
+            onWheel={onWheel}
+            tabIndex={-1}
             style={{
-              position: "absolute",
-              left: "50%",
-              top: 12,
-              transform: "translateX(-50%)",
-              background: "rgba(0,0,0,0.65)",
-              color: "#fff",
-              fontSize: 12,
-              padding: "2px 10px",
-              borderRadius: 10,
+              maxWidth: "100%",
+              maxHeight: "100%",
+              width: "auto",
+              height: "auto",
+              display: hasFrame ? "block" : "none",
+              touchAction: "none",
             }}
-          >
-            画面已暂停（连接保持中）
-          </div>
-        )}
-        {stats.inputs > 0 && (
-          <div style={{ position: "absolute", right: 8, bottom: 6, fontSize: 11, color: "rgba(255,255,255,0.45)" }}>
-            输入事件 {stats.inputs}
-          </div>
-        )}
+          />
+          {!hasFrame && !sessionPending && (
+            <div style={{ color: "#9aa0a6", fontSize: 13 }}>等待远端画面…（若长时间无画面，请确认对方已开启「允许被控」且网络畅通）</div>
+          )}
+          {paused && hasFrame && (
+            <div
+              style={{
+                position: "absolute",
+                left: "50%",
+                top: 12,
+                transform: "translateX(-50%)",
+                background: "rgba(0,0,0,0.65)",
+                color: "#fff",
+                fontSize: 12,
+                padding: "2px 10px",
+                borderRadius: 10,
+              }}
+            >
+              画面已暂停（连接保持中）
+            </div>
+          )}
+          {stats.inputs > 0 && (
+            <div style={{ position: "absolute", right: 8, bottom: 6, fontSize: 11, color: "rgba(255,255,255,0.45)" }}>
+              输入事件 {stats.inputs}
+            </div>
+          )}
+          {sessionPending && (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                background: "rgba(0,0,0,0.72)",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 12,
+                color: "#fff",
+                fontSize: 13,
+              }}
+            >
+              <SafetyCertificateOutlined style={{ fontSize: 28 }} />
+              <div>等待对方在本机点击「同意」…</div>
+              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.65)" }}>
+                对方：{session?.peer.name || session?.peer.id || "未知设备"}
+              </div>
+              <Button size="small" danger onClick={() => remoteLink.endSession("已取消连接")}>
+                取消
+              </Button>
+            </div>
+          )}
+          {!sessionPending && !peerPermissions.input && (
+            <div
+              style={{
+                position: "absolute",
+                left: "50%",
+                bottom: 12,
+                transform: "translateX(-50%)",
+                background: "rgba(0,0,0,0.72)",
+                color: "#fff",
+                fontSize: 12,
+                padding: "3px 12px",
+                borderRadius: 12,
+              }}
+            >
+              对方已关闭键鼠输入（只能观看画面）
+            </div>
+          )}
+        </div>
+        {fsOpen && <FileTransferPanel onClose={() => setFsOpen(false)} />}
       </div>
     </div>
   );

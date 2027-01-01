@@ -330,6 +330,166 @@ pub fn read_file_content_blocking(path: &str) -> Result<ReadFileResult, String> 
     })
 }
 
+/// 分片读取大文本（>10MB 预览不整份读进内存，按字节偏移逐片拉取）。
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TextChunk {
+    pub content: String,
+    pub offset: u64,
+    pub next_offset: u64,
+    pub total: u64,
+    pub eof: bool,
+    pub is_binary: bool,
+}
+
+/// 读大文本的一段：从 `offset` 字节起最多读 `limit` 字节（默认 256KB，上限 4MB）。
+///
+/// 分片边界可能切断多字节 UTF-8 字符：把读取长度往回收退到字符边界再解码
+/// （`String::from_utf8_lossy` 兜底），同时 `next_offset` 以实际消费到的字节
+/// 为准 —— 否则下一片开头会出现 U+FFFD 替换字符。
+#[tauri::command]
+pub async fn read_text_chunk(path: String, offset: u64, limit: Option<u32>) -> Result<TextChunk, String> {
+    tauri::async_runtime::spawn_blocking(move || read_text_chunk_blocking(&path, offset, limit))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+pub fn read_text_chunk_blocking(path: &str, offset: u64, limit: Option<u32>) -> Result<TextChunk, String> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let canonical = crate::path_guard::validate(path).map_err(|e| e.to_string())?;
+    if !canonical.exists() {
+        return Err(format!("文件不存在: {}", path));
+    }
+    if canonical.is_dir() {
+        return Err(format!("是目录，不是文件: {}", path));
+    }
+    let total = fs::metadata(&canonical).map_err(|e| format!("读取元数据失败: {}", e))?.len();
+    let want = limit.unwrap_or(256 * 1024).clamp(1024, 4 * 1024 * 1024) as u64;
+    let start = offset.min(total);
+
+    let mut file = fs::File::open(&canonical).map_err(|e| format!("打开文件失败: {}", e))?;
+    file.seek(SeekFrom::Start(start)).map_err(|e| format!("定位失败: {}", e))?;
+    let mut buf = vec![0u8; want.min(total - start) as usize];
+    let mut filled = 0usize;
+    while filled < buf.len() {
+        match file.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) => return Err(format!("读取文件失败: {}", e)),
+        }
+    }
+    buf.truncate(filled);
+
+    // 检查是否二进制（只看本片前 1KB）
+    let is_binary = buf.iter().take(1024).any(|&b| b == 0);
+    if is_binary {
+        return Ok(TextChunk {
+            content: "[二进制文件，无法显示文本内容]".to_string(),
+            offset: start,
+            next_offset: total,
+            total,
+            eof: true,
+            is_binary: true,
+        });
+    }
+    // 多字节字符在片尾被切断：往回退到字符边界（error_len()==None 表示"末尾不完整"）；
+    // 中间就有非法字节时不动，交给 lossy 替换。next_offset 以实际消费的字节为准。
+    let valid_len = match std::str::from_utf8(&buf) {
+        Ok(_) => buf.len(),
+        Err(e) if e.error_len().is_none() => e.valid_up_to(),
+        Err(_) => buf.len(),
+    };
+    let content = String::from_utf8_lossy(&buf[..valid_len]).to_string();
+    let next_offset = start + valid_len as u64;
+    Ok(TextChunk {
+        content,
+        offset: start,
+        next_offset,
+        total,
+        eof: next_offset >= total,
+        is_binary: false,
+    })
+}
+
+#[cfg(test)]
+mod read_text_chunk_tests {
+    use super::read_text_chunk_blocking;
+
+    fn write_temp(name: &str, bytes: &[u8]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("zbt-chunk-test-{}-{}", std::process::id(), name));
+        let _ = std::fs::create_dir_all(&dir);
+        let p = dir.join(name);
+        std::fs::write(&p, bytes).unwrap();
+        p
+    }
+
+    #[test]
+    fn chunks_concatenate_to_whole_file_without_loss() {
+        let body = "第一行 中文内容\nsecond line\n".repeat(200); // 多字节 + ASCII 混排
+        let p = write_temp("mixed.txt", body.as_bytes());
+        let mut got = String::new();
+        let mut off = 0u64;
+        let total = body.len() as u64;
+        loop {
+            // limit 下限被 clamp 到 1024，用 2000 字节一段
+            let c = read_text_chunk_blocking(p.to_str().unwrap(), off, Some(2000)).unwrap();
+            assert!(!c.is_binary);
+            got.push_str(&c.content);
+            assert_eq!(c.total, total);
+            if c.eof {
+                assert_eq!(c.next_offset, total);
+                break;
+            }
+            assert!(c.next_offset > off, "next_offset 必须前进，否则死循环");
+            off = c.next_offset;
+        }
+        assert_eq!(got, body, "分片拼接后必须与原文逐字节一致（不能出现 U+FFFD）");
+        let _ = std::fs::remove_dir_all(p.parent().unwrap());
+    }
+
+    #[test]
+    fn utf8_boundary_is_not_split() {
+        // 纯中文（每字 3 字节）：limit=1024 会在字符中间切到 → 必须回退到边界
+        let body = "中".repeat(2000); // 6000 字节
+        let p = write_temp("cjk.txt", body.as_bytes());
+        let c = read_text_chunk_blocking(p.to_str().unwrap(), 0, Some(1024)).unwrap();
+        assert!(!c.content.contains('\u{FFFD}'), "片尾不能出现替换字符");
+        assert!(c.next_offset <= 1024);
+        assert!(c.next_offset % 3 == 0, "回退后的边界应落在 3 字节字符边界");
+        // 从 next_offset 续读也不出现替换字符
+        let c2 = read_text_chunk_blocking(p.to_str().unwrap(), c.next_offset, Some(1024)).unwrap();
+        assert!(!c2.content.contains('\u{FFFD}'));
+        let _ = std::fs::remove_dir_all(p.parent().unwrap());
+    }
+
+    #[test]
+    fn eof_offset_and_binary_detection() {
+        let p = write_temp("small.txt", b"hello");
+        let c = read_text_chunk_blocking(p.to_str().unwrap(), 0, None).unwrap();
+        assert_eq!(c.content, "hello");
+        assert!(c.eof);
+        assert_eq!(c.next_offset, 5);
+
+        // 二进制（含 NUL）直接标 is_binary 且 eof
+        let b = write_temp("bin.dat", &[0u8, 1, 2, 3, 0, 255]);
+        let cb = read_text_chunk_blocking(b.to_str().unwrap(), 0, None).unwrap();
+        assert!(cb.is_binary);
+        assert!(cb.eof);
+        let _ = std::fs::remove_dir_all(p.parent().unwrap());
+        let _ = std::fs::remove_dir_all(b.parent().unwrap());
+    }
+
+    #[test]
+    fn offset_past_end_returns_empty_eof() {
+        let p = write_temp("tiny.txt", b"abc");
+        let c = read_text_chunk_blocking(p.to_str().unwrap(), 9999, Some(1024)).unwrap();
+        assert_eq!(c.content, "");
+        assert!(c.eof);
+        assert_eq!(c.offset, 3);
+        let _ = std::fs::remove_dir_all(p.parent().unwrap());
+    }
+}
+
 /// 搜索文件（按文件名搜索，使用walkdir遍历指定目录）
 #[tauri::command]
 pub async fn search_files(path: String, query: String) -> Result<Vec<SearchResultItem>, String> {

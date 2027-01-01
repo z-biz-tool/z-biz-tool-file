@@ -17,7 +17,7 @@ vi.stubGlobal("localStorage", {
   removeItem: () => {},
 });
 
-const { useFileStore } = await import("../src/stores/fileStore");
+const { useFileStore, loadPersistedTabs } = await import("../src/stores/fileStore");
 
 const store = () => useFileStore.getState();
 const activeTab = () => store().tabs.find((t) => t.id === store().activeTabId) ?? null;
@@ -151,5 +151,53 @@ describe("closeTab：关掉当前 tab 后 currentPath 必须跟上邻居", () =>
     store().closeTab(a); // 关掉的不是当前 tab
     expect(store().activeTabId).toBe(lib);
     expect(store().currentPath).toBe("/Users/zifang/Downloads");
+  });
+});
+
+describe("标签页持久化（P1）：loadPersistedTabs 的清洗规则", () => {
+  it("从存档恢复 tabs 与 activeTabId", () => {
+    const storage = {
+      getItem: (k: string) =>
+        k === "z-tool-tabs"
+          ? JSON.stringify({
+              tabs: [
+                { id: "a", path: "D:\work", kind: "directory" },
+                { id: "b", path: "library://main", kind: "library", meta: { libraryKind: "book" } },
+              ],
+              activeTabId: "b",
+            })
+          : null,
+    };
+    const loaded = loadPersistedTabs(storage);
+    expect(loaded.tabs).toHaveLength(2);
+    expect(loaded.activeTabId).toBe("b");
+    expect(loaded.tabs[1].meta).toEqual({ libraryKind: "book" });
+  });
+
+  it("损坏/缺失的存档返回空，不抛", () => {
+    expect(loadPersistedTabs({ getItem: () => "not json{{" })).toEqual({ tabs: [], activeTabId: null });
+    expect(loadPersistedTabs({ getItem: () => null })).toEqual({ tabs: [], activeTabId: null });
+    expect(loadPersistedTabs(null)).toEqual({ tabs: [], activeTabId: null });
+  });
+
+  it("剔除非法项并去重（同 path+kind 只留第一条）", () => {
+    const storage = {
+      getItem: () =>
+        JSON.stringify({
+          tabs: [
+            { id: "1", path: "D:\a", kind: "directory" },
+            { id: "2", path: "D:\a", kind: "directory" }, // 重复
+            { id: "3", path: "", kind: "directory" }, // 无 path
+            { id: "4", path: "D:\b", kind: "weird-kind" }, // 未知 kind 归一为 directory
+            null,
+          ],
+          activeTabId: "missing",
+        }),
+    };
+    const loaded = loadPersistedTabs(storage);
+    expect(loaded.tabs.map((t) => t.path)).toEqual(["D:\a", "D:\b"]);
+    expect(loaded.tabs[1].kind).toBe("directory");
+    // activeTabId 不在列表里 → 落到第一个
+    expect(loaded.activeTabId).toBe("1");
   });
 });

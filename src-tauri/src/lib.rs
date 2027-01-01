@@ -240,6 +240,9 @@ pub fn run() {
                     // 滚动截屏（Ctrl+Shift+S）：对标 snow-shot 的长截图
                     let want_s: Option<tauri_plugin_global_shortcut::Shortcut> =
                         "ctrl+shift+s".parse().ok();
+                    // 全局启动器（Alt+Space）：对标 Flow.Launcher 的呼出键
+                    let want_space: Option<tauri_plugin_global_shortcut::Shortcut> =
+                        "alt+space".parse().ok();
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
@@ -251,6 +254,14 @@ pub fn run() {
                         if let Err(e) = scrollshot::capture_and_show(app) {
                             eprintln!("[scrollshot] 启动失败: {}", e);
                         }
+                    } else if want_space.as_ref() == Some(shortcut) {
+                        // 全局启动器：聚焦主窗并通知前端开启动器
+                        if let Some(main) = app.get_webview_window("main") {
+                            let _ = main.unminimize();
+                            let _ = main.show();
+                            let _ = main.set_focus();
+                        }
+                        let _ = tauri::Emitter::emit(app, "launcher-toggle", ());
                     } else if want_v.as_ref() == Some(shortcut) {
                         // 剪贴板历史：聚焦主窗并通知前端开面板
                         if let Some(main) = app.get_webview_window("main") {
@@ -306,6 +317,7 @@ pub fn run() {
             commands::list_directory,
             commands::list_directory_paged,
             commands::read_file_content,
+            commands::read_text_chunk,
             commands::search_files,
             commands::get_file_info,
             commands::rename_file,
@@ -409,6 +421,14 @@ pub fn run() {
             remote::remote_input,
             remote::remote_clipboard_get,
             remote::remote_clipboard_set,
+            remote::remote_fs_roots,
+            remote::remote_fs_list,
+            remote::remote_fs_stat,
+            remote::remote_fs_read_chunk,
+            remote::remote_fs_write_chunk,
+            remote::remote_fs_mkdir,
+            remote::remote_autostart_get,
+            remote::remote_autostart_set,
             screenshot_app::screenshot_pin,
             screenshot_app::screenshot_pin_take,
             screenshot_app::screenshot_upload,
@@ -425,6 +445,9 @@ pub fn run() {
             ocr::ocr_undress_watermark,
             ocr::ocr_screenshot,
             ocr::screenshot_ocr,
+            // 二维码识别（Umi-OCR 的 QR 解码）
+            ocr::ocr_qr_codes,
+            ocr::open_qr_url,
             // 录屏（snow-shot 式）+ 滚动截屏
             screen_record::record_start,
             screen_record::record_stop,
@@ -440,6 +463,8 @@ pub fn run() {
             video_cut::video_cut_run,
             video_cut::video_cut_cancel,
             video_cut::video_cut_available,
+            video_cut::video_transcode_presets,
+            video_cut::video_transcode_run,
             // 翻译 + TTS（pot-app 式）
             translate::translate_text,
             translate::list_translate_engines,
@@ -959,6 +984,8 @@ pub fn run() {
             shell_menu::seed_from_args(app.handle());
             // 剪贴板历史轮询线程
             clipboard_history::spawn_watcher();
+            // 回收站自动清理策略：启动后延迟 10s 清一次超期条目（默认 30 天），此后每天一次
+            trash::spawn_auto_cleanup(app.handle().clone());
             // 局域网互传：UDP 广播发现 + TCP 接收，全程后台线程
             lan_transfer::spawn_service(app.handle().clone());
             // 全局截图快捷键（Rust 侧注册，不走 ACL）
@@ -975,6 +1002,10 @@ pub fn run() {
                 app.global_shortcut()
                     .register("ctrl+shift+v")
                     .map_err(|e| format!("注册剪贴板历史快捷键失败: {}", e))?;
+                // Alt+Space 全局启动器（Flow.Launcher 式）：被别的程序占用不阻断启动
+                if let Err(e) = app.global_shortcut().register("alt+space") {
+                    eprintln!("[launcher] 注册 Alt+Space 失败（不影响其他功能）: {}", e);
+                }
             }
             // AI 内容工厂板块（2026-11-19 搬入）：启动即从加密存储载入服务商配置，
             // 渲染进程不主动调用也能生成。配置损坏只告警、不阻止应用启动。

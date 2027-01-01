@@ -8,12 +8,16 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
+  DEFAULT_PERMISSIONS,
   DEFAULT_RELAY_URL,
   QUALITY_PRESETS,
   type ActiveSession,
   type ConnectionPhase,
+  type HostPermissions,
   type QualityPreset,
+  type RemoteBookEntry,
   type RemoteDisplay,
+  type RemoteRecentEntry,
   type RemoteStats,
 } from "./types";
 import { generateDeviceId, generatePassword, normalizeRelayUrl } from "./protocol";
@@ -39,6 +43,16 @@ interface RemoteStore {
   allowControl: boolean;
   relayUrl: string;
   quality: QualityPreset;
+  /** 被控端：有人凭密码连接时是否还要在本机点「同意」 */
+  requireApproval: boolean;
+  /** 被控端：是否允许控制端读取/粘贴剪贴板 */
+  allowClipboard: boolean;
+  /** 被控端：是否允许控制端浏览/上传/下载本机文件 */
+  allowFileTransfer: boolean;
+  /** 地址簿（收藏的设备，密码不落盘） */
+  addressBook: RemoteBookEntry[];
+  /** 最近连接（按时间倒序，最多 12 条） */
+  recent: RemoteRecentEntry[];
 
   // ---- 瞬态 ----
   phase: ConnectionPhase;
@@ -55,6 +69,12 @@ interface RemoteStore {
   viewingDisplayId: number | null;
   /** 被控端：锁定输入（仍可看画面，不注入键鼠） */
   inputLocked: boolean;
+  /** 控制端视角：被控端当前授予的权限 */
+  peerPermissions: HostPermissions;
+  /** 端到端加密是否已协商完成 */
+  secure: boolean;
+  /** 两端一致的 9 位校验码 */
+  sasCode: string | null;
   stats: RemoteStats;
 
   // ---- actions ----
@@ -66,15 +86,26 @@ interface RemoteStore {
   setAllowControl: (v: boolean) => void;
   setRelayUrl: (url: string) => void;
   setQuality: (q: QualityPreset) => void;
+  setRequireApproval: (v: boolean) => void;
+  setAllowClipboard: (v: boolean) => void;
+  setAllowFileTransfer: (v: boolean) => void;
+  addBook: (id: string, name: string) => void;
+  removeBook: (id: string) => void;
+  recordRecent: (id: string, name: string) => void;
+  clearRecent: () => void;
 
   setPhase: (p: ConnectionPhase) => void;
   setRelayConnected: (v: boolean) => void;
   setSession: (s: ActiveSession | null) => void;
+  patchSession: (patch: Partial<ActiveSession>) => void;
   setNotice: (n: string | null) => void;
   setHostDisplays: (d: RemoteDisplay[]) => void;
   setPeerDisplays: (d: RemoteDisplay[]) => void;
   setViewingDisplayId: (id: number | null) => void;
   setInputLocked: (v: boolean) => void;
+  setPeerPermissions: (p: HostPermissions) => void;
+  setSecure: (v: boolean) => void;
+  setSasCode: (code: string | null) => void;
   setStats: (patch: Partial<RemoteStats>) => void;
   resetStats: () => void;
 }
@@ -102,6 +133,11 @@ export const useRemoteStore = create<RemoteStore>()(
       allowControl: false,
       relayUrl: DEFAULT_RELAY_URL,
       quality: "smooth",
+      requireApproval: false,
+      allowClipboard: true,
+      allowFileTransfer: true,
+      addressBook: [],
+      recent: [],
 
       phase: "idle",
       relayConnected: false,
@@ -111,6 +147,9 @@ export const useRemoteStore = create<RemoteStore>()(
       peerDisplays: [],
       viewingDisplayId: null,
       inputLocked: false,
+      peerPermissions: { ...DEFAULT_PERMISSIONS },
+      secure: false,
+      sasCode: null,
       stats: EMPTY_STATS,
 
       setDeviceId: (deviceId) => set({ deviceId: deviceId.trim() }),
@@ -124,20 +163,53 @@ export const useRemoteStore = create<RemoteStore>()(
         if (!QUALITY_PRESETS[quality]) return;
         set({ quality });
       },
+      setRequireApproval: (requireApproval) => set({ requireApproval: Boolean(requireApproval) }),
+      setAllowClipboard: (allowClipboard) => set({ allowClipboard: Boolean(allowClipboard) }),
+      setAllowFileTransfer: (allowFileTransfer) => set({ allowFileTransfer: Boolean(allowFileTransfer) }),
+      addBook: (id, name) => {
+        const cleanId = id.trim();
+        if (!cleanId) return;
+        const entry: RemoteBookEntry = { id: cleanId, name: (name || cleanId).slice(0, 32), addedAt: Date.now() };
+        set({ addressBook: [entry, ...get().addressBook.filter((b) => b.id !== cleanId)].slice(0, 100) });
+      },
+      removeBook: (id) => set({ addressBook: get().addressBook.filter((b) => b.id !== id) }),
+      recordRecent: (id, name) => {
+        const cleanId = id.trim();
+        if (!cleanId) return;
+        const entry: RemoteRecentEntry = { id: cleanId, name: (name || cleanId).slice(0, 32), at: Date.now() };
+        set({ recent: [entry, ...get().recent.filter((r) => r.id !== cleanId)].slice(0, 12) });
+      },
+      clearRecent: () => set({ recent: [] }),
 
       setPhase: (phase) => set({ phase }),
       setRelayConnected: (relayConnected) => set({ relayConnected }),
       setSession: (session) =>
         set(
           session
-            ? { session, inputLocked: false }
-            : { session: null, peerDisplays: [], viewingDisplayId: null, inputLocked: false },
+            ? { session, inputLocked: false, peerPermissions: { ...DEFAULT_PERMISSIONS }, secure: false, sasCode: null }
+            : {
+                session: null,
+                peerDisplays: [],
+                viewingDisplayId: null,
+                inputLocked: false,
+                peerPermissions: { ...DEFAULT_PERMISSIONS },
+                secure: false,
+                sasCode: null,
+              },
         ),
+      patchSession: (patch) => {
+        const current = get().session;
+        if (!current) return;
+        set({ session: { ...current, ...patch } });
+      },
       setNotice: (notice) => set({ notice }),
       setHostDisplays: (hostDisplays) => set({ hostDisplays }),
       setPeerDisplays: (peerDisplays) => set({ peerDisplays }),
       setViewingDisplayId: (viewingDisplayId) => set({ viewingDisplayId }),
       setInputLocked: (inputLocked) => set({ inputLocked }),
+      setPeerPermissions: (peerPermissions) => set({ peerPermissions: { ...DEFAULT_PERMISSIONS, ...peerPermissions } }),
+      setSecure: (secure) => set({ secure }),
+      setSasCode: (sasCode) => set({ sasCode }),
       setStats: (patch) => set({ stats: { ...get().stats, ...patch } }),
       resetStats: () => set({ stats: EMPTY_STATS }),
     }),
@@ -152,6 +224,11 @@ export const useRemoteStore = create<RemoteStore>()(
         allowControl: s.allowControl,
         relayUrl: s.relayUrl,
         quality: s.quality,
+        requireApproval: s.requireApproval,
+        allowClipboard: s.allowClipboard,
+        allowFileTransfer: s.allowFileTransfer,
+        addressBook: s.addressBook,
+        recent: s.recent,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<RemoteStore>;
@@ -167,6 +244,9 @@ export const useRemoteStore = create<RemoteStore>()(
           peerDisplays: [],
           viewingDisplayId: null,
           inputLocked: false,
+          peerPermissions: { ...DEFAULT_PERMISSIONS },
+          secure: false,
+          sasCode: null,
           stats: EMPTY_STATS,
         };
         if (!merged.deviceId || typeof merged.deviceId !== "string") merged.deviceId = generateDeviceId();
@@ -176,6 +256,13 @@ export const useRemoteStore = create<RemoteStore>()(
         if (!QUALITY_PRESETS[merged.quality]) merged.quality = "smooth";
         merged.fixedPassword = Boolean(merged.fixedPassword);
         merged.allowControl = Boolean(merged.allowControl);
+        merged.requireApproval = Boolean(merged.requireApproval);
+        merged.allowClipboard = merged.allowClipboard !== false;
+        merged.allowFileTransfer = merged.allowFileTransfer !== false;
+        merged.addressBook = Array.isArray(merged.addressBook)
+          ? merged.addressBook.filter((b) => b && typeof b.id === "string" && b.id)
+          : [];
+        merged.recent = Array.isArray(merged.recent) ? merged.recent.filter((r) => r && typeof r.id === "string" && r.id) : [];
         return merged;
       },
     },

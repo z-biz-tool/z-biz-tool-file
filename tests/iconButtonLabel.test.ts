@@ -203,7 +203,13 @@ function scanTsxs(dir = "src"): { total: number; bad: string[] } {
 // 253 → 255：2027-01-01 无损剪辑面板（VideoCutModal）播放/暂停圆按钮 + 删除片段按钮，
 // 共 2 个、全部带 aria-label；同批的录屏 / 滚动截屏结果 / OCR 面板没有新增纯图标按钮。
 // 255 → 256：mind 板块从独立仓回迁附件面板（TopicInfoDialog 移除附件按钮），带 aria-label。
-const TOTAL_ICON_ONLY = 256;
+// 256 → 263：2027-01-01 远程控制对标升级 —— FileTransferPanel 3 个（刷新/关闭/下载行按钮）、
+// RemoteApp 2 个（最近连接条目 / 地址簿移除）、RemoteHost 2 个（浮条「同意/拒绝」请求），全部带 aria-label。
+// 263 → 265：2027-01-01 OCR 面板加二维码识别结果区 —— 每条一个「复制二维码内容」+ 链接二维码的
+// 「在浏览器打开」（两个都带 aria-label；条件渲染但源码都在）。
+// 265 → 266：2027-01-01 全局启动器 LauncherModal 的搜索结果行「在资源管理器中显示」图标按钮（带 aria-label）。
+// 266 → 268：2027-01-01 快捷键面板「改键 / 恢复默认」两个图标按钮（按行动态 aria-label）。
+const TOTAL_ICON_ONLY = 268;
 
 describe("图标按钮的可及名称", () => {
   it("确实扫到了全站绝大多数 tsx 与足够多的图标按钮", () => {

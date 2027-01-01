@@ -46,6 +46,56 @@ export interface FileTab {
   meta?: { libraryKind?: string }; // library tab 可指定 book/music/movie...
 }
 
+// 标签页持久化（P1）：上次开着的 tab 重启后还在。只存 kind/path/meta，
+// 恢复时剔除结构性非法的项（缺 path、未知 kind、同 path+kind 重复）——
+// 存档写得再坏也不能让启动崩在一个 JSON.parse 上。
+const TABS_KEY = "z-tool-tabs";
+
+function sanitizeRestoredTabs(raw: unknown): { tabs: FileTab[]; activeTabId: string | null } {
+  if (!raw || typeof raw !== "object") return { tabs: [], activeTabId: null };
+  const rec = raw as { tabs?: unknown; activeTabId?: unknown };
+  if (!Array.isArray(rec.tabs)) return { tabs: [], activeTabId: null };
+  const seen = new Set<string>();
+  const tabs: FileTab[] = [];
+  for (const item of rec.tabs) {
+    if (!item || typeof item !== "object") continue;
+    const t = item as Partial<FileTab>;
+    if (typeof t.path !== "string" || !t.path) continue;
+    const kind: FileTab["kind"] =
+      t.kind === "library" || t.kind === "media" ? t.kind : "directory";
+    const key = `${kind}::${t.path}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const meta = t.meta && typeof t.meta === "object" ? t.meta : undefined;
+    tabs.push({ id: typeof t.id === "string" && t.id ? t.id : `tab-${tabs.length}`, path: t.path, kind, ...(meta ? { meta } : {}) });
+  }
+  if (tabs.length === 0) return { tabs: [], activeTabId: null };
+  const wantActive = typeof rec.activeTabId === "string" ? rec.activeTabId : null;
+  const activeTabId = tabs.some((t) => t.id === wantActive) ? wantActive : tabs[0].id;
+  return { tabs, activeTabId };
+}
+
+/** 从 localStorage 恢复标签页（测试可注存档；损坏的存档静默丢弃）。 */
+export function loadPersistedTabs(storage: Pick<Storage, "getItem"> | null = typeof localStorage !== "undefined" ? localStorage : null): { tabs: FileTab[]; activeTabId: string | null } {
+  if (!storage) return { tabs: [], activeTabId: null };
+  try {
+    const raw = storage.getItem(TABS_KEY);
+    if (!raw) return { tabs: [], activeTabId: null };
+    return sanitizeRestoredTabs(JSON.parse(raw));
+  } catch {
+    return { tabs: [], activeTabId: null };
+  }
+}
+
+function savePersistedTabs(tabs: FileTab[], activeTabId: string | null): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(TABS_KEY, JSON.stringify({ tabs, activeTabId }));
+  } catch {
+    // 配额满/隐私模式：标签恢复是锦上添花，存不进就算了
+  }
+}
+
 interface FileStore {
   // 当前路径
   currentPath: string;
@@ -124,8 +174,7 @@ export const useFileStore = create<FileStore>((set) => ({
   clipboard: [],
   bookmarks: JSON.parse(localStorage.getItem("z-tool-bookmarks") || "[]") as BookmarkItem[],
   viewMode: "table" as const,
-  tabs: [] as FileTab[],
-  activeTabId: null,
+  ...loadPersistedTabs(),
   tagsByPath: {} as Record<string, { color: string; label: string; note: string }>,
   // AI 功能相关状态
   // 媒体库状态
@@ -160,10 +209,11 @@ export const useFileStore = create<FileStore>((set) => ({
     // 始终创建新 tab，不去重。3 个调用点（挂载初始化 / ⌘+T / +按钮）
     // 都期望真的新增，重复打开让用户自己决定要不要关。
     const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    set((s) => ({
-      tabs: [...s.tabs, meta ? { id, path, kind, meta } : { id, path, kind }],
-      activeTabId: id,
-    }));
+    set((s) => {
+      const tabs = [...s.tabs, meta ? { id, path, kind, meta } : { id, path, kind }];
+      savePersistedTabs(tabs, id);
+      return { tabs, activeTabId: id };
+    });
     return id;
   },
   closeTab: (id) => {
@@ -186,15 +236,15 @@ export const useFileStore = create<FileStore>((set) => ({
       if (newTabs.length === 0) {
         const home = s.currentPath || "/";
         const homeId = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-        return {
-          tabs: [{ id: homeId, path: home, kind: "directory" }],
-          activeTabId: homeId,
-        };
+        const tabs = [{ id: homeId, path: home, kind: "directory" as const }];
+        savePersistedTabs(tabs, homeId);
+        return { tabs, activeTabId: homeId };
       }
       const next = newTabs.find((t) => t.id === newActive);
       // 关掉的是当前 tab 时视图必须跟上邻居。currentPath 若还停在被关掉的那个目录，
       // 新建文件 / 粘贴 / 压缩 / ⌘T 全都写进一个用户已经关掉的文件夹。
       // library tab 的 path 是伪路径，不能塞给 currentPath（与 switchTab 同一判据）。
+      savePersistedTabs(newTabs, newActive);
       return {
         tabs: newTabs,
         activeTabId: newActive,
@@ -208,6 +258,7 @@ export const useFileStore = create<FileStore>((set) => ({
       if (!tab) return s;
       // library / media tab 不更新 currentPath（避免无效路径触发目录加载）
       const nextPath = tab.kind === "directory" ? tab.path : s.currentPath;
+      savePersistedTabs(s.tabs, id);
       return {
         activeTabId: id,
         currentPath: nextPath,
@@ -222,11 +273,11 @@ export const useFileStore = create<FileStore>((set) => ({
       // 认它是目录 tab ⇒ 主内容区从图书馆弹回文件列表，而用户没做过任何切换动作。
       // 触发时机是关 tab 的修复重渲染：App 的 [currentPath] effect 会在新激活的
       // 那一刻把 currentPath 记到"当时激活的 tab"上。
-      return {
-        tabs: s.tabs.map((t) =>
-          t.id === s.activeTabId && t.kind === "directory" ? { ...t, path } : t
-        ),
-      };
+      const tabs = s.tabs.map((t) =>
+        t.id === s.activeTabId && t.kind === "directory" ? { ...t, path } : t
+      );
+      savePersistedTabs(tabs, s.activeTabId);
+      return { tabs };
     });
   },
   loadAllTags: async () => {

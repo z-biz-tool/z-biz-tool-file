@@ -7,16 +7,23 @@
 import { useEffect, useState } from "react";
 import { App as AntdApp, Alert, Button, Input, Modal, Segmented, Space, Switch, Tag, Tooltip } from "antd";
 import {
+  CheckOutlined,
+  CloseOutlined,
   CopyOutlined,
+  DeleteOutlined,
   DesktopOutlined,
   DisconnectOutlined,
+  HistoryOutlined,
   LinkOutlined,
   LockOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
+  StarFilled,
+  StarOutlined,
   UnlockOutlined,
   WifiOutlined,
 } from "@ant-design/icons";
+import { invoke } from "@tauri-apps/api/core";
 import { writeText as clipboardWriteText } from "@tauri-apps/plugin-clipboard-manager";
 import { useRemoteStore } from "./remoteStore";
 import { remoteLink } from "./link";
@@ -44,6 +51,11 @@ export default function RemoteApp() {
   const session = useRemoteStore((s) => s.session);
   const notice = useRemoteStore((s) => s.notice);
   const hostDisplays = useRemoteStore((s) => s.hostDisplays);
+  const requireApproval = useRemoteStore((s) => s.requireApproval);
+  const allowClipboard = useRemoteStore((s) => s.allowClipboard);
+  const allowFileTransfer = useRemoteStore((s) => s.allowFileTransfer);
+  const addressBook = useRemoteStore((s) => s.addressBook);
+  const recent = useRemoteStore((s) => s.recent);
 
   const setDeviceId = useRemoteStore((s) => s.setDeviceId);
   const setName = useRemoteStore((s) => s.setName);
@@ -53,6 +65,11 @@ export default function RemoteApp() {
   const setAllowControl = useRemoteStore((s) => s.setAllowControl);
   const setRelayUrl = useRemoteStore((s) => s.setRelayUrl);
   const setNotice = useRemoteStore((s) => s.setNotice);
+  const setRequireApproval = useRemoteStore((s) => s.setRequireApproval);
+  const setAllowClipboard = useRemoteStore((s) => s.setAllowClipboard);
+  const setAllowFileTransfer = useRemoteStore((s) => s.setAllowFileTransfer);
+  const addBook = useRemoteStore((s) => s.addBook);
+  const removeBook = useRemoteStore((s) => s.removeBook);
 
   const [targetId, setTargetId] = useState("");
   const [targetPw, setTargetPw] = useState("");
@@ -60,8 +77,57 @@ export default function RemoteApp() {
   const [serverDraft, setServerDraft] = useState(relayUrl);
   const [showPw, setShowPw] = useState(true);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [autostart, setAutostart] = useState(false);
+  const [autostartBusy, setAutostartBusy] = useState(false);
 
   const relayOk = relayConnected && phase === "online";
+
+  useEffect(() => {
+    if (!profileOpen) return;
+    let alive = true;
+    invoke<boolean>("remote_autostart_get")
+      .then((v) => {
+        if (alive) setAutostart(Boolean(v));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [profileOpen]);
+
+  const toggleAutostart = async (v: boolean) => {
+    setAutostartBusy(true);
+    try {
+      await invoke("remote_autostart_set", { enabled: v });
+      setAutostart(v);
+      if (v && (!allowControl || !fixedPassword)) {
+        message.info("已开启开机自启；配合「允许被控 + 固定密码」才能无人值守");
+      } else {
+        message.success(v ? "已开启开机自启" : "已关闭开机自启");
+      }
+    } catch (e) {
+      message.error(`设置开机自启失败: ${String(e)}`);
+    } finally {
+      setAutostartBusy(false);
+    }
+  };
+
+  const bookHasTarget = addressBook.some((b) => b.id === targetId.trim());
+  const toggleBook = () => {
+    const id = targetId.trim();
+    if (!isValidDeviceId(id)) {
+      message.warning("请先填写对方的设备 ID（6-20 位字母数字）");
+      return;
+    }
+    if (bookHasTarget) {
+      removeBook(id);
+      message.success("已移出地址簿");
+    } else {
+      const known = recent.find((r) => r.id === id);
+      addBook(id, known?.name || id);
+      message.success("已加入地址簿");
+    }
+  };
 
   useEffect(() => {
     if (!notice) return;
@@ -172,6 +238,12 @@ export default function RemoteApp() {
             setServerDraft(relayUrl);
             setEditServer(true);
           }}
+          addressBook={addressBook}
+          recent={recent}
+          bookHasTarget={bookHasTarget}
+          onToggleBook={toggleBook}
+          onRemoveBook={removeBook}
+          onPickEntry={(id) => setTargetId(id)}
           notice={notice}
         />
       )}
@@ -235,6 +307,32 @@ export default function RemoteApp() {
               }))}
             />
           </div>
+          <div>
+            <div style={{ fontSize: 12, color: "var(--ant-color-text-secondary)", marginBottom: 6 }}>被控权限与安全</div>
+            <Space direction="vertical" size={8} style={{ width: "100%" }}>
+              <Space size={8}>
+                <Switch size="small" checked={requireApproval} onChange={setRequireApproval} />
+                <span style={{ fontSize: 12 }}>连接前需本机点「同意」</span>
+              </Space>
+              <Space size={8}>
+                <Switch size="small" checked={allowClipboard} onChange={setAllowClipboard} />
+                <span style={{ fontSize: 12 }}>允许对方读写剪贴板</span>
+              </Space>
+              <Space size={8}>
+                <Switch size="small" checked={allowFileTransfer} onChange={setAllowFileTransfer} />
+                <span style={{ fontSize: 12 }}>允许对方浏览/传输本机文件</span>
+              </Space>
+              <Space size={8}>
+                <Switch
+                  size="small"
+                  checked={autostart}
+                  loading={autostartBusy}
+                  onChange={(v) => void toggleAutostart(v)}
+                />
+                <span style={{ fontSize: 12 }}>开机自动启动（配合「允许被控 + 固定密码」实现无人值守）</span>
+              </Space>
+            </Space>
+          </div>
         </Space>
       </Modal>
 
@@ -289,6 +387,12 @@ function IdleView(props: {
   onToggleShowPw: () => void;
   onOpenProfile: () => void;
   onEditServer: () => void;
+  addressBook: { id: string; name: string }[];
+  recent: { id: string; name: string; at: number }[];
+  bookHasTarget: boolean;
+  onToggleBook: () => void;
+  onRemoveBook: (id: string) => void;
+  onPickEntry: (id: string) => void;
   notice: string | null;
 }) {
   const {
@@ -314,6 +418,12 @@ function IdleView(props: {
     onToggleShowPw,
     onOpenProfile,
     onEditServer,
+    addressBook,
+    recent,
+    bookHasTarget,
+    onToggleBook,
+    onRemoveBook,
+    onPickEntry,
     notice,
   } = props;
 
@@ -460,9 +570,89 @@ function IdleView(props: {
             <Button type="primary" size="large" block icon={<LinkOutlined />} onClick={onConnect}>
               连接
             </Button>
-            <div style={{ marginTop: 12, fontSize: 12, color: "var(--ant-color-text-tertiary)" }}>
-              连接前请确认对方已在其「远程控制」页打开「允许被控」。
+            <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>
+              <Button size="small" icon={bookHasTarget ? <StarFilled /> : <StarOutlined />} onClick={onToggleBook}>
+                {bookHasTarget ? "移出地址簿" : "收藏此设备"}
+              </Button>
+              <span style={{ fontSize: 12, color: "var(--ant-color-text-tertiary)" }}>
+                连接前请确认对方已在其「远程控制」页打开「允许被控」。
+              </span>
             </div>
+
+            {recent.length > 0 && (
+              <div style={{ marginTop: 14 }}>
+                <div style={{ fontSize: 12, color: "var(--ant-color-text-tertiary)", marginBottom: 4, display: "flex", alignItems: "center", gap: 4 }}>
+                  <HistoryOutlined /> 最近连接
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {recent.map((r) => (
+                    <Button
+                      key={r.id}
+                      size="small"
+                      onClick={() => onPickEntry(r.id)}
+                      title={`${r.name} · ${r.id}`}
+                      aria-label={`填入最近连接 ${r.name || r.id} 的设备 ID`}
+                    >
+                      {r.name || r.id}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {addressBook.length > 0 && (
+              <div style={{ marginTop: 14 }}>
+                <div style={{ fontSize: 12, color: "var(--ant-color-text-tertiary)", marginBottom: 4, display: "flex", alignItems: "center", gap: 4 }}>
+                  <StarFilled /> 地址簿
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  {addressBook.map((b) => (
+                    <div
+                      key={b.id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "4px 8px",
+                        borderRadius: 6,
+                        background: "var(--ant-color-fill-quaternary)",
+                        fontSize: 12,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onPickEntry(b.id)}
+                        title="点击填入设备 ID"
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          textAlign: "left",
+                          border: "none",
+                          background: "transparent",
+                          padding: 0,
+                          font: "inherit",
+                          color: "inherit",
+                          cursor: "pointer",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {b.name || b.id}
+                        <span style={{ marginLeft: 6, color: "var(--ant-color-text-tertiary)" }}>{b.id}</span>
+                      </button>
+                      <Button
+                        size="small"
+                        type="text"
+                        icon={<DeleteOutlined />}
+                        aria-label={`从地址簿移除 ${b.name || b.id}`}
+                        onClick={() => onRemoveBook(b.id)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -505,7 +695,13 @@ function IdleView(props: {
 function HostingPanel(props: { onDisconnect: () => void }) {
   const session = useRemoteStore((s) => s.session);
   const inputLocked = useRemoteStore((s) => s.inputLocked);
+  const allowClipboard = useRemoteStore((s) => s.allowClipboard);
+  const allowFileTransfer = useRemoteStore((s) => s.allowFileTransfer);
+  const secure = useRemoteStore((s) => s.secure);
+  const sasCode = useRemoteStore((s) => s.sasCode);
   const stats = useRemoteStore((s) => s.stats);
+  const setAllowClipboard = useRemoteStore((s) => s.setAllowClipboard);
+  const setAllowFileTransfer = useRemoteStore((s) => s.setAllowFileTransfer);
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -513,11 +709,48 @@ function HostingPanel(props: { onDisconnect: () => void }) {
     return () => clearInterval(t);
   }, []);
 
+  const peer = session?.peer;
+  const peerLabel = peer?.name || peer?.id || "未知设备";
+
+  if (session?.pending) {
+    return (
+      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "28px", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div
+          data-testid="remote-approval-card"
+          style={{
+            maxWidth: 480,
+            width: "100%",
+            border: "1px solid var(--ant-color-warning-border, #faad14)",
+            borderRadius: 12,
+            padding: 24,
+            background: "var(--ant-color-warning-bg, #fffbe6)",
+            textAlign: "center",
+          }}
+        >
+          <div style={{ fontSize: 12, color: "var(--ant-color-text-secondary)", letterSpacing: 2, marginBottom: 6 }}>收到远程控制请求</div>
+          <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>{peerLabel}</div>
+          <div style={{ fontSize: 13, color: "var(--ant-color-text-secondary)", marginBottom: 16 }}>
+            {peer?.id ? `${peer.id} · ` : ""}
+            {osLabel(peer?.os || "")} 请求控制本机（对方已通过密码校验）
+          </div>
+          <Space size={10}>
+            <Button danger icon={<CloseOutlined />} onClick={() => remoteLink.rejectSession()}>
+              拒绝
+            </Button>
+            <Button type="primary" icon={<CheckOutlined />} onClick={() => remoteLink.acceptSession()}>
+              同意
+            </Button>
+          </Space>
+          <div style={{ marginTop: 12, fontSize: 12, color: "var(--ant-color-text-tertiary)" }}>60 秒内未确认将自动拒绝</div>
+        </div>
+      </div>
+    );
+  }
+
   const started = session?.startedAt ?? now;
   const sec = Math.max(0, Math.floor((now - started) / 1000));
   const mm = String(Math.floor(sec / 60)).padStart(2, "0");
   const ss = String(sec % 60).padStart(2, "0");
-  const peer = session?.peer;
 
   return (
     <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "28px 28px" }}>
@@ -532,12 +765,29 @@ function HostingPanel(props: { onDisconnect: () => void }) {
           }}
         >
           <div style={{ fontSize: 12, color: "var(--ant-color-text-secondary)", letterSpacing: 2, marginBottom: 6 }}>正在被远程控制</div>
-          <div style={{ fontSize: 22, fontWeight: 700, marginBottom: 4 }}>
-            {peer?.name || peer?.id || "未知设备"}
-          </div>
-          <div style={{ fontSize: 13, color: "var(--ant-color-text-secondary)", marginBottom: 14 }}>
+          <div style={{ fontSize: 22, fontWeight: 700, marginBottom: 4 }}>{peerLabel}</div>
+          <div style={{ fontSize: 13, color: "var(--ant-color-text-secondary)", marginBottom: 10 }}>
             {peer?.id ? `${peer.id} · ` : ""}
             {osLabel(peer?.os || "")} · 已控制 {mm}:{ss}
+          </div>
+          <div
+            data-testid="remote-e2e-badge-host"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              fontSize: 12,
+              marginBottom: 14,
+              padding: "1px 10px",
+              borderRadius: 12,
+              color: secure ? "var(--ant-color-success)" : "var(--ant-color-warning)",
+              border: "1px solid var(--ant-color-border-secondary)",
+              background: "var(--ant-color-bg-container)",
+            }}
+            title={sasCode ? `两端一致的校验码：${sasCode}` : undefined}
+          >
+            {secure ? <LockOutlined /> : <SafetyCertificateOutlined />}
+            {secure ? `端到端加密 ${sasCode ?? ""}` : "协商加密中…"}
           </div>
           <Space size={10} wrap style={{ justifyContent: "center" }}>
             <Button
@@ -555,6 +805,47 @@ function HostingPanel(props: { onDisconnect: () => void }) {
             {inputLocked ? "输入已锁定：对方只能看画面，键鼠事件会被丢弃。" : "对方可以操作本机的鼠标与键盘。切到其他板块不影响被控。"}
           </div>
         </div>
+
+        <div
+          style={{
+            marginTop: 14,
+            border: "1px solid var(--ant-color-border-secondary)",
+            borderRadius: 10,
+            padding: "12px 16px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <div style={{ fontSize: 12, color: "var(--ant-color-text-secondary)", fontWeight: 600 }}>本次会话授予的权限（可随时开关，立即生效）</div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <span style={{ fontSize: 13 }}>允许键鼠操作</span>
+            <Switch size="small" checked={!inputLocked} onChange={(v) => remoteLink.setInputLocked(!v)} />
+          </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <span style={{ fontSize: 13 }}>允许读取/写入剪贴板</span>
+            <Switch
+              size="small"
+              checked={allowClipboard}
+              onChange={(v) => {
+                setAllowClipboard(v);
+                remoteLink.syncPermissions();
+              }}
+            />
+          </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <span style={{ fontSize: 13 }}>允许浏览与传输本机文件</span>
+            <Switch
+              size="small"
+              checked={allowFileTransfer}
+              onChange={(v) => {
+                setAllowFileTransfer(v);
+                remoteLink.syncPermissions();
+              }}
+            />
+          </div>
+        </div>
+
         <div style={{ marginTop: 14, textAlign: "center", fontSize: 12, color: "var(--ant-color-text-tertiary)" }}>
           已发送 {stats.frames} 帧 · 当前画质 {stats.frameWidth}×{stats.frameHeight} · 约 {stats.kbps} KB/s
         </div>

@@ -9,7 +9,14 @@
  */
 import { useEffect } from "react";
 import { Button } from "antd";
-import { CustomerServiceOutlined, DisconnectOutlined, LockOutlined, RadarChartOutlined } from "@ant-design/icons";
+import {
+  CheckOutlined,
+  CloseOutlined,
+  CustomerServiceOutlined,
+  DisconnectOutlined,
+  LockOutlined,
+  RadarChartOutlined,
+} from "@ant-design/icons";
 import { remoteLink } from "./link";
 import { useRemoteStore } from "./remoteStore";
 
@@ -37,6 +44,7 @@ export default function RemoteHost({ activeApp, onOpenRemote }: { activeApp: str
   if (!showBar) return null;
 
   const hosting = session?.role === "host";
+  const pendingApproval = hosting && session?.pending === true;
   return (
     <div
       data-testid="remote-global-bar"
@@ -89,36 +97,59 @@ export default function RemoteHost({ activeApp, onOpenRemote }: { activeApp: str
         aria-label="回到远程控制板块"
       >
         <div style={{ fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {hosting ? "正在被远程控制" : "远程控制中"}
+          {pendingApproval ? "收到远程控制请求" : hosting ? "正在被远程控制" : "远程控制中"}
           <span style={{ marginLeft: 6, fontWeight: 400, color: "var(--ant-color-text-tertiary)" }}>
             {session?.peer.name || session?.peer.id || ""}
           </span>
         </div>
         <div style={{ fontSize: 11, color: "var(--ant-color-text-tertiary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {hosting
-            ? inputLocked
-              ? "输入已锁定 · 点击返回"
-              : "画面与输入共享中 · 点击返回"
-            : "屏幕共享与输入进行中 · 点击返回"}
+          {pendingApproval
+            ? "对方已通过密码校验，等待你同意"
+            : hosting
+              ? inputLocked
+                ? "输入已锁定 · 点击返回"
+                : "画面与输入共享中 · 点击返回"
+              : "屏幕共享与输入进行中 · 点击返回"}
         </div>
       </button>
-      {hosting && (
-        <Button
-          size="small"
-          icon={<LockOutlined />}
-          aria-label={inputLocked ? "解锁输入" : "锁定输入"}
-          type="text"
-          onClick={() => remoteLink.setInputLocked(!inputLocked)}
-        />
+      {pendingApproval ? (
+        <>
+          <Button
+            size="small"
+            type="primary"
+            icon={<CheckOutlined />}
+            aria-label="同意远程控制"
+            onClick={() => remoteLink.acceptSession()}
+          />
+          <Button
+            size="small"
+            danger
+            icon={<CloseOutlined />}
+            aria-label="拒绝远程控制"
+            onClick={() => remoteLink.rejectSession()}
+          />
+        </>
+      ) : (
+        <>
+          {hosting && (
+            <Button
+              size="small"
+              icon={<LockOutlined />}
+              aria-label={inputLocked ? "解锁输入" : "锁定输入"}
+              type="text"
+              onClick={() => remoteLink.setInputLocked(!inputLocked)}
+            />
+          )}
+          <Button
+            size="small"
+            danger
+            icon={<DisconnectOutlined />}
+            aria-label="断开远程会话"
+            type="text"
+            onClick={() => remoteLink.endSession("已在浮条上断开")}
+          />
+        </>
       )}
-      <Button
-        size="small"
-        danger
-        icon={<DisconnectOutlined />}
-        aria-label="断开远程会话"
-        type="text"
-        onClick={() => remoteLink.endSession("已在浮条上断开")}
-      />
     </div>
   );
 }

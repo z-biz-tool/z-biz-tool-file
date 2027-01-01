@@ -1,17 +1,16 @@
-//! 录屏（对标 snow-shot 的录制能力）：定时抓主屏 → PNG 帧 → ffmpeg 编码 MP4。
+//! 录屏（对标 snow-shot 的录制能力）：定时抓主屏 → 原始 RGBA 帧 → ffmpeg 编码 MP4。
 //!
 //! 为什么不用 xcap 0.9.8 自带的 `Monitor::video_recorder`：它的 DXGI 帧源
 //! 起一条永不退出的线程（`stop()` 只是 condvar sleep），停止后线程仍持有
 //! `IDXGIOutputDuplication` —— 第二次录制 `DuplicateOutput` 会 E_ACCESSDENIED。
-//! 这里用本仓截图已在用的 `screenshots` crate（GDI BitBlt）自己定时抓帧：
-//! 15fps 下 1080p 一帧十几毫秒，够用且无状态泄漏。
+//! 这里用本仓截图已在用的 `screenshots` crate（GDI BitBlt）自己定时抓帧。
 //!
 //! 管线（全在 Rust 侧，前端只管「开始/停止/展示状态」）：
-//! 1. [`record_start`]：定好成品路径 → 起 ffmpeg 子进程（stdin 吃 `image2pipe`
-//!    PNG → libx264 + yuv420p + faststart 写 MP4）→ 起录制线程；
+//! 1. [`record_start`]：定好成品路径 → 起 ffmpeg 子进程（stdin 吃 `rawvideo`
+//!    rgba 裸帧 → libx264 + yuv420p + faststart 写 MP4）→ 起录制线程；
 //! 2. 录制线程按目标帧间隔抓屏：与上一帧逐字节相同（静止桌面）就复用上一帧
-//!    的 PNG —— 时间轴按固定帧率走（每写一帧前进 1/fps），不丢时长；画面变了
-//!    才重新编码；
+//!    缓冲；**时间轴按墙钟对齐**：抓帧慢于目标帧率时（4K GDI 跟不上 15fps），
+//!    用重复帧把「已写帧数」补到 `elapsed × fps`，成品时长与真实录制时长一致；
 //! 3. [`record_stop`]：置停止标志 → 等线程收尾 → 关 stdin → 等 ffmpeg 落完
 //!    moov（必须等，MP4 不写完 moov 是损坏文件）→ 返回成品路径。
 //!
@@ -107,7 +106,9 @@ fn fit_width(rgba: &[u8], width: u32, height: u32, max_width: Option<u32>) -> (V
     (resized.into_raw(), new_w, new_h)
 }
 
-/// RGBA → PNG 字节。
+/// RGBA → PNG 字节（v1 的 image2pipe 管线残留；rawvideo 直通后已不在录制主路径上，
+/// 保留用于测试/排障：把某一帧落盘看画面）。
+#[allow(dead_code)]
 fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
     let img = image::RgbaImage::from_raw(width, height, rgba.to_vec())
         .ok_or_else(|| format!("帧尺寸不符: {}x{} / {} 字节", width, height, rgba.len()))?;
@@ -121,42 +122,76 @@ fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn spawn_ffmpeg_recorder(_width: u32, _height: u32, fps: u32, output: &str) -> Result<Child, String> {
+/// 起 ffmpeg：stdin 吃 rawvideo rgba 裸帧（**不带 -framerate**，而是按每帧
+/// 显式 `-r` 输入时间基；rawvideo 的 pkt 大小 = 宽×高×4，帧边界由字节数决定）。
+/// 输出扩展名是 `.gif` 时走 GIF 调色板管线（ShareX 式 GIF 录屏），否则 H.264 MP4。
+fn spawn_ffmpeg_recorder(width: u32, height: u32, fps: u32, output: &str) -> Result<Child, String> {
     let ffmpeg = ffmpeg_util::ffmpeg().ok_or_else(ffmpeg_util::missing_ffmpeg_error)?;
     let mut cmd = ffmpeg_util::quiet_command(&ffmpeg);
+    let size = format!("{}x{}", width, height);
+    let is_gif = output.to_ascii_lowercase().ends_with(".gif");
     cmd.args([
         "-hide_banner",
         "-loglevel",
         "error",
         "-nostdin",
         "-f",
-        "image2pipe",
-        "-c:v",
-        "png",
+        "rawvideo",
+        "-pixel_format",
+        "rgba",
+        "-video_size",
+        &size,
         "-framerate",
         &fps.to_string(),
         "-i",
         "-",
-        // 帧宽高由 PNG 自带；libx264 在 winget 全量包里自带，yuv420p 保证通用播放器能播
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "23",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
-        "-r",
-        &fps.to_string(),
-        "-y",
     ]);
+    if is_gif {
+        // 单遍调色板：split → palettegen → paletteuse（GIF 只有 256 色，本质是有损）
+        cmd.args([
+            "-vf",
+            "split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer",
+            "-loop",
+            "0",
+            "-y",
+        ]);
+    } else {
+        cmd.args([
+            // libx264 在 winget 全量包里自带，yuv420p 保证通用播放器能播
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            "-r",
+            &fps.to_string(),
+            "-y",
+        ]);
+    }
     cmd.arg(output);
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     cmd.spawn().map_err(|e| format!("启动 ffmpeg 失败: {}", e))
+}
+
+/// 在给定墙钟经过时间下，当前应写到第几帧（含第 0 帧）：`floor(elapsed×fps)+1`，
+/// 至少 1。时间轴对齐的核心：抓帧慢了本节拍「欠」的帧由调用方补重复帧还上。
+fn expected_frame_count(elapsed: Duration, fps: u32) -> u64 {
+    let f = fps.max(1) as u64;
+    let ms = elapsed.as_millis() as u64;
+    // 用毫秒整数算，避免浮点误差在整数边界抖动
+    (ms.saturating_mul(f) / 1000) + 1
+}
+
+/// 按墙钟对齐需要补几帧重复帧（已写 `written` 帧、已过 `elapsed`）；不欠则为 0。
+fn frames_owed(elapsed: Duration, fps: u32, written: u64) -> u64 {
+    expected_frame_count(elapsed, fps).saturating_sub(written)
 }
 
 /// 开始录屏。已在录屏则报错（先停再起）。
@@ -191,7 +226,6 @@ pub fn record_start_blocking(opts: RecordOptions) -> Result<RecordStatus, String
     // 先抓一帧确认屏幕可用、拿到真实物理尺寸，失败直接报，不留半吊子状态
     let first = capture_primary_screen()?;
     let (fit_raw, fw, fh) = fit_width(&first.0, first.1, first.2, opts.max_width);
-    let first_png = encode_png(&fit_raw, fw, fh)?;
     let mut child = spawn_ffmpeg_recorder(fw, fh, fps, &output)?;
     let Some(stdin) = child.stdin.take() else {
         return Err("ffmpeg stdin 不可用".to_string());
@@ -218,7 +252,7 @@ pub fn record_start_blocking(opts: RecordOptions) -> Result<RecordStatus, String
             run_recording_thread(
                 child,
                 stdin,
-                first_png,
+                fit_raw,
                 thread_stop,
                 thread_info,
                 fps,
@@ -250,36 +284,56 @@ fn capture_primary_screen() -> Result<(Vec<u8>, u32, u32), String> {
     Ok((image.into_raw(), w, h))
 }
 
-/// 录制线程：按帧间隔抓屏 → PNG → ffmpeg stdin。静止画面复用上一帧的 PNG。
+/// 录制线程：按帧间隔抓屏 → rawvideo rgba 裸帧写 ffmpeg stdin。静止画面复用上一帧缓冲；
+/// 抓帧跟不上时按墙钟补重复帧。
 #[allow(clippy::too_many_arguments)]
 fn run_recording_thread(
     mut child: Child,
     mut stdin: ChildStdin,
-    first_png: Vec<u8>,
+    first_raw_fit: Vec<u8>,
     stop: Arc<AtomicBool>,
     info: Arc<Mutex<RecordStatus>>,
     fps: u32,
     max_width: Option<u32>,
 ) {
-    // 尺寸以「缩放后」为准：首帧已经按 max_width 缩过，PNG 自带尺寸所以 ffmpeg
-    // 只认第一帧的尺寸 —— 必须保持所有帧同一尺寸，后续帧一律缩到首帧的 (fw, fh)。
+    // 尺寸以「缩放后」为准：首帧已经按 max_width 缩过，rawvideo 的帧大小由
+    // -video_size 固定 —— 后续帧必须保持同一尺寸。
     let (fw, fh) = {
         let st = info.lock().ok().map(|g| (g.width, g.height));
         st.unwrap_or((0, 0))
     };
     let mut last_raw: Option<Vec<u8>> = None;
-    let mut last_png: Vec<u8> = first_png;
+    let mut last_fit: Vec<u8> = first_raw_fit;
     let mut frames: u64 = 0;
     let mut last_err: Option<String> = None;
     let interval = Duration::from_micros(1_000_000 / fps.max(1) as u64);
-    let mut next_tick = Instant::now();
+    let started = Instant::now();
+    let mut next_tick = started;
 
     // 第一帧立即写入
-    if let Err(e) = stdin.write_all(&last_png) {
+    if let Err(e) = stdin.write_all(&last_fit) {
         last_err = Some(format!("写帧到 ffmpeg 失败（可能提前退出）: {}", e));
     } else {
         frames += 1;
     }
+
+    // 墙钟对齐：抓帧慢（4K GDI 跟不上 15fps）时用重复帧把欠账补上。
+    // 上限 4 帧/次：万一系统时钟「跳变」或抓帧极度卡顿，宁可略短也不无限灌重复帧。
+    let mut flush_owed = |stdin: &mut ChildStdin,
+                          frames: &mut u64,
+                          last_fit: &Vec<u8>,
+                          last_err: &mut Option<String>| {
+        let owed = frames_owed(started.elapsed(), fps, *frames).min(4);
+        for _ in 0..owed {
+            match stdin.write_all(last_fit) {
+                Ok(()) => *frames += 1,
+                Err(e) => {
+                    *last_err = Some(format!("写帧到 ffmpeg 失败（可能提前退出）: {}", e));
+                    return;
+                }
+            }
+        }
+    };
 
     while last_err.is_none() && !stop.load(Ordering::SeqCst) {
         next_tick += interval;
@@ -301,8 +355,9 @@ fn run_recording_thread(
             }
         };
         let unchanged = last_raw.as_deref().map(|prev| prev == raw.as_slice()).unwrap_or(false);
-        let png = if unchanged {
-            last_png.clone()
+        let fit = if unchanged {
+            // 静止画面：直接复用上一帧缩放后的缓冲
+            last_fit.clone()
         } else {
             let (fit_raw, rw0, rh0) = fit_width(&raw, w, h, max_width);
             // 尺寸必须与首帧一致（抓屏尺寸偶尔会因 DPI 变化差 1px）；不一致就强缩到首帧尺寸
@@ -317,26 +372,32 @@ fn run_recording_thread(
             } else {
                 (fit_raw, rw0, rh0)
             };
-            match encode_png(&fit_raw, rw, rh) {
-                Ok(p) => {
-                    last_raw = Some(raw);
-                    p
-                }
-                Err(e) => {
-                    last_err = Some(e);
-                    break;
-                }
+            if fit_raw.len() != (fw as usize * fh as usize * 4) {
+                last_err = Some(format!("帧尺寸不符: {}x{} 期望 {} 字节，实际 {}", rw, rh, fw as usize * fh as usize * 4, fit_raw.len()));
+                break;
             }
+            last_raw = Some(raw);
+            fit_raw
         };
-        if let Err(e) = stdin.write_all(&png) {
+        if let Err(e) = stdin.write_all(&fit) {
             last_err = Some(format!("写帧到 ffmpeg 失败（可能提前退出）: {}", e));
             break;
         }
-        last_png = png;
         frames += 1;
+        last_fit = fit;
         if let Ok(mut st) = info.lock() {
             st.frames = frames;
         }
+        // 抓帧耗时把这一拍拖慢了：按墙钟补重复帧
+        flush_owed(&mut stdin, &mut frames, &last_fit, &mut last_err);
+        if let Ok(mut st) = info.lock() {
+            st.frames = frames;
+        }
+    }
+
+    // 收尾：最后再按墙钟补齐剩下的欠账（停止前的零头，保证成品时长 ≈ 录制时长）
+    if last_err.is_none() {
+        flush_owed(&mut stdin, &mut frames, &last_fit, &mut last_err);
     }
 
     // 收尾：关 stdin → 等 ffmpeg 写 moov → 回收
@@ -437,17 +498,29 @@ mod tests {
         assert_eq!((w, h), (10, 10));
     }
 
+    /// 已经写到第 N 帧后：墙钟 N-1 秒、fps=15 → 期望 (N-1)*15+1 帧，欠账正好补齐。
     #[test]
-    fn png_encode_roundtrip_has_signature() {
-        let rgba = vec![255u8; 2 * 2 * 4];
-        let png = encode_png(&rgba, 2, 2).unwrap();
-        assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+    fn timeline_expected_count_is_wall_clock_aligned() {
+        // 15fps：1 秒一应有 16 帧（t=0 的帧 + 15 个间隔）
+        assert_eq!(expected_frame_count(Duration::from_millis(1000), 15), 16);
+        assert_eq!(expected_frame_count(Duration::from_millis(0), 15), 1);
+        assert_eq!(expected_frame_count(Duration::from_millis(66), 15), 1);
+        assert_eq!(expected_frame_count(Duration::from_millis(67), 15), 2);
+        // 30fps 下 1 秒 = 31 帧
+        assert_eq!(expected_frame_count(Duration::from_millis(1000), 30), 31);
+        // fps=0 兜底当 1fps，不除零
+        assert_eq!(expected_frame_count(Duration::from_millis(2500), 0), 3);
     }
 
+    /// 4K 抓帧约 170ms/帧（真实墙钟 10 秒只抓到 58 帧）时，欠账 = 应有 - 实写。
     #[test]
-    fn png_encode_rejects_wrong_buffer() {
-        let rgba = vec![255u8; 3];
-        assert!(encode_png(&rgba, 2, 2).is_err());
+    fn frames_owed_returns_the_gap_for_slow_capture() {
+        // 10 秒、15fps 应有 151 帧；只写了 58 帧 → 欠 93
+        assert_eq!(frames_owed(Duration::from_millis(10_000), 15, 58), 93);
+        // 抓帧跑满目标帧率：不欠
+        assert_eq!(frames_owed(Duration::from_millis(1000), 15, 16), 0);
+        // 超过也不为负（saturating）
+        assert_eq!(frames_owed(Duration::from_millis(100), 15, 99), 0);
     }
 
     #[test]

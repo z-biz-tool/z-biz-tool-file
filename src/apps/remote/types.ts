@@ -56,11 +56,69 @@ export interface PeerInfo {
 
 export type RemoteRole = "host" | "controller";
 
+/** 被控端授予控制端的权限（文件传输 / 剪贴板 / 键鼠输入） */
+export interface HostPermissions {
+  input: boolean;
+  clipboard: boolean;
+  fileTransfer: boolean;
+}
+
+export const DEFAULT_PERMISSIONS: HostPermissions = { input: true, clipboard: true, fileTransfer: true };
+
+export interface RemoteBookEntry {
+  id: string;
+  name: string;
+  addedAt: number;
+}
+
+export interface RemoteRecentEntry {
+  id: string;
+  name: string;
+  at: number;
+}
+
 export interface ActiveSession {
   sessionId: string;
   role: RemoteRole;
   peer: PeerInfo;
   startedAt: number;
+  /** 被控端开启了「连接前需本机确认」时，控制端进入等待同意的挂起态 */
+  pending?: boolean;
+}
+
+export interface RemoteFsRoot {
+  path: string;
+  label: string;
+}
+
+export interface RemoteFsEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
+  modifiedMs: number;
+}
+
+export interface RemoteFsListing {
+  path: string;
+  parent: string | null;
+  entries: RemoteFsEntry[];
+}
+
+export interface RemoteFsStat {
+  path: string;
+  name: string;
+  size: number;
+  isDir: boolean;
+  modifiedMs: number;
+}
+
+export interface RemoteFsChunk {
+  data: string;
+  offset: number;
+  size: number;
+  bytes: number;
+  eof: boolean;
 }
 
 /** 控制端发给被控端的输入事件（字段名与 Rust RemoteInput 的 camelCase 序列化一致）。 */
