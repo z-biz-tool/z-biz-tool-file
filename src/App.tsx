@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense, type ReactNode } from "react";
 import {
   Input, Button, Table, Dropdown, App as AntdApp, Tooltip, Segmented, Modal,
-  Progress, Space, Typography,
+  Progress, Space, Typography, Select, Checkbox,
 } from "antd";
 import type { MenuProps } from "antd";
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from "react";
@@ -92,6 +92,15 @@ import {
   saveShortcutOverrides,
   type KeyCombo,
 } from "./utils/shortcutOverrides";
+import {
+  groupFiles,
+  loadGroupBy,
+  saveGroupBy,
+  loadHiddenColumns,
+  saveHiddenColumns,
+  type GroupBy,
+  type HideableColumn,
+} from "./utils/listGrouping";
 import { toKeySet } from "./utils/virtualList";
 // 标签色板与配色函数单独住一个文件：App.tsx 只用 getTagColor 一个纯函数，
 // 从 TagEditModal 里 import 会把整个弹窗（连带 antd Form/Select）静态拖回首屏。
@@ -416,6 +425,7 @@ const VideoTranscodeModal = lazyModal(() => import("./components/VideoTranscodeM
 const ScreenRecordModal = lazyModal(() => import("./components/ScreenRecordModal"));
 const ScrollShotResultModal = lazyModal(() => import("./components/ScrollShotResultModal"));
 const Aria2Manager = lazyModal(() => import("./components/Aria2Manager"));
+const RssModal = lazyModal(() => import("./components/RssModal"));
 const LibraryView = lazyModal(() => import("./components/LibraryView"));
 const Updater = lazyModal(() => import("./components/Updater"));
 
@@ -533,6 +543,7 @@ function AppShellInner() {
   } | null>(null);
   const ocrStopRef = useRef(false);
   const [aria2Open, setAria2Open] = useState(false);
+  const [rssOpen, setRssOpen] = useState(false);
     const [updaterOpen, setUpdaterOpen] = useState(false);
   const [newFileTemplateOpen, setNewFileTemplateOpen] = useState(false);
   // 设置走整页视图：settingsTab 只决定初始落在哪个节点，开关心交给 activeApp
@@ -2424,6 +2435,25 @@ function AppShellInner() {
     return nameCol + sizeCol + modCol;
   }, [columnWidths]);
 
+  // 分组 / 列选择器（Files 式交互）：groupBy 决定表格按什么分组；hiddenColumns 隐藏可选列
+  const [groupBy, setGroupByState] = useState<GroupBy>(() => loadGroupBy());
+  const [hiddenColumns, setHiddenColumnsState] = useState<HideableColumn[]>(() => loadHiddenColumns());
+  const changeGroupBy = useCallback((v: GroupBy) => {
+    setGroupByState(v);
+    saveGroupBy(v);
+  }, []);
+  const toggleColumn = useCallback((col: HideableColumn, visible: boolean) => {
+    setHiddenColumnsState((prev) => {
+      const next = visible ? prev.filter((x) => x !== col) : [...prev, col];
+      saveHiddenColumns(next);
+      return next;
+    });
+  }, []);
+  const visibleColumns = useMemo(
+    () => columns.filter((c) => !hiddenColumns.includes((c as { key?: string }).key as HideableColumn)),
+    [columns, hiddenColumns],
+  );
+
   // Virtual Table 也要求 scroll.y 是数字。别再拿 innerHeight 减魔法数 ——
   // 顶栏每次增减一行这个数就得重新标，标完上一次布局就欠一截白边。
   // 直接量「文件列表」区域的真实高度扣掉表头。区域不在首屏（启动恢复到
@@ -2506,6 +2536,7 @@ function AppShellInner() {
     screenRecord: screenRecordOpen,
     scrollShot: !!scrollShotResult,
     aria2: aria2Open,
+    rss: rssOpen,
     updater: updaterOpen,
     trash: trashOpen,
     sftp: sftpOpen,
@@ -2766,6 +2797,7 @@ function AppShellInner() {
         screenRecord: () => setScreenRecordOpen(false),
         scrollShot: () => setScrollShotResult(null),
         aria2: () => setAria2Open(false),
+        rss: () => setRssOpen(false),
         updater: () => setUpdaterOpen(false),
         trash: () => setTrashOpen(false),
         sftp: () => setSftpOpen(false),
@@ -3102,6 +3134,103 @@ function AppShellInner() {
   );
 
   /**
+   * 文件表格（表格视图）：不受虚拟滚动约束的"可分组"包装。
+   * 非分组：原样的 virtual Table；分组：每组一张（非 virtual，`title` 渲染组标题），
+   * 首组显示表头。分组只影响展示，选择/右键/拖拽仍按 record 走原路径。
+   */
+  const renderFileTable = (data: FileEntry[], opts?: { grouped?: boolean; showHeader?: boolean; groupTitle?: string }) => (
+    <Table
+      columns={visibleColumns}
+      dataSource={data}
+      rowKey="path"
+      size="small"
+      pagination={false}
+      scroll={opts?.grouped ? { x: tableScrollX } : { y: tableScrollY, x: tableScrollX }}
+      virtual={!opts?.grouped}
+      showHeader={opts?.showHeader ?? true}
+      title={
+        opts?.grouped && opts.groupTitle
+          ? () => (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  padding: "6px 10px",
+                  fontWeight: 600,
+                  fontSize: 12,
+                  color: "var(--ant-color-text-secondary)",
+                  background: "var(--ant-color-fill-quaternary)",
+                  borderRadius: 6,
+                }}
+              >
+                {opts.groupTitle}
+              </div>
+            )
+          : undefined
+      }
+      // macOS 原生选择：
+      //   点击：单选 ｜ ⌘+点击：toggle ｜ Shift+点击：区间
+      onRow={(record) => ({
+        onClick: (e) => handleRowClick(e, record),
+        onDoubleClick: () => handleOpen([record]),
+        onContextMenu: () => selectForContextMenu(record),
+      })}
+      rowClassName={(record) =>
+        selectedSet.has(String(record.path)) ? "z-tool-row-selected" : ""
+      }
+      locale={{
+        // 目录还没回来时先给骨架屏，别闪一下"该文件夹为空"
+        emptyText: dirLoading ? (
+          <Skeleton active title={false} paragraph={{ rows: 8 }} />
+        ) : quickFilter ? (
+          // 过滤到 0 条 ≠ 目录为空（契约四.2）：说清是过滤造成的，并给一键清空
+          <EmptyState
+            title="没有匹配的文件"
+            description={`当前目录里没有匹配「${quickFilter}」的条目（支持 type:/ext:/size:/date: 语法）`}
+            action={
+              <Button size="small" onClick={() => setQuickFilter("")}>
+                清空过滤
+              </Button>
+            }
+          />
+        ) : (
+          "该文件夹为空"
+        ),
+      }}
+      components={{
+        header: {
+          cell: (cellProps: {
+            children?: React.ReactNode;
+            style?: React.CSSProperties;
+            className?: string;
+            "data-column-key"?: string;
+            [key: string]: unknown;
+          }) => {
+            // 通过 onHeaderCell 注入的 data-column-key 拿到当前列标识
+            const colKey = cellProps["data-column-key"];
+            if (!colKey) {
+              return (
+                <ResizableHeaderCell {...cellProps}>
+                  {cellProps.children}
+                </ResizableHeaderCell>
+              );
+            }
+            return (
+              <ResizableHeaderCell
+                {...cellProps}
+                onWidthChange={(delta) => updateColumnWidth(colKey, delta)}
+              >
+                {cellProps.children}
+              </ResizableHeaderCell>
+            );
+          },
+        },
+      }}
+    />
+  );
+
+  /**
    * 非文件板块的顶部窗口条：拖拽区 + 三键。
    * 自绘窗口（decorations:false）下拖拽区只在文件区的 TabsBar 上，切到音乐等
    * 板块后窗口既拖不动也没有最小化/关闭 —— 这里给非文件板块统一补一条。
@@ -3376,6 +3505,7 @@ function AppShellInner() {
                 { type: "divider" },
                 { key: "ssh", icon: <CloudServerOutlined />, label: "SSH / SFTP 远程浏览", onClick: () => setSftpOpen(true) },
                 { key: "aria2", icon: <CloudDownloadOutlined />, label: "离线下载（HTTP/FTP/magnet/BT）", onClick: () => setAria2Open(true) },
+                { key: "rss", icon: <CloudDownloadOutlined />, label: "RSS 订阅（自动下载）", onClick: () => setRssOpen(true) },
                 { type: "divider" },
                 { key: "storage", icon: <PieChartOutlined />, label: "存储分析（磁盘占用）", onClick: () => setStorageOpen(true) },
                 { key: "trash", icon: <DeleteOutlined />, label: "回收站", onClick: () => setTrashOpen(true) },
@@ -3524,6 +3654,52 @@ function AppShellInner() {
           />
           <GitStatus currentPath={currentPath} />
           <div style={{ flex: 1 }} />
+          {/* 分组（Files 式）：只影响表格视图展示 */}
+          <Select
+            size="small"
+            value={groupBy}
+            onChange={(v) => changeGroupBy(v as GroupBy)}
+            aria-label="分组方式"
+            style={{ width: 96 }}
+            options={[
+              { value: "none", label: "不分组" },
+              { value: "type", label: "按类型" },
+              { value: "size", label: "按大小" },
+              { value: "date", label: "按时间" },
+            ]}
+          />
+          {/* 列选择器：名称列不可隐藏 */}
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              items: [
+                {
+                  key: "size",
+                  label: (
+                    <Checkbox
+                      checked={!hiddenColumns.includes("size")}
+                      onChange={(e) => toggleColumn("size", e.target.checked)}
+                    >
+                      大小列
+                    </Checkbox>
+                  ),
+                },
+                {
+                  key: "modified",
+                  label: (
+                    <Checkbox
+                      checked={!hiddenColumns.includes("modified")}
+                      onChange={(e) => toggleColumn("modified", e.target.checked)}
+                    >
+                      修改时间列
+                    </Checkbox>
+                  ),
+                },
+              ],
+            }}
+          >
+            <Button size="small">列</Button>
+          </Dropdown>
           <Segmented
             size="small"
             value={viewMode}
@@ -3583,73 +3759,17 @@ function AppShellInner() {
                   menu={{ items: selectedFile ? contextMenuItems(selectedFile) : [] }}
                 >
                   <div style={{ height: "100%" }}>
-                    <Table
-                      columns={columns}
-                      dataSource={filteredFileList}
-                      rowKey="path"
-                      size="small"
-                      pagination={false}
-                      scroll={{ y: tableScrollY, x: tableScrollX }}
-                      virtual
-                      // macOS 原生选择：
-                      //   点击：单选 ｜ ⌘+点击：toggle ｜ Shift+点击：区间
-                      onRow={(record) => ({
-                        onClick: (e) => handleRowClick(e, record),
-                        onDoubleClick: () => handleOpen([record]),
-                        onContextMenu: () => selectForContextMenu(record),
-                      })}
-                      rowClassName={(record) =>
-                        selectedSet.has(String(record.path)) ? "z-tool-row-selected" : ""
-                      }
-                      locale={{
-                        // 目录还没回来时先给骨架屏，别闪一下"该文件夹为空"
-                        emptyText: dirLoading ? (
-                          <Skeleton active title={false} paragraph={{ rows: 8 }} />
-                        ) : quickFilter ? (
-                          // 过滤到 0 条 ≠ 目录为空（契约四.2）：说清是过滤造成的，并给一键清空
-                          <EmptyState
-                            title="没有匹配的文件"
-                            description={`当前目录里没有匹配「${quickFilter}」的条目（支持 type:/ext:/size:/date: 语法）`}
-                            action={
-                              <Button size="small" onClick={() => setQuickFilter("")}>
-                                清空过滤
-                              </Button>
-                            }
-                          />
-                        ) : (
-                          "该文件夹为空"
-                        ),
-                      }}
-                      components={{
-                        header: {
-                          cell: (cellProps: {
-                            children?: React.ReactNode;
-                            style?: React.CSSProperties;
-                            className?: string;
-                            "data-column-key"?: string;
-                            [key: string]: unknown;
-                          }) => {
-                            // 通过 onHeaderCell 注入的 data-column-key 拿到当前列标识
-                            const colKey = cellProps["data-column-key"];
-                            if (!colKey) {
-                              return (
-                                <ResizableHeaderCell {...cellProps}>
-                                  {cellProps.children}
-                                </ResizableHeaderCell>
-                              );
-                            }
-                            return (
-                              <ResizableHeaderCell
-                                {...cellProps}
-                                onWidthChange={(delta) => updateColumnWidth(colKey, delta)}
-                              >
-                                {cellProps.children}
-                              </ResizableHeaderCell>
-                            );
-                          },
-                        },
-                      }}
-                    />
+                    {groupBy === "none" || filteredFileList.length === 0
+                      ? renderFileTable(filteredFileList)
+                      : groupFiles(filteredFileList, groupBy).map((g, gi) => (
+                          <div key={g.key}>
+                            {renderFileTable(g.items, {
+                              grouped: true,
+                              showHeader: gi === 0,
+                              groupTitle: `${g.label}（${g.items.length}）`,
+                            })}
+                          </div>
+                        ))}
                   </div>
                 </Dropdown>
               ) : viewMode === "column" ? (
@@ -4160,6 +4280,9 @@ function AppShellInner() {
       {/* Aria2 离线下载 */}
       <Aria2Manager open={aria2Open} onClose={() => setAria2Open(false)} />
 
+      {/* RSS 订阅（自动下载 · qBittorrent 式） */}
+      <RssModal open={rssOpen} onClose={() => setRssOpen(false)} />
+
       {/* 图书馆 & 媒体库（作为 tab 内嵌显示，不需要独立 modal）*/}
 
       {/* 应用更新 */}
@@ -4338,6 +4461,7 @@ function AppShellInner() {
             { id: "storage", label: "存储分析", keywords: "storage cunchu", action: () => setStorageOpen(true) },
             { id: "trash", label: "回收站", keywords: "trash huishouzhan", action: () => setTrashOpen(true) },
             { id: "aria2", label: "离线下载（BT / magnet）", keywords: "aria2 download xiazai bt", action: () => setAria2Open(true) },
+            { id: "rss", label: "RSS 订阅（自动下载）", keywords: "rss atom feed dingyue", action: () => setRssOpen(true) },
             { id: "sftp", label: "SSH / SFTP 远程浏览", keywords: "sftp ssh remote", action: () => setSftpOpen(true) },
             { id: "settings", label: "设置", keywords: "settings shezhi", action: () => openSettings("llm") },
             { id: "shortcut-help", label: "快捷键面板", keywords: "shortcut help kuaijiejian", action: () => setShortcutHelpOpen(true) },

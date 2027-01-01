@@ -50,6 +50,8 @@ mod video_cut;
 mod translate;
 // 全盘文件名秒搜（SQLite FTS5 + trigram，对标 Everything）
 mod fts_index;
+// RSS / Atom 自动订阅下载（qBittorrent RSS 自动下载面；下载交给 aria2 RPC）
+mod rss;
 mod api_http;
 mod music_online;
 // 远程控制板块的后端原语：显示器枚举/截屏帧编码、输入注入、剪贴板（见 remote.rs 头注）
@@ -280,6 +282,7 @@ pub fn run() {
         .manage(viewer_openfile::Pending::default())
         .manage(WatcherState::default())
         .manage(aria2::Aria2State::default())
+        .manage(rss::RssState::default())
         .manage(archive::job::Jobs::default())
         .manage(operation::Operations::default())
         .manage(zbiz_pending.clone());
@@ -486,6 +489,14 @@ pub fn run() {
             aria2::aria2_global_stat,
             aria2::start_aria2_daemon,
             aria2::aria2_add_torrent,
+            // RSS 自动订阅下载（qBittorrent 式）
+            rss::rss_list,
+            rss::rss_add,
+            rss::rss_remove,
+            rss::rss_update,
+            rss::rss_refresh,
+            rss::rss_refresh_all,
+            rss::rss_download_item,
             library::library_stats,
             library::library_add_scan_dir,
             library::library_remove_scan_dir,
@@ -986,6 +997,15 @@ pub fn run() {
             clipboard_history::spawn_watcher();
             // 回收站自动清理策略：启动后延迟 10s 清一次超期条目（默认 30 天），此后每天一次
             trash::spawn_auto_cleanup(app.handle().clone());
+            // RSS 自动订阅：启动后延迟 30s 刷新 auto_download 订阅，此后每 30 分钟一次
+            {
+                let aria = app.state::<aria2::Aria2State>();
+                rss::spawn_auto_refresh(
+                    app.handle().clone(),
+                    aria.rpc_url.clone(),
+                    aria.rpc_secret.clone(),
+                );
+            }
             // 局域网互传：UDP 广播发现 + TCP 接收，全程后台线程
             lan_transfer::spawn_service(app.handle().clone());
             // 全局截图快捷键（Rust 侧注册，不走 ACL）

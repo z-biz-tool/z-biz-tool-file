@@ -108,6 +108,9 @@ sha2 = "0.10"
 chrono = { version = "0.4", features = ["serde", "clock"] }
 
 
+# RSS/Atom 订阅解析（qBittorrent RSS 自动下载）：quick-xml 原为 dev 依赖，
+# 2027-01-01 第 18 轮 rss.rs 上线升为正式依赖（零传递依赖）。
+quick-xml = "0.42.0"
 ureq = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-single-instance = "2"
@@ -265,7 +268,7 @@ lopdf = { version = "0.34", features = ["pom_parser"] }
 # aigen 板块的单测与 wiremock 假服务商
 wiremock = "0.6"
 tempfile = "3"
-quick-xml = "0.42.0"
+# quick-xml 已于第 18 轮升为正式依赖（见上方 [dependencies]），此处不再重复声明
 
 # ---- 体积与构建产物治理（2026-11-03 全仓统一；2026-12-26 本地高频打包再平衡）----
 # release 仍关调试符号、剥符号表；增量编译重新打开：本地打包高频化后迭代速度

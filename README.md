@@ -213,9 +213,11 @@ npm run tauri build
 | [Flow-Launcher/Flow.Launcher](https://github.com/Flow-Launcher/Flow.Launcher) | 27k+ | MIT | **全局启动器 v1**：Alt+Space 全局热键唤起 → 应用 / 命令 / 多路搜索一屏直达（↑↓ Enter、Esc 关）；v1 未做窗口搜索/系统命令/插件生态 | [src/components/LauncherModal.tsx](src/components/LauncherModal.tsx) + [src-tauri/src/lib.rs](src-tauri/src/lib.rs)（`launcher-toggle`） |
 | [ShareX/ShareX](https://github.com/ShareX/ShareX) | 32k+ | GPL-3.0 | **GIF 录屏**：录屏输出 `.gif` 走 ffmpeg palettegen/paletteuse 管线（与 MP4 同一套抓帧管线）；录屏 4K 差距修正为 rawvideo 直通 + 墙钟补帧 | [src-tauri/src/screen_record.rs](src-tauri/src/screen_record.rs) + [src/components/ScreenRecordModal.tsx](src/components/ScreenRecordModal.tsx) |
 | [HandBrake/HandBrake](https://github.com/HandBrake/HandBrake) | 10k+ | GPL-2.0 | **视频转码 / 压缩**：7 预设（压缩 / 1080p / 720p / 480p / GIF / 抽 MP3 / 自定义 CRF+宽度）→ ffmpeg H.264/AAC/libmp3lame | [src-tauri/src/video_cut.rs](src-tauri/src/video_cut.rs)（`transcode_*`） + [src/components/VideoTranscodeModal.tsx](src/components/VideoTranscodeModal.tsx) |
+| [qbittorrent/qBittorrent](https://github.com/qbittorrent/qBittorrent) | 31k+ | GPL-2.0 | **RSS 自动订阅下载 v1**：RSS 2.0 / RDF / Atom 订阅管理（含去重/默认名/错误回显）；条目按 guid 去重 + 上限 100；自动下载规则（标题 include/exclude 关键词、大小区间 KB）；新条目按规则自动入队 aria2（`aria2.addUri` JSON-RPC）；后台每 30 分钟刷新 auto_download 订阅；v1 未做做种管理/分类保存规则/OPML | [src-tauri/src/rss.rs](src-tauri/src/rss.rs) + [src/components/RssModal.tsx](src/components/RssModal.tsx) |
 
-> 待抄清单见上一轮 GitHub 盘点（qBittorrent、Lively Wallpaper、ImageGlass 等），抄新板块时把条目补进上表。
+> 待抄清单见上一轮 GitHub 盘点（Lively Wallpaper、ImageGlass 等），抄新板块时把条目补进上表。
 > 17 轮另补：Umi-OCR 的二维码识别（`ocr.rs` `ocr_qr_codes`，rqrr 纯 Rust 解码）、Files 式快速过滤高级语法（`utils/advancedFilter.ts`）。
+> 18 轮另补：qBittorrent 的 RSS 自动订阅下载（`rss.rs` + `RssModal.tsx`，规则过滤 + aria2 自动入队）、Files 式列表分组与列选择器（`utils/listGrouping.ts`）。
 
 ---
 

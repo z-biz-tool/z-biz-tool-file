@@ -209,7 +209,9 @@ function scanTsxs(dir = "src"): { total: number; bad: string[] } {
 // 「在浏览器打开」（两个都带 aria-label；条件渲染但源码都在）。
 // 265 → 266：2027-01-01 全局启动器 LauncherModal 的搜索结果行「在资源管理器中显示」图标按钮（带 aria-label）。
 // 266 → 268：2027-01-01 快捷键面板「改键 / 恢复默认」两个图标按钮（按行动态 aria-label）。
-const TOTAL_ICON_ONLY = 268;
+// 268 → 272：2027-01-01 第 18 轮 RSS 订阅面板（RssModal）：订阅行「刷新 / 删除」2 个 + 条目行
+// 「下载 / 打开链接」2 个，全部带 aria-label。
+const TOTAL_ICON_ONLY = 272;
 
 describe("图标按钮的可及名称", () => {
   it("确实扫到了全站绝大多数 tsx 与足够多的图标按钮", () => {
