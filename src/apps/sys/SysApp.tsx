@@ -17,6 +17,7 @@ import {
 import {
   BellOutlined,
   ClearOutlined,
+  CloudUploadOutlined,
   CompressOutlined,
   DashboardOutlined,
   FileSearchOutlined,
@@ -69,7 +70,7 @@ import { useNetworkSeries } from "./hooks/useNetworkSeries";
 import { LANGS, applyDocumentLanguage } from "./lib/i18n";
 import { alertText } from "./lib/alert";
 import { presentError } from "./lib/error_ui";
-import { formatBytes } from "./lib/format";
+import { formatBytes, osLabel } from "./lib/format";
 import { HISTORY_LIMIT } from "./lib/trend";
 import { INTERVAL_OPTIONS, PREF, cardBgGradient, gradientText } from "./lib/ui";
 import { AlertSettingsDrawer } from "./components/AlertSettingsDrawer";
@@ -167,6 +168,13 @@ export default function SysApp() {
   // （两套 holder 会出现「提示条和界面不同色」，也是本仓门禁禁止的写法）。
   const { message: msgApi } = AntdApp.useApp();
 
+  // 「服务」组里的页面（互传 / 图床）是配置向的：与监控仪表盘无关的顶栏控件、告警 toast、
+  // 暂停/迷你/结束进程等快捷键都不该在它们上面生效。
+  const isServiceTab = activeTab === "lan" || activeTab === "bed";
+  // 告警 toast 的回调在 useAlerts 里只订阅一次，靠 ref 读最新的页签，避免重建订阅
+  const serviceTabRef = useRef(isServiceTab);
+  serviceTabRef.current = isServiceTab;
+
   // 本板块在前台 ⇒ 才允许后端采集。
   //
   // 合并进 file 之后，进程活着不再等于"用户想看监控"——十次启动有九次是为了
@@ -255,6 +263,8 @@ export default function SysApp() {
   // 阈值只有一条链：面板改动 → usePrefs 落盘 → useAlerts 下发 → 后端回夹取后的生效值覆盖输入框
   const alertNotice = useCallback(
     (event: AlertEvent) => {
+      // 配置向的服务页（互传/图床）不弹监控告警 toast：告警仍进角标与落盘历史，回监控页可见
+      if (serviceTabRef.current) return;
       const text = alertText(event);
       if (event.level === "critical") {
         msgApi.error(text, 6);
@@ -1159,21 +1169,21 @@ export default function SysApp() {
       },
       openSettings: () => openAlertSettings(),
       togglePause: () => {
-        if (overlayOpen) return;
+        if (overlayOpen || isServiceTab) return;
         togglePause();
       },
       // 结束所选只开确认框：SIGKILL 前必须让人逐条看清 pid 与进程名
       killSelected: () => {
-        if (overlayOpen || miniMode) return;
+        if (overlayOpen || miniMode || isServiceTab) return;
         if (selectedPids.length === 1) void requestKill(selectedPids[0]);
         else openBulkKill();
       },
       forceRefresh: () => {
-        if (miniMode) return;
+        if (miniMode || isServiceTab) return;
         forceRefresh();
       },
       toggleMini: () => {
-        if (overlayOpen) return;
+        if (overlayOpen || isServiceTab) return;
         setMiniMode((prev) => !prev);
       },
       exitMini: () => {
@@ -1222,8 +1232,10 @@ export default function SysApp() {
         return;
       }
       // Space 是"停住这一帧"，滚动条不该跟着跳：必须吃掉默认动作。
-      // 但焦点在按钮/开关上时让给键盘激活那个控件 —— Space 本来就是它的确认键
+      // 但焦点在按钮/开关上时让给键盘激活那个控件 —— Space 本来就是它的确认键；
+      // 服务页（互传/图床）上 Space 属于页面本身（滚动/按钮），不抢
       if (event.key === " ") {
+        if (serviceTabRef.current) return;
         const activatable =
           !!node &&
           (node.tagName === "BUTTON" || node.closest('[role="switch"],[role="checkbox"]') !== null);
@@ -1249,6 +1261,9 @@ export default function SysApp() {
             padding: "4px 20px",
             height: "auto",
             minHeight: 48,
+            // antd 的 Layout.Header 默认 line-height 是 64px（--ant-layout-header-height），
+            // 会把品牌区整行撑到 64px 高、顶栏两行 143px。这里显式归零，行高交给内容。
+            lineHeight: "normal",
             borderBottom: "1px solid var(--ant-color-border-secondary)",
             display: "flex",
             justifyContent: "space-between",
@@ -1259,9 +1274,13 @@ export default function SysApp() {
           }}
         >
           <Space className="zm-brand" size={6} style={{ flexShrink: 0 }}>
-            <DashboardOutlined style={{ fontSize: 20, ...gradientText }} />
+            {isServiceTab ? (
+              <CloudUploadOutlined style={{ fontSize: 20, ...gradientText }} />
+            ) : (
+              <DashboardOutlined style={{ fontSize: 20, ...gradientText }} />
+            )}
             <Title level={5} style={{ margin: 0, whiteSpace: "nowrap", ...gradientText }}>
-              系统监控仪表盘
+              {activeKey === "bed" ? "图床" : activeKey === "lan" ? "局域网互传" : "系统监控仪表盘"}
             </Title>
           </Space>
           <Space className="zm-actions" size="small" wrap style={{ marginInlineStart: "auto" }}>
@@ -1273,6 +1292,8 @@ export default function SysApp() {
               size="small"
               aria-label="界面语言"
             />
+            {!isServiceTab && (
+              <>
             <Tooltip
               title={
                 status === "live"
@@ -1288,7 +1309,7 @@ export default function SysApp() {
             </Tooltip>
             <Text type="secondary" className="zm-host">
               {staticInfo
-                ? `${staticInfo.hostname} | ${staticInfo.osName} ${staticInfo.osVersion}`
+                ? `${staticInfo.hostname} | ${osLabel(staticInfo.osName, staticInfo.osVersion)}`
                 : "读取系统信息…"}
             </Text>
             <Tooltip
@@ -1351,6 +1372,7 @@ export default function SysApp() {
               style={{ width: 96 }}
               options={INTERVAL_OPTIONS}
               onChange={setIntervalMs}
+              aria-label="采集间隔"
             />
             <Popconfirm
               title="刷新 DNS 缓存?"
@@ -1361,6 +1383,8 @@ export default function SysApp() {
                 <span className="zm-action-label">刷新 DNS</span>
               </Button>
             </Popconfirm>
+              </>
+            )}
           </Space>
         </Header>
         )}

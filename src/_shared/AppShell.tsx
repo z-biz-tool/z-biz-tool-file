@@ -26,6 +26,13 @@ interface AppShellProps {
   railPanel?: ReactNode;
   /** 面板区宽度，默认 280 */
   railPanelWidth?: number;
+  /**
+   * 非文件板块的顶部窗口条（拖拽区 + 窗口三键）。
+   * 主窗是 decorations:false 的自绘窗口，拖拽区原本只在文件区的 TabsBar 上 ——
+   * 切到音乐/系统/数据库等板块后窗口既拖不动也没有最小化/关闭键。
+   * 传了这个节点就压在主区顶部，并给 children 让出对应高度。
+   */
+  topChrome?: ReactNode;
   headerExtra?: ReactNode;
   /**
    * 不渲染顶部 Header。
@@ -51,6 +58,7 @@ export function AppShell({
   rail,
   railPanel,
   railPanelWidth = 280,
+  topChrome,
   headerExtra,
   hideHeader = false,
   children,
@@ -227,7 +235,15 @@ export function AppShell({
             minHeight: hideHeader ? "100vh" : "calc(100vh - 48px)",
           }}
         >
-          {children}
+          {topChrome ? (
+            <>
+              {/* 窗口条 34 + 底边 1 = 35：下面的主区必须减去这一段，否则整个板块被顶出视口 */}
+              <div style={{ height: 35, flexShrink: 0 }}>{topChrome}</div>
+              <div style={{ height: "calc(100vh - 35px)", minHeight: 0, overflow: "hidden" }}>{children}</div>
+            </>
+          ) : (
+            children
+          )}
         </Content>
       </Layout>
     </Layout>

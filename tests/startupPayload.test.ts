@@ -229,6 +229,10 @@ describe("点开才用的组件不许回到首屏", () => {
       "FileManagerApp",
       "AigenApp", // AI 内容工厂（2026-11-19 搬入）：同样是活动栏切到才渲染的板块
       "ApiApp", // API 调试（2026-12-29 新建）：活动栏切到才渲染的板块
+      "MusicApp", // 在线音乐（2026-12-31 新建）：活动栏切到才渲染的板块
+      "MusicPlayerHost", // 常驻音乐播放宿主：根部常驻、与 AppShell 平级，挂在 Suspense 里（lazy 只为不进首屏静态闭包）
+      "RemoteApp", // 远程控制（2026-12-31 新建）：活动栏切到才渲染的板块
+      "RemoteHost", // 常驻远程控制宿主：根部常驻、与 AppShell 平级，挂在 Suspense 里（lazy 只为不进首屏静态闭包）
     ]);
     for (const m of src.matchAll(/const\s+(\w+)\s*=\s*lazy\s*\(/g)) {
       if (BARE_LAZY_OK.has(m[1])) continue;

@@ -62,6 +62,9 @@ import {
   ShareAltOutlined,
   RobotOutlined,
   ApiOutlined,
+  CustomerServiceOutlined,
+  // 远程控制板块（2026-12-31）
+  DesktopOutlined,
   HistoryOutlined,
 } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
@@ -143,6 +146,7 @@ import { parentOfPath } from "./utils/parentDir";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { checkFileNameForCreate, sanitizeFileNameInput } from "./utils/validateFileName";
 import { topmostLayer, type LayerState } from "./utils/layerStack";
+import { countLabel as statusCountLabel, pathLabel as statusPathLabel } from "./utils/statusBar";
 
 /**
  * 可拖拽列宽的表头单元格。
@@ -272,6 +276,12 @@ const RAIL_APPS: ActivityBarApp[] = [
   // 排在数据库之后 —— 同为「连出去干活」的工具台：db 连数据源、api 连 HTTP 端点。
   // 双击压缩包/集合树等外壳集成与它无关，它的入口只有这一个图标。
   { key: "api", label: "API 调试", icon: <ApiOutlined /> },
+  // 在线音乐板块：2026-12-31 新建（对标 lx-music-desktop：网易云/酷我 双源搜索、
+  // 播放直链、歌词、排行榜）。入口只有这一个图标，请求走后端 music_online。
+  { key: "music", label: "在线音乐", icon: <CustomerServiceOutlined /> },
+  // 远程控制板块：2026-12-31 新建（对标 RustDesk：本机 ID+连接密码，凭密码被控/控制别机；
+  // 中继服务部署在阿里云 relay.zopc.top）。前端在 src/apps/remote，后端原语在 remote.rs。
+  { key: "remote", label: "远程控制", icon: <DesktopOutlined /> },
 ];
 
 /**
@@ -336,6 +346,16 @@ const KnowledgeApp = lazy(() => import("./apps/knowledge/KnowledgeApp"));
 // AI 内容工厂按需加载（7 个 store + 10 个面板/抽屉 + SSE 客户端，静态 import
 // 会撑大文件管理首屏；本地协议下切过去的 chunk 下载几十毫秒）。
 const AigenApp = lazy(() => import("./apps/aigen/App"));
+// 在线音乐板块按需加载（双源搜索 + 播放条 + 歌词 + 榜单，活动栏切到才渲染）。
+const MusicApp = lazy(() => import("./apps/music/MusicApp"));
+// 音乐播放引擎（<audio> 宿主 + 迷你播放条）—— 根部常驻、不随板块切换卸载，
+// 否则切到文件管理时音乐就断了。走 lazy 是因为静态 import 会把 musicStore 等
+// 拉进首屏静态闭包（startupPayload 门禁实测超 249 字节）；组件挂在根部，首帧即加载。
+const MusicPlayerHost = lazy(() => import("./apps/music/playerHost"));
+// 远程控制板块：界面与常驻宿主都 lazy —— 远程引擎(WS/截屏循环/输入注入)不随板块卸载，
+// 被控中切去文件管理也不会断；静态 import 会把 remoteStore/link 拉进首屏静态闭包。
+const RemoteApp = lazy(() => import("./apps/remote/RemoteApp"));
+const RemoteHost = lazy(() => import("./apps/remote/RemoteHost"));
 
 /**
  * API 调试板块按需加载（2026-12-29）：Postman 式工作台，
@@ -375,6 +395,9 @@ const ArchiveExplorer = lazyModal(() => import("./components/ArchiveExplorer"));
 const PdfTools = lazyModal(() => import("./components/PdfTools"));
 const DiffViewer = lazyModal(() => import("./components/DiffViewer"));
 const OcrTool = lazyModal(() => import("./components/OcrTool"));
+const VideoCutModal = lazyModal(() => import("./components/VideoCutModal"));
+const ScreenRecordModal = lazyModal(() => import("./components/ScreenRecordModal"));
+const ScrollShotResultModal = lazyModal(() => import("./components/ScrollShotResultModal"));
 const Aria2Manager = lazyModal(() => import("./components/Aria2Manager"));
 const LibraryView = lazyModal(() => import("./components/LibraryView"));
 const Updater = lazyModal(() => import("./components/Updater"));
@@ -457,6 +480,18 @@ function AppShellInner() {
   const [pdfToolsPath, setPdfToolsPath] = useState<string | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
   const [ocrOpen, setOcrOpen] = useState(false);
+  // 无损视频剪辑（LosslessCut 式）与录屏（snow-shot 式）
+  const [videoCutOpen, setVideoCutOpen] = useState(false);
+  const [videoCutPath, setVideoCutPath] = useState<string | null>(null);
+  const [screenRecordOpen, setScreenRecordOpen] = useState(false);
+  // 滚动截屏成品（遮罩窗 emit scrollshot-done 后弹预览）
+  const [scrollShotResult, setScrollShotResult] = useState<{
+    path: string;
+    width: number;
+    height: number;
+    pages: number;
+    duration_ms: number;
+  } | null>(null);
   const [epubCleaning, setEpubCleaning] = useState(false);
   // 批量 OCR 的进度与停止：原来是一个 for 循环连弹 N 条 toast —— 看不到进度、也停不下来，
   // N 张图就是 N 条提示（契约二：长任务必须能取消或丢弃结果）。
@@ -1041,6 +1076,19 @@ function AppShellInner() {
   useEffect(() => {
     let stop = () => {};
     void listen("clipboard-history-toggle", () => setClipboardHistoryOpen(true)).then((un) => {
+      stop = un;
+    });
+    return () => stop();
+  }, []);
+  // 滚动截屏成品：遮罩窗（scrollshot 窗口）拼完长图后 emit 到主窗弹预览
+  useEffect(() => {
+    let stop = () => {};
+    void listen<{ path: string; width: number; height: number; pages: number; duration_ms: number }>(
+      "scrollshot-done",
+      (ev) => {
+        if (ev.payload?.path) setScrollShotResult(ev.payload);
+      },
+    ).then((un) => {
       stop = un;
     });
     return () => stop();
@@ -1639,6 +1687,9 @@ function AppShellInner() {
       { type: "divider" as const },
       ...(isPdf ? [{
         key: "pdf-tools", label: "PDF 工具集", icon: <FilePdfOutlined />, onClick: () => { setPdfToolsPath(record.path); setPdfToolsOpen(true); },
+      }] : []),
+      ...(isVideo ? [{
+        key: "video-cut", label: "无损剪辑（LosslessCut 式）", icon: <ScissorOutlined />, onClick: () => { setVideoCutPath(record.path); setVideoCutOpen(true); },
       }] : []),
       ...(isImage ? [{
         key: "ocr", label: "OCR 文字识别", icon: <ScanOutlined />, onClick: () => { setSelectedFile(record); setOcrOpen(true); },
@@ -2292,6 +2343,9 @@ function AppShellInner() {
     pdfTools: pdfToolsOpen,
     diff: diffOpen,
     ocr: ocrOpen,
+    videoCut: videoCutOpen,
+    screenRecord: screenRecordOpen,
+    scrollShot: !!scrollShotResult,
     aria2: aria2Open,
     updater: updaterOpen,
     trash: trashOpen,
@@ -2321,19 +2375,52 @@ function AppShellInner() {
   );
 
   // 方向键在"过滤后的列表"里移动焦点，与鼠标点选走同一套 state（预览/右键菜单跟着走）
+  // extend=true（Shift+方向键）：以上一次 anchor 为起点做区间选择（Files/资源管理器同款）。
   const moveSelection = useCallback(
-    (delta: number) => {
+    (delta: number, extend?: boolean) => {
       if (filteredFileList.length === 0) return;
       const current = filteredFileList.findIndex((f) => f.path === selectedFile?.path);
       const raw = current < 0 ? (delta > 0 ? 0 : filteredFileList.length - 1) : current + delta;
       const next = Math.min(Math.max(raw, 0), filteredFileList.length - 1);
       const record = filteredFileList[next];
       if (!record) return;
+      if (extend && selectionAnchor) {
+        const anchorIdx = filteredFileList.findIndex((f) => f.path === selectionAnchor);
+        if (anchorIdx >= 0) {
+          const [from, to] = anchorIdx < next ? [anchorIdx, next] : [next, anchorIdx];
+          setSelectedRowKeys(filteredFileList.slice(from, to + 1).map((f) => f.path));
+          setSelectedFile(record);
+          return;
+        }
+      }
       setSelectedFile(record);
       setSelectedRowKeys([record.path]);
       setSelectionAnchor(record.path);
     },
-    [filteredFileList, selectedFile?.path, setSelectedFile, setSelectedRowKeys, setSelectionAnchor],
+    [filteredFileList, selectedFile?.path, selectionAnchor, setSelectedFile, setSelectedRowKeys, setSelectionAnchor],
+  );
+
+  // Home / End：跳到列表首项 / 末项（Files 同款键盘导航）
+  const jumpSelection = useCallback(
+    (toEnd: boolean, extend?: boolean) => {
+      if (filteredFileList.length === 0) return;
+      const idx = toEnd ? filteredFileList.length - 1 : 0;
+      const record = filteredFileList[idx];
+      if (!record) return;
+      if (extend && selectionAnchor) {
+        const anchorIdx = filteredFileList.findIndex((f) => f.path === selectionAnchor);
+        if (anchorIdx >= 0) {
+          const [from, to] = anchorIdx < idx ? [anchorIdx, idx] : [idx, anchorIdx];
+          setSelectedRowKeys(filteredFileList.slice(from, to + 1).map((f) => f.path));
+          setSelectedFile(record);
+          return;
+        }
+      }
+      setSelectedFile(record);
+      setSelectedRowKeys([record.path]);
+      setSelectionAnchor(record.path);
+    },
+    [filteredFileList, selectionAnchor, setSelectedFile, setSelectedRowKeys, setSelectionAnchor],
   );
 
   const focusQuickFilter = useCallback(() => {
@@ -2362,6 +2449,24 @@ function AppShellInner() {
     { key: "/", handler: focusQuickFilter, description: "过滤当前目录", group: "导航" },
     { key: "ArrowDown", handler: () => moveSelection(1), description: "选中下一项", group: "导航" },
     { key: "ArrowUp", handler: () => moveSelection(-1), description: "选中上一项", group: "导航" },
+    // Shift+方向键区间选择（Files / 资源管理器同款）——与无 Shift 共用 description 不行
+    // （hint 要求唯一），所以单独一条只进面板不进 hint 引用：
+    { key: "ArrowDown", shift: true, handler: () => moveSelection(1, true), description: "向下扩展选中", group: "导航" },
+    { key: "ArrowUp", shift: true, handler: () => moveSelection(-1, true), description: "向上扩展选中", group: "导航" },
+    // Home / End 跳首尾；Shift 版扩选
+    { key: "Home", handler: () => jumpSelection(false), description: "跳到列表第一项", group: "导航" },
+    { key: "End", handler: () => jumpSelection(true), description: "跳到列表最后一项", group: "导航" },
+    { key: "Home", shift: true, handler: () => jumpSelection(false, true), description: "扩选到列表第一项", group: "导航" },
+    { key: "End", shift: true, handler: () => jumpSelection(true, true), description: "扩选到列表最后一项", group: "导航" },
+    // Backspace（无修饰）返回上级目录 —— Files 同款；输入框内会被 hook 拦掉
+    { key: "Backspace", handler: goUp, description: "返回上级目录", group: "导航" },
+    // Ctrl/⌘+Shift+C 复制选中项完整路径（Files 同款）
+    { key: "c", meta: true, shift: true, handler: () => {
+      if (selectedFiles.length === 0) return;
+      void copyToClipboard(selectedFiles.map((f) => f.path).join("\n"), selectedFiles.length > 1 ? `已复制 ${selectedFiles.length} 个路径` : "已复制路径");
+    }, description: "复制选中项路径", group: "编辑" },
+    // Alt+Enter 打开属性（Files 同款）
+    { key: "Enter", alt: true, handler: () => { if (selectedFile) setPropertiesOpen(true); }, description: "打开选中项属性", group: "文件" },
     // 无修饰的 ← → **只在网格视图**注册。
     //
     // 原来这两条是无条件注册的，等于把方向键从浏览器手里抢走了（hook 默认
@@ -2453,6 +2558,9 @@ function AppShellInner() {
         pdfTools: () => { setPdfToolsOpen(false); setPdfToolsPath(null); },
         diff: () => setDiffOpen(false),
         ocr: () => setOcrOpen(false),
+        videoCut: () => { setVideoCutOpen(false); setVideoCutPath(null); },
+        screenRecord: () => setScreenRecordOpen(false),
+        scrollShot: () => setScrollShotResult(null),
         aria2: () => setAria2Open(false),
         updater: () => setUpdaterOpen(false),
         trash: () => setTrashOpen(false),
@@ -2495,6 +2603,7 @@ function AppShellInner() {
     handleCompress, handleExtractToSibling, selectedArchives, message,
     // ← → 现在按视图条件注册，漏了 viewMode 就会永远停在首帧那个视图上
     viewMode, moveSelection,
+    jumpSelection, copyToClipboard, selectionAnchor,
     newFileTemplateOpen, terminalVisible, shortcutHelpOpen,
   ]);
   // 只在「文件管理」板块内生效：终端板块自己也注册了一套全局快捷键（分屏、搜索、
@@ -2769,6 +2878,45 @@ function AppShellInner() {
     </>
   );
 
+  /**
+   * 非文件板块的顶部窗口条：拖拽区 + 三键。
+   * 自绘窗口（decorations:false）下拖拽区只在文件区的 TabsBar 上，切到音乐等
+   * 板块后窗口既拖不动也没有最小化/关闭 —— 这里给非文件板块统一补一条。
+   */
+  const topChrome = activeApp !== "files" ? (
+    <div
+      data-tauri-drag-region="deep"
+      style={{
+        height: 34,
+        display: "flex",
+        alignItems: "center",
+        background: "var(--ant-color-bg-container)",
+        borderBottom: "1px solid var(--ant-color-border-secondary)",
+        userSelect: "none",
+      }}
+    >
+      <span
+        data-tauri-drag-region
+        style={{
+          flex: 1,
+          alignSelf: "stretch",
+          display: "flex",
+          alignItems: "center",
+          paddingLeft: 12,
+          fontSize: 12,
+          color: "var(--ant-color-text-tertiary)",
+        }}
+      >
+        {RAIL_APPS.find((a) => a.key === activeApp)?.label ?? (activeApp === "settings" ? "设置" : activeApp)}
+      </span>
+      {chromeReady ? (
+        <Suspense fallback={null}>
+          <WindowControls />
+        </Suspense>
+      ) : null}
+    </div>
+  ) : undefined;
+
   return (
     // 更新中心放在这一层：既有 AppShell 里的两个入口（左下角 + 顶栏），
     // 也有兜底的手动下载面板，三者都读同一份 check() 结果。
@@ -2781,6 +2929,7 @@ function AppShellInner() {
       // 顶栏取消：按钮进标签条右端，品牌图标进活动栏顶部。
       // 48px 的横条只装一个图标 + 一排按钮，不如让标签条本身就是顶栏。
       hideHeader
+      topChrome={topChrome}
       rail={
         <ActivityBar
           apps={RAIL_APPS}
@@ -2986,7 +3135,9 @@ function AppShellInner() {
                   },
                 },
                 { key: "diff", icon: <SwapOutlined />, label: "文件对比（Diff / 目录对比）", onClick: () => setDiffOpen(true) },
-                { key: "ocr", icon: <ScanOutlined />, label: "OCR 文字识别（图片/PDF）", onClick: () => setOcrOpen(true) },
+                { key: "ocr", icon: <ScanOutlined />, label: "OCR 文字识别（图片/PDF/截屏取字/去水印）", onClick: () => setOcrOpen(true) },
+                { key: "video-cut", icon: <ScissorOutlined />, label: "无损视频剪辑（LosslessCut 式）", onClick: () => { setVideoCutPath(null); setVideoCutOpen(true); } },
+                { key: "screen-record", icon: <VideoCameraOutlined />, label: "录屏（MP4）", onClick: () => setScreenRecordOpen(true) },
                 { type: "divider" },
                 { key: "ssh", icon: <CloudServerOutlined />, label: "SSH / SFTP 远程浏览", onClick: () => setSftpOpen(true) },
                 { key: "aria2", icon: <CloudDownloadOutlined />, label: "离线下载（HTTP/FTP/magnet/BT）", onClick: () => setAria2Open(true) },
@@ -3350,6 +3501,49 @@ function AppShellInner() {
           visible={terminalVisible}
           onClose={() => setTerminalVisible(false)}
         />
+        {/* 底部状态栏（Files 风格）：「共 N 项 · 已选 M 项 · 大小」+ 当前路径 */}
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            padding: "2px 12px",
+            minHeight: 24,
+            fontSize: 12,
+            color: "var(--ant-color-text-tertiary)",
+            borderTop: "1px solid var(--ant-color-border-secondary, rgba(0,0,0,0.06))",
+            background: "var(--ant-color-bg-container)",
+            flexShrink: 0,
+          }}
+        >
+          <span data-testid="status-count">
+            {statusCountLabel({
+              visibleCount: filteredFileList.length,
+              totalCount: fileList.length,
+              filtered: !!quickFilter,
+              selectedCount: selectedFiles.length,
+              selectedBytes: selectedFiles.reduce((s, f) => s + (f.size || 0), 0),
+              currentPath,
+              loading: dirLoading,
+            })}
+          </span>
+          <span
+            style={{
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+              maxWidth: "60%",
+              direction: "rtl",
+              textAlign: "left",
+            }}
+            title={currentPath}
+          >
+            {statusPathLabel({ currentPath })}
+          </span>
+        </div>
       </div>
       ) : activeApp === "terminal" ? (
         // 终端板块：整块替换主区。它自带侧栏与顶栏工具条，不共用文件管理那套
@@ -3482,6 +3676,20 @@ function AppShellInner() {
           fallback={<LoadingState tip="正在加载 API 调试…" />}
         >
           <ApiApp />
+        </Suspense>
+      ) : activeApp === "music" ? (
+        // 在线音乐板块：2026-12-31 新建。网易云/酷我 双源搜索与榜单 + 播放条 + 歌词，
+        // 请求走后端 music_online（Rust 侧 reqwest，绕开 WebView 的 CORS）。
+        <Suspense
+          fallback={<LoadingState tip="正在加载在线音乐…" />}
+        >
+          <MusicApp />
+        </Suspense>
+      ) : activeApp === "remote" ? (
+        // 远程控制板块（2026-12-31）：空闲时显示本机 ID/密码 + 连接入口；
+        // 会话中显示控制画面或被控面板。常驻引擎在 AppShell 之外的 RemoteHost。
+        <Suspense fallback={<LoadingState tip="正在加载远程控制…" />}>
+          <RemoteApp />
         </Suspense>
       ) : (
         // 兜底分支：只有"注册了应用但主区还没接"才会走到这里。
@@ -3638,6 +3846,26 @@ function AppShellInner() {
         open={ocrOpen}
         onClose={() => setOcrOpen(false)}
         initialPath={selectedFile?.path ?? null}
+      />
+
+      {/* 无损视频剪辑（LosslessCut 式） */}
+      <VideoCutModal
+        open={videoCutOpen}
+        onClose={() => { setVideoCutOpen(false); setVideoCutPath(null); }}
+        initialPath={videoCutPath}
+      />
+
+      {/* 录屏（snow-shot 式） */}
+      <ScreenRecordModal
+        open={screenRecordOpen}
+        onClose={() => setScreenRecordOpen(false)}
+      />
+
+      {/* 滚动截屏成品预览（scrollshot 遮罩窗 emit 过来） */}
+      <ScrollShotResultModal
+        open={!!scrollShotResult}
+        result={scrollShotResult}
+        onClose={() => setScrollShotResult(null)}
       />
 
       {/* 批量 OCR 的进度与停止入口 */}
@@ -3856,6 +4084,15 @@ function AppShellInner() {
       {/* 传输队列 */}
       <TransferQueue />
     </AppShell>
+    {/* 常驻音乐播放引擎 + 迷你播放条：在 AppShell 之外当兄弟节点 ——
+        切板块时 AppShell children 整棵换掉，但它不跟着卸载，歌不断 */}
+    <Suspense fallback={null}>
+      <MusicPlayerHost activeApp={activeApp} onOpenMusic={() => setActiveApp("music")} />
+    </Suspense>
+    {/* 常驻远程控制宿主：与 AppShell 平级、切板块不卸载；不在远程板块时挂会话浮条 */}
+    <Suspense fallback={null}>
+      <RemoteHost activeApp={activeApp} onOpenRemote={() => setActiveApp("remote")} />
+    </Suspense>
     </ShortcutHintsProvider>
     </UpdateCenterProvider>
   );

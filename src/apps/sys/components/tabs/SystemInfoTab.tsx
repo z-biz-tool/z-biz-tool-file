@@ -1,6 +1,6 @@
 import { Button, Card, Col, Divider, Row, Space, Statistic, Table, Tag, Typography } from "antd";
 import type { MetricsSnapshot, StaticInfo, ThermalReport, ThermalSensor } from "../../ipc_contract";
-import { formatGb, formatUptime, usageColor } from "../../lib/format";
+import { formatGb, formatUptime, osLabel, usageColor } from "../../lib/format";
 import { SEVERITY_COLOR, formatSensorLimit, formatSensorValue, severityText } from "../../lib/thermal";
 import { EmptyState, ErrorState, LoadingState } from "../../../../_shared";
 
@@ -79,7 +79,7 @@ export function SystemInfoTab({
           <Col span={12}>
             <Statistic
               title="操作系统"
-              value={`${staticInfo.osName} ${staticInfo.osVersion}`}
+              value={osLabel(staticInfo.osName, staticInfo.osVersion)}
             />
           </Col>
           <Col span={12}>

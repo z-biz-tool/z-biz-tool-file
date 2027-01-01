@@ -29,11 +29,32 @@ fn engine() -> Result<&'static OAROCR, String> {
         .map_err(|e| e.clone())
 }
 
-/// 识别一张图片，返回按阅读顺序拼好的纯文本。
+/// 单个检测框的识别结果（坐标为原图像素）。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct OcrBox {
+    pub text: String,
+    /// 0-100
+    pub confidence: f32,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// 一次识别的完整产物：拼好的文本 + 平均置信度 + 逐框结果。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct OcrOutput {
+    pub text: String,
+    /// 0-100；没有识别出任何文字时为 None
+    pub confidence: Option<f32>,
+    pub boxes: Vec<OcrBox>,
+}
+
+/// 识别一张图片，返回按阅读顺序拼好的文本 + 置信度 + 逐框坐标。
 ///
 /// 0.10.2 只有裸 `predict`（检测框乱序返回），这里自己重建阅读顺序：
 /// 框按纵坐标排序，纵坐标差在行高一半以内的归为同一行，行内按横坐标排。
-pub fn ocr_image(path: &Path) -> Result<String, String> {
+pub fn ocr_image_detailed(path: &Path) -> Result<OcrOutput, String> {
     let engine = engine()?;
     let image =
         load_image(path).map_err(|e| format!("读取图片失败（{}）: {}", path.display(), e))?;
@@ -42,10 +63,12 @@ pub fn ocr_image(path: &Path) -> Result<String, String> {
         .predict(vec![image])
         .map_err(|e| format!("OCR 推理失败: {}", e))?;
 
-    let mut lines: Vec<(f32, f32, String)> = Vec::new(); // (min_y, min_x, text)
+    // (min_y, min_x, max_x, text, confidence)
+    let mut lines: Vec<(f32, f32, f32, String, f32)> = Vec::new();
     let mut heights: Vec<f32> = Vec::new();
+    let mut boxes: Vec<OcrBox> = Vec::new();
     for region in &results[0].text_regions {
-        let Some((text, _confidence)) = region.text_with_confidence() else {
+        let Some((text, confidence)) = region.text_with_confidence() else {
             continue;
         };
         let text = text.trim();
@@ -59,11 +82,24 @@ pub fn ocr_image(path: &Path) -> Result<String, String> {
         let min_y = points.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
         let max_y = points.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
         let min_x = points.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
+        let max_x = points.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max);
         heights.push(max_y - min_y);
-        lines.push((min_y, min_x, text.to_string()));
+        lines.push((min_y, min_x, max_x, text.to_string(), confidence));
+        boxes.push(OcrBox {
+            text: text.to_string(),
+            confidence: (confidence * 100.0).clamp(0.0, 100.0),
+            x: min_x,
+            y: min_y,
+            w: max_x - min_x,
+            h: max_y - min_y,
+        });
     }
     if lines.is_empty() {
-        return Ok(String::new());
+        return Ok(OcrOutput {
+            text: String::new(),
+            confidence: None,
+            boxes,
+        });
     }
     lines.sort_by(|a, b| {
         a.0.partial_cmp(&b.0)
@@ -79,7 +115,11 @@ pub fn ocr_image(path: &Path) -> Result<String, String> {
     let mut out: Vec<String> = Vec::new();
     let mut current = String::new();
     let mut current_y = f32::NEG_INFINITY;
-    for (min_y, _min_x, text) in lines {
+    let mut conf_sum = 0.0f32;
+    let mut conf_n = 0usize;
+    for (min_y, _min_x, _max_x, text, confidence) in lines {
+        conf_sum += confidence;
+        conf_n += 1;
         if !current.is_empty() && min_y - current_y > tolerance {
             out.push(std::mem::take(&mut current));
         } else if !current.is_empty() {
@@ -91,7 +131,21 @@ pub fn ocr_image(path: &Path) -> Result<String, String> {
     if !current.is_empty() {
         out.push(current);
     }
-    Ok(out.join("\n"))
+    let avg = if conf_n > 0 {
+        Some((conf_sum / conf_n as f32 * 100.0).clamp(0.0, 100.0))
+    } else {
+        None
+    };
+    Ok(OcrOutput {
+        text: out.join("\n"),
+        confidence: avg,
+        boxes,
+    })
+}
+
+/// 识别一张图片，返回按阅读顺序拼好的纯文本。
+pub fn ocr_image(path: &Path) -> Result<String, String> {
+    ocr_image_detailed(path).map(|o| o.text)
 }
 
 /// 判断从 PDF 文字层抽出的文本是否算「无文字层」（扫描件）。
@@ -103,6 +157,27 @@ pub fn text_layer_looks_empty(text: &str) -> bool {
         .filter(|c| !c.is_whitespace() && c.is_alphanumeric())
         .count();
     printable < 20
+}
+
+/// 本地模型缓存目录（`$OAR_HOME` 或 `~/.oar`，与 oar-ocr 的解析口径一致）。
+pub fn model_cache_dir() -> std::path::PathBuf {
+    if let Some(dir) = std::env::var_os("OAR_HOME") {
+        if !dir.is_empty() {
+            return std::path::PathBuf::from(dir);
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        return std::path::PathBuf::from(home).join(".oar");
+    }
+    std::path::PathBuf::from(".oar")
+}
+
+/// 模型缓存是否已就绪（不联网、不建引擎）。
+pub fn model_cache_ready() -> bool {
+    let dir = model_cache_dir();
+    ["pp-ocrv6_small_det.onnx", "pp-ocrv6_small_rec.onnx", "ppocrv6_dict.txt"]
+        .iter()
+        .all(|f| dir.join(f).is_file())
 }
 
 #[cfg(test)]

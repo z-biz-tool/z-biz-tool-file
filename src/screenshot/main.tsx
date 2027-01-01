@@ -69,6 +69,11 @@ function isDemo(): boolean {
   return new URLSearchParams(window.location.search).has("demo");
 }
 
+/** 滚动截屏模式（?mode=scroll）：遮罩窗只负责框选，确认后交 Rust 滚轮翻页拼接。 */
+function isScrollMode(): boolean {
+  return new URLSearchParams(window.location.search).get("mode") === "scroll";
+}
+
 function toastMsg(text: string, stay = false): void {
   toast.textContent = text;
   toast.style.display = "block";
@@ -80,7 +85,7 @@ function toastMsg(text: string, stay = false): void {
 }
 
 function finish(): void {
-  void invoke("screenshot_finish");
+  void invoke(isScrollMode() ? "scrollshot_finish" : "screenshot_finish");
 }
 
 // ───────────────────────── 拖选 ─────────────────────────
@@ -225,8 +230,53 @@ window.addEventListener("mouseup", () => {
     hint.style.display = "block";
     return;
   }
+  if (isScrollMode()) {
+    void runScrollShot();
+    return;
+  }
   enterAnnotate();
 });
+
+// ───────────────────────── 滚动截屏（?mode=scroll） ─────────────────────────
+
+let scrollBusy = false;
+
+async function runScrollShot(): Promise<void> {
+  if (scrollBusy || !rect) return;
+  scrollBusy = true;
+  const selection = rect;
+  busy = true;
+  toastMsg("滚动截屏中…请在目标窗口保持内容区域可见", true);
+  try {
+    const pw = Math.round(selection.x * scale);
+    const py = Math.round(selection.y * scale);
+    const pwW = Math.round(selection.w * scale);
+    const pwH = Math.round(selection.h * scale);
+    const result = await invoke<{
+      path: string;
+      width: number;
+      height: number;
+      pages: number;
+      duration_ms: number;
+    }>("scrollshot_run", { x: pw, y: py, w: pwW, h: pwH });
+    toastMsg(
+      `滚动截屏完成：${result.pages} 屏拼接 · ${result.width}×${result.height}（${result.duration_ms}ms）`,
+      true,
+    );
+    // 把成品路径交给主窗弹出预览（主窗可能还藏着，由 Rust 收尾时亮回）
+    try {
+      const { emit } = await import("@tauri-apps/api/event");
+      await emit("scrollshot-done", result);
+    } catch {
+      // emit 失败不影响成品文件本身
+    }
+    setTimeout(() => finish(), 1200);
+  } catch (err) {
+    toastMsg("滚动截屏失败: " + String(err), true);
+    scrollBusy = false;
+    busy = false;
+  }
+}
 
 // ───────────────────────── 标注模式 ─────────────────────────
 
@@ -556,6 +606,8 @@ window.addEventListener("keydown", (e) => {
   if (!isAnnotating()) return;
   if (e.key === "Enter") {
     void doCopy();
+  } else if (e.key.toLowerCase() === "o" && !e.ctrlKey && !e.metaKey) {
+    void doOcr();
   } else if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey) {
     void doPin();
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
@@ -702,7 +754,45 @@ async function doPin(): Promise<void> {
 $("copy").addEventListener("click", () => void doCopy());
 $("save").addEventListener("click", () => void doSave());
 $("upload").addEventListener("click", () => void doUpload());
+$("ocr").addEventListener("click", () => void doOcr());
 $("pin").addEventListener("click", () => void doPin());
+
+/** 选区取字（Umi-OCR「截图取字」）：识别成品图 → 文本进剪贴板。 */
+async function doOcr(): Promise<void> {
+  if (busy || !isAnnotating()) return;
+  busy = true;
+  toastMsg("正在识别文字…", true);
+  try {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      anno.toBlob(
+        (blob) => {
+          if (!blob) return reject(new Error("合成成品图失败"));
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("读取 blob 失败"));
+          reader.readAsDataURL(blob);
+        },
+        "image/png",
+      );
+    });
+    const res = await invoke<{ text: string; confidence: number; duration_ms: number }>(
+      "screenshot_ocr",
+      { dataUrl, language: "auto" },
+    );
+    const text = (res.text || "").trim();
+    if (!text) {
+      toastMsg("没有识别到文字");
+      busy = false;
+      return;
+    }
+    await navigator.clipboard.writeText(text);
+    toastMsg(`已识别 ${text.length} 字并复制到剪贴板（${res.duration_ms}ms）`);
+    setTimeout(finish, 900);
+  } catch (err) {
+    toastMsg("取字失败: " + String(err));
+    busy = false;
+  }
+}
 
 // ───────────────────────── 启动 ─────────────────────────
 
@@ -752,7 +842,10 @@ async function boot(): Promise<void> {
     return;
   }
   try {
-    info = await invoke<ShotInfo>("screenshot_info");
+    info = await invoke<ShotInfo>(isScrollMode() ? "scrollshot_info" : "screenshot_info");
+    if (isScrollMode()) {
+      hint.textContent = "拖选要滚动截取的区域 · 松开即开始自动滚动 · Esc / 右键 取消";
+    }
     shot.src = info.dataUrl;
     await new Promise<void>((resolve) => {
       if (shot.complete) return resolve();

@@ -1,0 +1,17 @@
+{
+  "name": "zbt-remote-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "z-biz-tool-file「远程控制」板块的中继/集合点服务（ID+密码配对 + 双向原样转发）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "license": "MIT"
+}

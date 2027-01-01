@@ -25,6 +25,7 @@ import { Input, Tooltip } from "antd";
 import { HomeOutlined, ArrowLeftOutlined, ArrowUpOutlined } from "@ant-design/icons";
 import type { FC } from "react";
 import { useShortcutHint } from "./ShortcutHints";
+import { buildBreadcrumbs } from "../utils/breadcrumbs";
 
 interface OmnibarProps {
   currentPath: string;
@@ -127,9 +128,11 @@ const Omnibar: FC<OmnibarProps> = ({
     );
   }
 
-  // 面包屑：["/", "/Users", "/Users/zifang", ...]
-  const parts = currentPath.split("/").filter(Boolean);
-  const breadcrumbs = ["/", ...parts.map((_, i) => `/${parts.slice(0, i + 1).join("/")}`)];
+  // 面包屑：Unix "/Users/zifang" 或 Windows "C:\Users\zifang" —— 拆段逻辑收在
+  // utils/breadcrumbs.ts（纯函数可测）。之前只按 "/" 拆，Windows 路径整条成了一段。
+  const { sep, rootDrive, crumbs } = buildBreadcrumbs(currentPath);
+  // 盘符根段（Windows）单独放在最前面的路径文字里渲染
+  const rootPrefix = rootDrive ? `${rootDrive}${sep}` : "";
 
   return (
     <div style={barStyle}>
@@ -220,13 +223,32 @@ const Omnibar: FC<OmnibarProps> = ({
           </button>
         </Tooltip>
 
-        {breadcrumbs.slice(1).map((path, i) => {
-          const isLast = i === breadcrumbs.length - 2;
-          const name = parts[i];
+        {rootDrive && (
+          <button
+            aria-label={`磁盘 ${rootDrive}`}
+            onClick={() => onNavigate(rootPrefix)}
+            style={{
+              ...iconBtnStyle,
+              padding: "4px 6px",
+              color: "var(--ant-color-text)",
+              whiteSpace: "nowrap",
+              fontWeight: 600,
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "var(--ant-color-fill-tertiary)")}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            {rootPrefix}
+          </button>
+        )}
+
+        {crumbs.map((crumb, i) => {
+          const isLast = i === crumbs.length - 1;
+          const path = crumb.path;
+          const name = crumb.name;
           return (
             <div key={path} style={{ display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}>
               <span aria-hidden style={{ color: "var(--ant-color-text-quaternary)", fontSize: 11 }}>
-                /
+                {sep}
               </span>
               {isLast ? (
                 // 当前目录只加粗、不做点击热区：点自己等于刷新，容易误触

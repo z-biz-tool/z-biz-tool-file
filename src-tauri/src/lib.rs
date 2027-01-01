@@ -38,7 +38,18 @@ mod indexer;
 mod library;
 mod llm_config;
 mod ocr;
+// 外部 ffmpeg/ffprobe 的统一定位（录屏 / 无损剪辑 / PDF OCR 共用）
+mod ffmpeg_util;
+// 录屏（抓帧 → ffmpeg 编码 MP4）
+mod screen_record;
+// 滚动截屏（滚轮翻页 + 重叠带拼接长图）
+mod scrollshot;
+// 无损视频剪辑（LosslessCut 式 -c copy 片段切割）
+mod video_cut;
 mod api_http;
+mod music_online;
+// 远程控制板块的后端原语：显示器枚举/截屏帧编码、输入注入、剪贴板（见 remote.rs 头注）
+mod remote;
 mod office;
 mod operation;
 mod path_guard;
@@ -222,12 +233,19 @@ pub fn run() {
                         "ctrl+shift+x".parse().ok();
                     let want_v: Option<tauri_plugin_global_shortcut::Shortcut> =
                         "ctrl+shift+v".parse().ok();
+                    // 滚动截屏（Ctrl+Shift+S）：对标 snow-shot 的长截图
+                    let want_s: Option<tauri_plugin_global_shortcut::Shortcut> =
+                        "ctrl+shift+s".parse().ok();
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
                     if want_x.as_ref() == Some(shortcut) {
                         if let Err(e) = screenshot_app::capture_and_show(app) {
                             eprintln!("[screenshot] 启动失败: {}", e);
+                        }
+                    } else if want_s.as_ref() == Some(shortcut) {
+                        if let Err(e) = scrollshot::capture_and_show(app) {
+                            eprintln!("[scrollshot] 启动失败: {}", e);
                         }
                     } else if want_v.as_ref() == Some(shortcut) {
                         // 剪贴板历史：聚焦主窗并通知前端开面板
@@ -377,6 +395,16 @@ pub fn run() {
             screenshot_app::screenshot_commit,
             api_http::api_request_send,
             api_http::api_response_save,
+            music_online::music_online_search,
+            music_online::music_online_url,
+            music_online::music_online_lyric,
+            music_online::music_online_boards,
+            music_online::music_online_board_songs,
+            remote::remote_display_list,
+            remote::remote_capture_frame,
+            remote::remote_input,
+            remote::remote_clipboard_get,
+            remote::remote_clipboard_set,
             screenshot_app::screenshot_pin,
             screenshot_app::screenshot_pin_take,
             screenshot_app::screenshot_upload,
@@ -389,6 +417,25 @@ pub fn run() {
             ocr::ocr_image,
             ocr::ocr_pdf,
             ocr::check_tesseract,
+            ocr::ocr_engine_status,
+            ocr::ocr_undress_watermark,
+            ocr::ocr_screenshot,
+            ocr::screenshot_ocr,
+            // 录屏（snow-shot 式）+ 滚动截屏
+            screen_record::record_start,
+            screen_record::record_stop,
+            screen_record::record_status,
+            scrollshot::scrollshot_start,
+            scrollshot::scrollshot_info,
+            scrollshot::scrollshot_finish,
+            scrollshot::scrollshot_run,
+            scrollshot::scrollshot_cancel,
+            // 无损视频剪辑（LosslessCut 式）
+            video_cut::video_cut_meta,
+            video_cut::video_cut_keyframes,
+            video_cut::video_cut_run,
+            video_cut::video_cut_cancel,
+            video_cut::video_cut_available,
             aria2::aria2_ping,
             aria2::aria2_add_uri,
             aria2::aria2_get_tasks,
@@ -904,6 +951,10 @@ pub fn run() {
                 app.global_shortcut()
                     .register("ctrl+shift+x")
                     .map_err(|e| format!("注册全局截图快捷键失败: {}", e))?;
+                // Ctrl+Shift+S 被其他程序占用不阻断启动（只告警）：滚动截屏还有按钮入口
+                if let Err(e) = app.global_shortcut().register("ctrl+shift+s") {
+                    eprintln!("[scrollshot] 注册 Ctrl+Shift+S 失败（不影响其他功能）: {}", e);
+                }
                 app.global_shortcut()
                     .register("ctrl+shift+v")
                     .map_err(|e| format!("注册剪贴板历史快捷键失败: {}", e))?;

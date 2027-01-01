@@ -46,6 +46,8 @@
 | 图片编辑 | **PS 风格编辑器**（亮度/对比度/饱和度/曝光/色调/锐化 等 18+ 调整项，11 种滤镜，几何变换，标注/文字/箭头，EXIF 查看） |
 | 视频 | 视频播放器，支持 MP4/MOV/AVI/MKV |
 | 音频 | 音频播放器（播放列表/歌词/迷你模式） |
+| 在线音乐 | **在线音乐板块**（活动栏「在线音乐」：网易云/酷我 双源搜索、排行榜、播放直链、歌词、收藏与播放队列，对标 lx-music-desktop；播放引擎常驻，切到其它板块歌不断并在右下角挂迷你播放条） |
+| 远程控制 | **远程控制板块**（活动栏「远程控制」，对标 RustDesk：本机 9 位数字 ID + 8 位连接密码，打开「允许被控」即注册到自建中继 `wss://relay.zopc.top`；对端输入 ID+密码即可看到画面并用鼠标/键盘/滚轮操作。屏幕采集走 `screenshots` + `cap-img` JPEG 编码，Windows 输入注入走 `SendInput`（物理键位 → 虚拟键码，Ctrl+C 等组合键可用；剪贴板粘贴走 Unicode 注入），macOS/Linux 走 enigo。支持多显示器切换、流畅/均衡/清晰三档画质、取远端剪贴板/粘贴到远端、被控端一键锁定输入。会话与被控引擎常驻：切到其它板块不断连，右下角挂状态浮条并可一键断开） |
 | PDF | PDF 阅读器 |
 | Markdown | Markdown 实时预览 |
 | epub | 电子书阅读器（书签/笔记/进度/夜间模式） |
@@ -191,6 +193,25 @@ npm run tauri build
 - [ ] 视频转码/压缩
 - [ ] 图片 AI 标注
 - [ ] 高级过滤（按日期/大小/类型组合）
+
+---
+
+## 借鉴源 / 抄袭源
+
+做新板块前先翻这些「老师傅」的作业；后续迭代继续照着抄思路（只借鉴交互流程与公开 HTTP 协议，不整段拷源码——许可证以各自原文为准，若要拷代码需保留其版权声明）。
+
+| 项目 | ★ | 协议 | 抄了什么 | 落地位置 |
+|------|---|------|----------|----------|
+| [lyswhut/lx-music-desktop](https://github.com/lyswhut/lx-music-desktop) | 57k | Apache-2.0 | **在线音乐板块**：多音源架构（搜索 / 播放直链 / 歌词 / 榜单四件套）、酷我歌词的 zlib+base64+XOR 私有解码、网易云公开 API 路径、播放队列与双语歌词面板的交互 | [src/apps/music/](src/apps/music/) + [src-tauri/src/music_online.rs](src-tauri/src/music_online.rs) |
+| [mpv-player/mpv](https://github.com/mpv-player/mpv) | 38.9k | GPL-2.0+ | 视频全格式播放的兜底引擎：浏览器不认的格式（MKV/AVI/FLV/RMVB…）外挂 mpv 播放，记住进度、播完不关窗 | [src-tauri/src/commands.rs](src-tauri/src/commands.rs) `spawn_mpv` / `open_video_mpv` |
+| [aria2/aria2](https://github.com/aria2/aria2) | 43.9k | GPL-2.0 | 离线下载：RPC 管理 + BT 引擎面（磁力/种子/DHT/做种），顶替 uTorrent；`aria2.addTorrent` 的参数是纯 base64 字符串而非数组（踩过的坑） | [src-tauri/src/aria2.rs](src-tauri/src/aria2.rs) |
+| [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk) | 84k | AGPL-3.0 | **远程控制板块**：双角色单应用（同一界面既被控又控制）、纯数字设备 ID + 连接密码的「免账号直连」模型、自建中继（rendezvous + relay）思路（本项目写了自己的中继 [services/remote-relay/](services/remote-relay/)，部署在阿里云 `relay.zopc.top`：ID+密码配对后原样转发帧与输入事件）、比例坐标/物理键位（KeyboardEvent.code）传输入、三档画质档位、剪贴板双向同步 | [src/apps/remote/](src/apps/remote/) + [src-tauri/src/remote.rs](src-tauri/src/remote.rs) + [services/remote-relay/](services/remote-relay/) |
+| [hiroi-sora/Umi-OCR](https://github.com/hiroi-sora/Umi-OCR) | 50k | MIT | **离线 OCR 四件套**：单图识别（带文本框叠加）/ 批量 / PDF 逐页（文字层优先、扫描件逐页 OCR）/ 截屏取字 / 去水印（按框剔除水印文字）；引擎用内嵌 PP-OCRv6（oar-ocr，模型缓存 ~/.oar），不再依赖系统 tesseract（旧 tesseract 路径保留为显式外语降级） | [src-tauri/src/ocr.rs](src-tauri/src/ocr.rs) + [src-tauri/src/kb_app/ocr.rs](src-tauri/src/kb_app/ocr.rs) + [src/components/OcrTool.tsx](src/components/OcrTool.tsx) |
+| [files-community/Files](https://github.com/files-community/Files) | 48k | MIT | **文件管理交互补齐**：底部状态栏（共 N 项 · 已选 M 项 · 大小）+ 当前路径、Shift+方向键/Home/End 区间与首尾选择、Backspace 返回上级、Ctrl+Shift+C 复制选中路径、Alt+Enter 打开属性、Windows 盘符面包屑（C:\ 逐级可点） | [src/App.tsx](src/App.tsx) + [src/utils/statusBar.ts](src/utils/statusBar.ts) + [src/utils/breadcrumbs.ts](src/utils/breadcrumbs.ts) + [src/_shared/Omnibar.tsx](src/_shared/Omnibar.tsx) |
+| [mg-chao/snow-shot](https://github.com/mg-chao/snow-shot) | 10k | MIT | **截图能力升级**：滚动截屏（Ctrl+Shift+S 框选 → 自动滚轮翻页 → 相邻帧重叠带拼接长图）与录屏（抓主屏帧 → ffmpeg 编码 MP4）、截图工具条「取字」（选区识别文字进剪贴板） | [src-tauri/src/scrollshot.rs](src-tauri/src/scrollshot.rs) + [src-tauri/src/screen_record.rs](src-tauri/src/screen_record.rs) + [src-tauri/src/screenshot_app.rs](src-tauri/src/screenshot_app.rs) + [src/components/ScreenRecordModal.tsx](src/components/ScreenRecordModal.tsx) + [src/components/ScrollShotResultModal.tsx](src/components/ScrollShotResultModal.tsx) |
+| [mifi/lossless-cut](https://github.com/mifi/lossless-cut) | 35k+ | GPL-2.0 | **无损视频剪辑**：时间轴选段 → ffmpeg `-c copy` 按关键帧下刀（关键帧列表来自 ffprobe、刀口自动吸附）、多段（去中间段 = 头尾两段）、可选合并输出（concat demuxer，同编码仍无损、否则退重编码并如实标记）、不重编码大文件秒出 | [src-tauri/src/video_cut.rs](src-tauri/src/video_cut.rs) + [src-tauri/src/ffmpeg_util.rs](src-tauri/src/ffmpeg_util.rs) + [src/components/VideoCutModal.tsx](src/components/VideoCutModal.tsx) |
+
+> 待抄清单见上一轮 GitHub 盘点（ShareX、Flow.Launcher、qBittorrent、Lively Wallpaper、ImageGlass、pot-app 等），抄新板块时把条目补进上表。
 
 ---
 

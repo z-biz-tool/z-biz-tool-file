@@ -29,6 +29,9 @@ tauri = { version = "2", features = ["protocol-asset"] }
 # 版本与实现统一收口到 z-biz-tool-capability/crates/cap-doc，
 # 本仓只保留命令层（守卫 + 线程调度），见 src/doc_cmd.rs。
 cap-doc = { path = "../../z-biz-tool-capability/crates/cap-doc", version = "0.1.0" }
+# 无损视频剪辑（video_cut.rs）：容器头解析（MP4/WebM 时长/宽高/编码）的零依赖兜底。
+# ffprobe 在场时优先走 ffprobe（更准，还有关键帧列表）；缺席时 cap-video 直读容器头。
+cap-video = { path = "../../z-biz-tool-capability/crates/cap-video", version = "0.1.0" }
 # 统一 AI 接入层（2026-10-26）：原本本仓自带一套 llm_endpoint/chat_request_body/
 # parse_response/call_llm，与 aigen/pet/db/note/kb 里的同类代码是同一件事的第六次重写。
 # 现在协议与传输全在 cap-llm，本仓只留提示词与结果结构。见 src/ai.rs 头部。
@@ -211,6 +214,12 @@ base64 = "0.22"
 # aigen 的 pptx.rs 按 zip 2 写就，别名可以让两边共存、互不改写。
 zip_aigen = { package = "zip", version = "2", default-features = false, features = ["deflate"] }
 
+# 远程控制板块（remote.rs）的输入注入：Windows 走 windows-sys SendInput（上面的 target 段已开
+# Win32_UI_Input_KeyboardAndMouse），macOS/Linux 走 enigo 0.3（与旧 remote 仓同一版本，API 用法照搬）。
+# 只在非 Windows 目标编译 —— Windows 不引入 enigo，避免多拉一棵依赖树。
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+enigo = "0.3"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # x86_64-apple-darwin 在 arm64 runner 上交叉编译时找不到系统 OpenSSL，
 # vendored 让 openssl-sys 自己编一份
@@ -222,6 +231,7 @@ ssh2 = { version = "0.9", features = ["vendored-openssl"] }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_System_Registry",
   "Win32_System_DataExchange",

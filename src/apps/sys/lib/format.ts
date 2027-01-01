@@ -44,3 +44,18 @@ export function usageColor(value: number, threshold: number): string {
   if (level === null) return "#8c8c8c";
   return USAGE_LEVEL_COLOR[level];
 }
+
+/**
+ * 操作系统名与版本合并成一句给顶栏/系统信息页用。
+ * Windows 上 sysinfo 的 name 是 "Windows"、long_os_version 是 "Windows 10 Home"，
+ * 直接拼接会得到 "Windows Windows 10 Home" —— 版本串已经以系统名开头时只留版本串。
+ * 两个值都拿不到（"unknown" / 空）时如实返回 unknown，不猜一个。
+ */
+export function osLabel(name: string, version: string): string {
+  const n = (name || "").trim();
+  const v = (version || "").trim();
+  if (!v || v.toLowerCase() === "unknown") return n || "unknown";
+  if (!n || n.toLowerCase() === "unknown") return v;
+  if (v.toLowerCase().startsWith(n.toLowerCase())) return v;
+  return `${n} ${v}`;
+}

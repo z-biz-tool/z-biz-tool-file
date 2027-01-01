@@ -192,7 +192,17 @@ function scanTsxs(dir = "src"): { total: number; bad: string[] } {
 // 215 → 214：2026-12-28 左下角账户卡片整个收进设置页，头像弹出卡里那个
 // 223 → 230：PDF 阅读器重写（src/components/pdf/PdfReader.tsx），工具栏 12 个
 // 图标按钮全带 aria-label；旧 PdfViewer 的 5 个图标按钮随之退役。
-const TOTAL_ICON_ONLY = 230;
+// 230 → 242：2026-12-31 新增在线音乐板块（src/apps/music/MusicApp）—— 播放条
+// 7 个（歌词/收藏/模式/上一首/播放/下一首/静音）、歌曲行 3 个（播放/入队/收藏）
+// + 队列移除 1 个、榜单刷新 1 个，全部带 aria-label。
+// 242 → 245：常驻音乐宿主 playerHost 的迷你播放条 3 个原生图标按钮
+// （回到音乐板块 / 播放暂停 / 下一首），都带 aria-label。
+// 245 → 253：2026-12-31 新增远程控制板块（src/apps/remote）—— RemoteApp 5 个（复制
+// 设备 ID / 显隐密码 / 复制密码 / 刷新密码 / 弹窗换密码）、ControlSurface 1 个（暂停画面）、
+// RemoteHost 2 个（全局浮条的锁定输入 / 断开会话），全部带 aria-label。
+// 253 → 255：2027-01-01 无损剪辑面板（VideoCutModal）播放/暂停圆按钮 + 删除片段按钮，
+// 共 2 个、全部带 aria-label；同批的录屏 / 滚动截屏结果 / OCR 面板没有新增纯图标按钮。
+const TOTAL_ICON_ONLY = 255;
 
 describe("图标按钮的可及名称", () => {
   it("确实扫到了全站绝大多数 tsx 与足够多的图标按钮", () => {
