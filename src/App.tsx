@@ -31,6 +31,7 @@ import {
   CloudDownloadOutlined,
   BgColorsOutlined,
   ColumnWidthOutlined,
+  BorderOuterOutlined,
   BookOutlined,
   ReadOutlined,
   FormOutlined,
@@ -428,6 +429,7 @@ const ScreenRecordModal = lazyModal(() => import("./components/ScreenRecordModal
 const ScrollShotResultModal = lazyModal(() => import("./components/ScrollShotResultModal"));
 const Aria2Manager = lazyModal(() => import("./components/Aria2Manager"));
 const RssModal = lazyModal(() => import("./components/RssModal"));
+const RepeatShotModal = lazyModal(() => import("./components/RepeatShotModal"));
 const LibraryView = lazyModal(() => import("./components/LibraryView"));
 const Updater = lazyModal(() => import("./components/Updater"));
 
@@ -546,6 +548,7 @@ function AppShellInner() {
   const ocrStopRef = useRef(false);
   const [aria2Open, setAria2Open] = useState(false);
   const [rssOpen, setRssOpen] = useState(false);
+  const [repeatShotOpen, setRepeatShotOpen] = useState(false);
     const [updaterOpen, setUpdaterOpen] = useState(false);
   const [newFileTemplateOpen, setNewFileTemplateOpen] = useState(false);
   // 设置走整页视图：settingsTab 只决定初始落在哪个节点，开关心交给 activeApp
@@ -2539,6 +2542,7 @@ function AppShellInner() {
     scrollShot: !!scrollShotResult,
     aria2: aria2Open,
     rss: rssOpen,
+    repeatShot: repeatShotOpen,
     updater: updaterOpen,
     trash: trashOpen,
     sftp: sftpOpen,
@@ -2800,6 +2804,7 @@ function AppShellInner() {
         scrollShot: () => setScrollShotResult(null),
         aria2: () => setAria2Open(false),
         rss: () => setRssOpen(false),
+        repeatShot: () => setRepeatShotOpen(false),
         updater: () => setUpdaterOpen(false),
         trash: () => setTrashOpen(false),
         sftp: () => setSftpOpen(false),
@@ -3505,6 +3510,7 @@ function AppShellInner() {
                 { key: "screen-record", icon: <VideoCameraOutlined />, label: "录屏（MP4 / GIF）", onClick: () => setScreenRecordOpen(true) },
                 { key: "picker", icon: <BgColorsOutlined />, label: "取色器（屏幕吸色 → HEX 剪贴板）", onClick: () => { void invoke("picker_start").catch((e) => message.error(`取色器启动失败：${errorText(e)}`)); } },
                 { key: "ruler", icon: <ColumnWidthOutlined />, label: "屏幕标尺（量像素距离）", onClick: () => { void invoke("ruler_start").catch((e) => message.error(`标尺启动失败：${errorText(e)}`)); } },
+                { key: "repeat-shot", icon: <BorderOuterOutlined />, label: "区域重复截图（定时区域留档）", onClick: () => setRepeatShotOpen(true) },
                 { key: "launcher", icon: <ThunderboltOutlined />, label: "启动器（Alt+Space）", onClick: () => setLauncherOpen(true) },
                 { type: "divider" },
                 { key: "ssh", icon: <CloudServerOutlined />, label: "SSH / SFTP 远程浏览", onClick: () => setSftpOpen(true) },
@@ -4287,6 +4293,9 @@ function AppShellInner() {
       {/* RSS 订阅（自动下载 · qBittorrent 式） */}
       <RssModal open={rssOpen} onClose={() => setRssOpen(false)} />
 
+      {/* 区域重复截图任务（ShareX 式） */}
+      <RepeatShotModal open={repeatShotOpen} onClose={() => setRepeatShotOpen(false)} />
+
       {/* 图书馆 & 媒体库（作为 tab 内嵌显示，不需要独立 modal）*/}
 
       {/* 应用更新 */}
@@ -4462,6 +4471,7 @@ function AppShellInner() {
             { id: "screen-record", label: "录屏", keywords: "screen record luping", action: () => setScreenRecordOpen(true) },
             { id: "picker", label: "取色器（屏幕吸色）", keywords: "picker color quse", action: () => { void invoke("picker_start").catch((e) => message.error(`取色器启动失败：${errorText(e)}`)); } },
             { id: "ruler", label: "屏幕标尺（量像素）", keywords: "ruler measure chizi biaochi", action: () => { void invoke("ruler_start").catch((e) => message.error(`标尺启动失败：${errorText(e)}`)); } },
+            { id: "repeat-shot", label: "区域重复截图", keywords: "repeat shot quyu", action: () => setRepeatShotOpen(true) },
             { id: "clipboard-history", label: "剪贴板历史", keywords: "clipboard jiantieban", action: () => setClipboardHistoryOpen(true) },
             { id: "duplicate", label: "重复文件查找", keywords: "duplicate chongfu", action: () => setDuplicateFinderOpen(true) },
             { id: "storage", label: "存储分析", keywords: "storage cunchu", action: () => setStorageOpen(true) },

@@ -14,6 +14,7 @@
 | 18-3 | quick access 固定夹 | Files | 已有（侧栏书签 Bookmarks.tsx 即固定夹） |
 | 18-4 | 独立取色器（全屏吸色 → HEX 剪贴板 + RGB 读数 + 8x 放大镜） | ShareX Color Picker | 已落地 |
 | 18-5 | 屏幕标尺（全屏横/竖刻度 + 拖拽量两点距离） | ShareX Screen Ruler | 已落地 |
+| 18-6 | 区域重复截图任务（框选区域 → 定时抓取存 PNG + 张数上限 + 可中断） | ShareX 区域重复截图 | 已落地 |
 
 ---
 
@@ -90,7 +91,8 @@
 | `TOTAL_ICON_ONLY` 268 → 272（RssModal 订阅行刷新/删除 + 条目行下载/打开链接 4 枚，均带 aria-label） | 已改 |
 | Rust `cargo test --lib -- rss::` | **9 passed / 0 failed**（debug 编译 7m20s） |
 | Rust `cargo test --lib -- picker::` | **2 passed / 0 failed**（validate_mode 大小写敏感 5 断言 + 会话往返；1m24s） |
-| 全量 vitest | **100 文件 / 1164 例全绿**（上轮 99/1155 → +1 文件 9 例：listGrouping 8 例） |
+| Rust `cargo test --lib -- repeat_shot::` | **5 passed / 0 failed**（clamp_crop / clamp_interval / expand_home / 文件名形状 / validate_region；5m28s） |
+| 全量 vitest | **100 文件 / 1165 例全绿**（18-1..5 时 1164 → repeat-shot 登记后 +1） |
 | tsc --noEmit | 0 error（含 picker/ruler 改动后复跑通过） |
 | vite build | ✓ built in 21.75s；第二轮 picker/ruler 构建 22.47s；startupPayload 门禁（用新 dist 复跑）5 passed |
 | release 构建 | 第一轮 `tauri build --no-bundle` 4m24s（RSS+分组）；第二轮 5m19s（+picker/ruler），exe 92,940,288B（21:01） |
@@ -146,6 +148,38 @@
 | 标尺拖拽（200,200 → 520,360） | ✅ 测量线/读数绘制，不报错 |
 | Esc | ✅ 遮罩页关闭，只剩主窗 |
 | 踩坑/环境 | 测试机 3840×2160 @ scale 2；CDP 的 `navigator.clipboard.readText()` 在无焦点文档上会被 WebView2 拒（`Document is not focused`），剪贴板以 PowerShell `Get-Clipboard` 为准 |
+
+---
+
+## 2c. 18-6 区域重复截图任务（ShareX 式）
+
+### 后端 `src-tauri/src/repeat_shot.rs`
+
+- 状态：`RegionInfo { x, y, w, h, logicalW, logicalH }`、`RepeatStatus { running, shots, lastPath, lastError, region, destDir, intervalSecs, maxShots }`；全局 `JOB: Mutex<Option<JobState>>`（含 `cancel: Arc<AtomicBool>`）
+- 命令（7 个）：`repeat_shot_pick_region`（藏主窗 250ms → 抓主屏 → 全屏遮罩 `screenshot.html?mode=region`，label `repeat-sel`，失败亮回主窗）、`repeat_shot_pick_info`、`repeat_shot_pick_cancel`、`repeat_shot_region_commit`（区域被 `clamp_crop` 夹进抓屏图边界 → 存区域 → 关遮罩亮主窗 → emit `repeat-shot-region`）、`repeat_shot_start`（校验区域、建目录（留空 → `图片/zbt-repeat-shots`；`~` 展开）、间隔夹到 [1, 86400]s、起后台线程）、`repeat_shot_stop`（置取消位）、`repeat_shot_status`
+- 后台线程 `run_job`：每轮 `capture_once`（主屏抓帧 → `image::imageops::crop_imm` 裁区域 → 存 `repeat-<yyyyMMdd-HHmmss>-<序号>.png`）→ emit `repeat-shot-progress`；间隔等待按 200ms 粒度看取消位；达到 `max_shots`（0=不限）或取消即退，emit `repeat-shot-done`
+- capabilities：`default.json` 窗口表增 `repeat-sel`
+- lib.rs：`mod repeat_shot;` + 7 命令注册
+
+### 前端 `src/components/RepeatShotModal.tsx` + `src/screenshot/main.tsx`
+
+- 弹窗：框选/重新框选区域（显示逻辑+物理尺寸与坐标）、间隔秒、张数上限、保存目录（可留空，带「选择…」目录对话框）、开始/停止/刷新状态、状态与已截图数统计、最新一张路径 + 「在资源管理器中显示」（`reveal_in_finder`）
+- 监听 `repeat-shot-region` / `repeat-shot-progress` / `repeat-shot-done` 三个事件；重开面板先从 `repeat_shot_status` 对齐
+- 遮罩 `?mode=region`：`boot()` 调 `repeat_shot_pick_info` 取底图，提示「拖选要定时重复截取的区域 · 松开即确认」；松开（选区 ≥4px）→ `runRegionCommit()` 调 `repeat_shot_region_commit` 交物理坐标 + 逻辑宽高；Esc/右键 → `repeat_shot_pick_cancel`
+- App 入口：工具下拉「区域重复截图（定时区域留档）」+ 启动器命令 `repeat-shot`；Esc 层表登记 `repeatShot`
+
+---
+
+## 4d. 区域重复截图 验证（2027-01-01 实跑，release exe + CDP 9224）
+
+| 步骤 | 结果 |
+|------|------|
+| `repeat_shot_pick_region`（主窗调） | ✅ 新开遮罩页 `screenshot.html?mode=region`（label `repeat-sel`），视口 2560×1440（物理 3840×2160 的 1.5 倍缩放机） |
+| 真实鼠标拖选（CDP Input：200,200 → 520,400） | ✅ `repeat_shot_region_commit` 回调成功，遮罩关闭只剩主窗；`repeat_shot_status.region = {x:300, y:300, w:480, h:300, logicalW:320, logicalH:200}`（逻辑 × 1.5 = 物理，口径正确） |
+| `repeat_shot_start(destDir=D:\cargo-tmp\repeat_shot_smoke_out, 1s, 2 张)` | ✅ 返回 running=true；4.5s 后 `repeat_shot_status` → `running=false, shots=2`，`lastPath=repeat-20270101-213401-002.png`，`lastError=null` |
+| 落盘校验 | ✅ 2 个 PNG（`repeat-…-001.png` / `-002.png`），PNG 头读出尺寸均 **480×300**（= 区域物理尺寸），24,439B |
+| UI 层（真实鼠标）：工具 → 区域重复截图 | ✅ 弹窗标题「区域重复截图（ShareX 式定时区域截图）」，含「框选区域」「开始」控件；Esc 关闭正常 |
+| 顺带重构 | `default_dest_dir()` 抽出、`repeat_shot_start` 复用；改完 cargo test 5/5 重跑仍绿 |
 
 ---
 

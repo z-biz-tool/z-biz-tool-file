@@ -46,6 +46,8 @@ mod screen_record;
 mod scrollshot;
 // 独立取色器 + 屏幕标尺（ShareX 式；复用 screenshot.html 的 picker/ruler 模式）
 mod picker;
+// 区域重复截图任务（ShareX 式：框选区域 → 按间隔反复截图存盘）
+mod repeat_shot;
 // 无损视频剪辑（LosslessCut 式 -c copy 片段切割）
 mod video_cut;
 // 在线翻译 + 系统 TTS（pot-app 式：翻译面板与选区翻译）
@@ -467,6 +469,14 @@ pub fn run() {
             picker::ruler_start,
             picker::pixel_tools_info,
             picker::pixel_tools_finish,
+            // 区域重复截图任务（ShareX 式）
+            repeat_shot::repeat_shot_pick_region,
+            repeat_shot::repeat_shot_pick_info,
+            repeat_shot::repeat_shot_pick_cancel,
+            repeat_shot::repeat_shot_region_commit,
+            repeat_shot::repeat_shot_start,
+            repeat_shot::repeat_shot_stop,
+            repeat_shot::repeat_shot_status,
             // 无损视频剪辑（LosslessCut 式）
             video_cut::video_cut_meta,
             video_cut::video_cut_keyframes,

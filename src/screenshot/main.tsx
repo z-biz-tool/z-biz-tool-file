@@ -84,6 +84,11 @@ function isRulerMode(): boolean {
   return new URLSearchParams(window.location.search).get("mode") === "ruler";
 }
 
+/** 区域重复截图的框选遮罩（?mode=region）：拖选一块区域 → 交 Rust 存下 → 关窗。 */
+function isRegionMode(): boolean {
+  return new URLSearchParams(window.location.search).get("mode") === "region";
+}
+
 /** 取色/标尺模式的收尾走 pixel_tools_finish（关 picker/ruler 窗、亮回主窗）。 */
 function pixelMode(): boolean {
   return isPickerMode() || isRulerMode();
@@ -102,6 +107,10 @@ function toastMsg(text: string, stay = false): void {
 function finish(): void {
   if (pixelMode()) {
     void invoke("pixel_tools_finish");
+    return;
+  }
+  if (isRegionMode()) {
+    void invoke("repeat_shot_pick_cancel");
     return;
   }
   void invoke(isScrollMode() ? "scrollshot_finish" : "screenshot_finish");
@@ -520,6 +529,10 @@ window.addEventListener("mouseup", (e) => {
     void runScrollShot();
     return;
   }
+  if (isRegionMode()) {
+    void runRegionCommit();
+    return;
+  }
   enterAnnotate();
 });
 
@@ -561,6 +574,28 @@ async function runScrollShot(): Promise<void> {
     toastMsg("滚动截屏失败: " + String(err), true);
     scrollBusy = false;
     busy = false;
+  }
+}
+
+// ───────────────────────── 区域重复截图的框选（?mode=region） ─────────────────────────
+
+let regionBusy = false;
+
+async function runRegionCommit(): Promise<void> {
+  if (regionBusy || !rect) return;
+  regionBusy = true;
+  try {
+    await invoke("repeat_shot_region_commit", {
+      x: Math.round(rect.x * scale),
+      y: Math.round(rect.y * scale),
+      w: Math.round(rect.w * scale),
+      h: Math.round(rect.h * scale),
+      logicalW: Math.round(rect.w),
+      logicalH: Math.round(rect.h),
+    });
+  } catch (err) {
+    toastMsg("区域提交失败: " + String(err), true);
+    regionBusy = false;
   }
 }
 
@@ -1130,10 +1165,19 @@ async function boot(): Promise<void> {
   }
   try {
     info = await invoke<ShotInfo>(
-      pixelMode() ? "pixel_tools_info" : isScrollMode() ? "scrollshot_info" : "screenshot_info",
+      pixelMode()
+        ? "pixel_tools_info"
+        : isRegionMode()
+          ? "repeat_shot_pick_info"
+          : isScrollMode()
+            ? "scrollshot_info"
+            : "screenshot_info",
     );
     if (isScrollMode()) {
       hint.textContent = "拖选要滚动截取的区域 · 松开即开始自动滚动 · Esc / 右键 取消";
+    }
+    if (isRegionMode()) {
+      hint.textContent = "拖选要定时重复截取的区域 · 松开即确认 · Esc / 右键 取消";
     }
     shot.src = info.dataUrl;
     await new Promise<void>((resolve) => {
